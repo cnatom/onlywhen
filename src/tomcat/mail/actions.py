@@ -19,7 +19,9 @@ from tomcat.core.store import Store
 
 DEFAULT_TTL = 1800
 MAX_ACTIONS = 3
-ALLOWED_ACTIONS = frozenset({"open_source", "close_loop", "snooze_loop", "test", "undo_calendar"})
+ALLOWED_ACTIONS = frozenset(
+    {"open_source", "close_loop", "snooze_loop", "test", "undo_calendar", "feedback"}
+)
 LOOP_ID_RE = re.compile(r"^[A-Za-z0-9:_\-]{3,80}$")
 SNOOZE_MAX_HOURS = 168
 
@@ -55,6 +57,12 @@ def _clean_payload(action: str, payload: dict[str, Any]) -> dict[str, Any] | Non
         if not uid or len(uid) > 200:
             return None
         return {"uid": uid}
+    if action == "feedback":
+        dec_id = str(payload.get("decision_id") or "").strip()
+        vote = str(payload.get("vote") or "").strip().lower()
+        if not LOOP_ID_RE.match(dec_id) or vote not in ("noisy", "helpful"):
+            return None
+        return {"decision_id": dec_id, "vote": vote}
     return dict(payload)
 
 
@@ -89,13 +97,22 @@ def parse_actions(text: str) -> tuple[str, list[dict[str, Any]]]:
     return body.strip(), actions
 
 
-def _button_html(label: str, url: str) -> str:
+def _button_html(label: str, url: str, *, muted: bool = False) -> str:
+    if muted:
+        style = (
+            "display:inline-block;padding:8px 14px;background:#f3f4f6;color:#4b5563;"
+            "border:1px solid #e5e7eb;text-decoration:none;border-radius:8px;"
+            "font-size:13px;font-weight:500;line-height:1.2;"
+        )
+    else:
+        style = (
+            "display:inline-block;padding:10px 18px;background:#0a66c2;color:#ffffff;"
+            "text-decoration:none;border-radius:8px;font-size:15px;font-weight:600;line-height:1.2;"
+        )
     return (
         '<table role="presentation" cellspacing="0" cellpadding="0" border="0" '
         'style="margin:0 0 8px;"><tr><td>'
-        f'<a href="{html.escape(url, quote=True)}" style="display:inline-block;padding:10px 18px;'
-        "background:#0a66c2;color:#ffffff;text-decoration:none;border-radius:8px;"
-        f'font-size:15px;font-weight:600;line-height:1.2;">{html.escape(label)}</a>'
+        f'<a href="{html.escape(url, quote=True)}" style="{style}">{html.escape(label)}</a>'
         "</td></tr></table>"
     )
 
@@ -180,7 +197,7 @@ class ActionTokenService:
                 continue
             url = f"{self.base_url}/a/{token}"
             label = item.get("label") or "打开"
-            rows.append(_button_html(label, url))
+            rows.append(_button_html(label, url, muted=(item["action"] == "feedback")))
             plain.append(f"{label}: {url}")
         if not rows:
             return "", ""

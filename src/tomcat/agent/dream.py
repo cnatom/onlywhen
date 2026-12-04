@@ -137,6 +137,15 @@ class DreamCycle:
                     {"id": r["id"], "owner": r["owner"], "who": r["who"], "what": r["what"], "due": r["due"]}
                     for r in loops[:40]
                 ],
+                "recent_feedback": [
+                    {
+                        "trigger": r["trigger_kind"],
+                        "subject": r.get("message_subject") or "",
+                        "reason": (r.get("reason") or "")[:120],
+                        "vote": r.get("feedback"),
+                    }
+                    for r in self.store.recent_feedback(15)
+                ],
                 "interactions": [
                     {
                         "ts": dt.datetime.fromtimestamp(r["ts"], self.config.tz).isoformat(timespec="minutes"),

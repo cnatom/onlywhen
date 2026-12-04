@@ -1,16 +1,22 @@
-"""Local HTTP callback server for one-click email action buttons."""
+"""Local HTTP callback server for one-click email action buttons and local-only ``/ui`` dashboard."""
 
 from __future__ import annotations
 
+import datetime as dt
 import html
 import json
 import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 from tomcat.core.store import Store
 from tomcat.mail.actions import ActionTokenService
+from tomcat.mail.dashboard import DASHBOARD_HTML
 from tomcat.scheduling.reminders import ReminderService
+from tomcat.scheduling.timers import TimerService
+
+_PROXY_HEADERS = ("x-forwarded-for", "cf-connecting-ip", "x-real-ip", "forwarded")
 
 
 def render_page(title: str, detail: str, *, ok: bool = True) -> bytes:
@@ -63,9 +69,23 @@ def execute_action(
         date = str(payload.get("date") or "")
         reminders.cancel(uid=uid, date=date)
         return True, f"已撤销日历提醒 {uid}", None
+    if action == "feedback":
+        dec_id = str(payload.get("decision_id") or "")
+        vote = str(payload.get("vote") or "")
+        ok = store.set_decision_feedback(dec_id, vote)
+        label = "已记下：这类消息以后少打扰（下次 Dream 会写入长期偏好）" if vote == "noisy" else "感谢反馈！"
+        return (True, label, None) if ok else (False, f"未找到决策记录 {dec_id}", None)
     if action == "test":
-        return True, "测试动作执行成功", None
+        return True, "验证成功！邮件一键按钮链路工作正常。", None
     return False, f"未知动作：{action}", None
+
+
+def _is_direct_localhost(handler: BaseHTTPRequestHandler) -> bool:
+    """Allow /ui and /api ONLY from direct loopback, never via public reverse tunnels."""
+    if handler.client_address[0] not in ("127.0.0.1", "::1"):
+        return False
+    lower_headers = {k.lower() for k in handler.headers.keys()}
+    return not any(h in lower_headers for h in _PROXY_HEADERS)
 
 
 def make_handler(
@@ -73,8 +93,14 @@ def make_handler(
     tokens: ActionTokenService,
     *,
     reminders: ReminderService | None = None,
+    timers: TimerService | None = None,
+    memory_path: Path | None = None,
+    state_dir: Path | None = None,
+    tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
     logger: logging.Logger | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    timer_svc = timers or TimerService(store, tz)
+
     class ActionHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             if logger:
@@ -87,10 +113,52 @@ def make_handler(
             self.end_headers()
             self.wfile.write(content)
 
+        def _send_json(self, status: int, data: dict[str, Any]) -> None:
+            self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _read_json(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(min(length, 262_144)) if length > 0 else b"{}"
+            parsed = json.loads(raw.decode("utf-8", errors="replace"))
+            return parsed if isinstance(parsed, dict) else {}
+
+        def _require_local(self) -> bool:
+            if not _is_direct_localhost(self):
+                self._send(403, render_page("仅限本机访问", "本地控制台禁止通过公网隧道访问。", ok=False))
+                return False
+            return True
+
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
             if path == "/health":
-                self._send(200, json.dumps({"ok": True}).encode("utf-8"), "application/json")
+                self._send_json(200, {"ok": True})
+                return
+            if path in ("/ui", "/ui/"):
+                if not self._require_local():
+                    return
+                self._send(200, DASHBOARD_HTML.encode("utf-8"))
+                return
+            if path == "/api/overview":
+                if not self._require_local():
+                    return
+                mem_text = ""
+                if memory_path and memory_path.is_file():
+                    mem_text = memory_path.read_text(encoding="utf-8", errors="replace")
+                decisions = []
+                for row in store.recent_decisions(50):
+                    item = dict(row)
+                    item["ts_iso"] = dt.datetime.fromtimestamp(float(row["ts"]), tz).isoformat(timespec="minutes")
+                    decisions.append(item)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "loops": store.loops(include_snoozed=True),
+                        "timers": timer_svc.list(limit=50),
+                        "decisions": decisions,
+                        "memory": mem_text,
+                    },
+                )
                 return
             if not path.startswith("/a/"):
                 self._send(404, render_page("未找到页面", "路径无效。", ok=False))
@@ -115,6 +183,78 @@ def make_handler(
                 return
             self._send(200 if exec_ok else 400, render_page("已完成" if exec_ok else "执行失败", msg, ok=exec_ok))
 
+        def do_POST(self) -> None:
+            path = self.path.split("?", 1)[0]
+            if not path.startswith("/api/"):
+                self._send_json(404, {"ok": False, "error": "not found"})
+                return
+            if not self._require_local():
+                return
+            try:
+                body = self._read_json()
+                if path == "/api/loops":
+                    what = str(body.get("what") or "").strip()
+                    if not what:
+                        self._send_json(400, {"ok": False, "error": "what is required"})
+                        return
+                    lid = store.upsert_loop(
+                        {
+                            "owner": "me",
+                            "who": str(body.get("who") or "")[:80],
+                            "what": what[:300],
+                            "due": str(body.get("due") or "").strip() or None,
+                            "source": "dashboard",
+                        }
+                    )
+                    self._send_json(200, {"ok": True, "id": lid})
+                    return
+                if path == "/api/loops/close":
+                    ok = store.close_loop(str(body.get("id") or ""), "dashboard")
+                    self._send_json(200 if ok else 404, {"ok": ok})
+                    return
+                if path == "/api/loops/snooze":
+                    ok = store.snooze_loop(str(body.get("id") or ""), int(body.get("hours") or 24))
+                    self._send_json(200 if ok else 404, {"ok": ok})
+                    return
+                if path == "/api/timers":
+                    res = timer_svc.create(
+                        at=body.get("at") or None,
+                        repeat=str(body.get("repeat") or "once"),
+                        intent=str(body.get("intent") or ""),
+                        created_by="dashboard",
+                    )
+                    self._send_json(200, {"ok": True, **res})
+                    return
+                if path == "/api/timers/cancel":
+                    res = timer_svc.cancel(str(body.get("id") or ""))
+                    self._send_json(200, {"ok": True, **res})
+                    return
+                if path == "/api/decisions/feedback":
+                    ok = store.set_decision_feedback(
+                        str(body.get("decision_id") or ""), str(body.get("vote") or "")
+                    )
+                    self._send_json(200 if ok else 404, {"ok": ok})
+                    return
+                if path == "/api/memory":
+                    if memory_path is None:
+                        self._send_json(400, {"ok": False, "error": "memory_path not configured"})
+                        return
+                    content = str(body.get("content") or "")
+                    if memory_path.is_file() and state_dir is not None:
+                        bak_dir = state_dir / "secretary-backups"
+                        bak_dir.mkdir(parents=True, exist_ok=True)
+                        stamp = dt.datetime.now(tz).strftime("%Y%m%d-%H%M%S")
+                        (bak_dir / f"SECRETARY-ui-{stamp}.md").write_text(
+                            memory_path.read_text(encoding="utf-8", errors="replace"), encoding="utf-8"
+                        )
+                    memory_path.parent.mkdir(parents=True, exist_ok=True)
+                    memory_path.write_text(content, encoding="utf-8")
+                    self._send_json(200, {"ok": True, "chars": len(content)})
+                    return
+                self._send_json(404, {"ok": False, "error": "unknown api endpoint"})
+            except Exception as exc:
+                self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+
     return ActionHandler
 
 
@@ -125,7 +265,20 @@ def serve_actions(
     tokens: ActionTokenService,
     *,
     reminders: ReminderService | None = None,
+    timers: TimerService | None = None,
+    memory_path: Path | None = None,
+    state_dir: Path | None = None,
+    tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
     logger: logging.Logger | None = None,
 ) -> ThreadingHTTPServer:
-    handler = make_handler(store, tokens, reminders=reminders, logger=logger)
+    handler = make_handler(
+        store,
+        tokens,
+        reminders=reminders,
+        timers=timers,
+        memory_path=memory_path,
+        state_dir=state_dir,
+        tz=tz,
+        logger=logger,
+    )
     return ThreadingHTTPServer((host, port), handler)

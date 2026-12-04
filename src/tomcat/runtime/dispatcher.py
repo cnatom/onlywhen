@@ -7,7 +7,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
-from tomcat.agent.judge import Judge, derive_subject
+from tomcat.agent.judge import Judge, derive_subject, must_speak
 from tomcat.channels.base import Notifier
 from tomcat.config import Config
 from tomcat.core.store import Store
@@ -78,6 +78,16 @@ class Dispatcher:
             self.store.update_report(rep_id, subject=subject, body=body)
 
         clean_body, actions = parse_actions(body)
+        if not must_speak(events) and len(actions) < 3:
+            latest = self.store.recent_decisions(1)
+            if latest and latest[0].get("id"):
+                actions.append(
+                    {
+                        "label": "这次不用提醒",
+                        "action": "feedback",
+                        "payload": {"decision_id": latest[0]["id"], "vote": "noisy"},
+                    }
+                )
         doc_html = email_html(clean_body)
         btn_html, btn_plain = self.tokens.render_buttons(actions, now=ts)
         final_html = inject_buttons(doc_html, btn_html)

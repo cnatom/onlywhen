@@ -10,12 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from tomcat.config import load_config
+from tomcat.doctor import run_doctor, send_welcome_email
 from tomcat.mail.action_server import serve_actions
-from tomcat.mail.guard import check_health
 from tomcat.mail.reply import ReplyWatcher
 from tomcat.mail.watch import MailWatcher
 from tomcat.onboarding import run_onboarding
 from tomcat.runtime.orchestrator import Orchestrator
+from tomcat.service import install_services, service_status, uninstall_services
 from tomcat.updater import apply_update, check_for_updates, find_repo_root
 
 
@@ -91,10 +92,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--only-reply", action="store_true", help="Only watch reply mailbox")
 
     # action-server
-    sub.add_parser("action-server", help="Run local HTTP callback server for email buttons")
+    sub.add_parser("action-server", help="Run local HTTP callback server & /ui dashboard")
+
+    # service (cross-platform background service installer)
+    p_svc = sub.add_parser("service", help="Install, inspect, or remove OS background services")
+    s_sub = p_svc.add_subparsers(dest="service_cmd", required=True)
+    s_inst = s_sub.add_parser("install", help="Install OS scheduled tasks / LaunchAgents / systemd units")
+    s_inst.add_argument("--dry-run", action="store_true", help="Preview generated service configs without installing")
+    s_sub.add_parser("uninstall", help="Remove installed OS services")
+    s_sub.add_parser("status", help="Show OS service status")
 
     # doctor
-    sub.add_parser("doctor", help="Inspect config, DB, plugins, and health")
+    p_doc = sub.add_parser("doctor", help="Inspect config, DB, plugins, health, and live connectivity")
+    p_doc.add_argument("--verify", action="store_true", help="Test live connectivity to Model API, SMTP, IMAP, CalDAV")
+    p_doc.add_argument("--send-welcome", action="store_true", help="Send a welcome card email with a live test button")
 
     return parser
 
@@ -206,6 +217,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             time.sleep(max(5, args.interval))
         return 0
 
+    if args.cmd == "service":
+        if args.service_cmd == "install":
+            res = install_services(cfg.paths.home, dry_run=args.dry_run)
+        elif args.service_cmd == "uninstall":
+            res = uninstall_services()
+        else:
+            res = service_status()
+        _dump(res)
+        return 0 if res.get("ok") else 1
+
     if args.cmd == "action-server":
         server = serve_actions(
             cfg.mail.action_host,
@@ -213,9 +234,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             orch.store,
             orch.tokens,
             reminders=orch.reminders,
+            timers=orch.timers,
+            memory_path=cfg.secretary_memory_path,
+            state_dir=cfg.paths.state_dir,
+            tz=cfg.tz,
             logger=orch.logger,
         )
-        orch.logger.info("action_server_listening http://%s:%d", cfg.mail.action_host, cfg.mail.action_port)
+        orch.logger.info(
+            "action_server_listening http://%s:%d (dashboard: /ui)",
+            cfg.mail.action_host,
+            cfg.mail.action_port,
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:
@@ -223,23 +252,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.cmd == "doctor":
-        _dump(
-            {
-                "home": str(cfg.paths.home),
-                "db_path": str(cfg.paths.db_path),
-                "db_exists": cfg.paths.db_path.is_file(),
-                "model_backend": cfg.model.backend,
-                "model_name": cfg.model.model,
-                "api_key_set": bool(cfg.model.api_key),
-                "calendar_enabled": cfg.calendar.enabled,
-                "enabled_plugins": [
-                    p.name for p in orch.plugins if p.is_enabled(cfg.plugins.get(p.name, {}))
-                ],
-                "channels": {n.name: n.is_configured() for n in orch.notifiers},
-                "health": check_health(cfg),
-                "update": orch.store.get("update_last_status"),
-            }
+        out = run_doctor(
+            cfg,
+            orch.store,
+            runner=orch.runner,
+            calendar=orch.calendar,
+            plugins=orch.plugins,
+            notifiers=orch.notifiers,
+            verify=args.verify,
         )
+        if args.send_welcome:
+            out["welcome_email"] = send_welcome_email(cfg, orch.mail, orch.tokens)
+        _dump(out)
         return 0
 
     return 1

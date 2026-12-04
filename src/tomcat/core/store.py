@@ -164,6 +164,8 @@ class Store:
             dec_cols = {r["name"] for r in db.execute("PRAGMA table_info(decisions)")}
             if "trigger_kind" not in dec_cols and "trigger" in dec_cols:
                 db.execute('ALTER TABLE decisions RENAME COLUMN "trigger" TO trigger_kind')
+            if "feedback" not in dec_cols:
+                db.execute("ALTER TABLE decisions ADD COLUMN feedback TEXT")
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -411,7 +413,9 @@ class Store:
     ) -> None:
         with self.connect() as db:
             db.execute(
-                "INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO decisions("
+                "id,ts,trigger_kind,event_ids,report_id,decision,reason,actions,"
+                "message_subject,model,elapsed_ms,error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     decision_id,
                     ts,
@@ -431,8 +435,29 @@ class Store:
     def recent_decisions(self, limit: int = 5) -> list[dict[str, Any]]:
         with self.connect() as db:
             rows = db.execute(
-                "SELECT ts, trigger_kind, decision, reason, message_subject "
+                "SELECT id, ts, trigger_kind, decision, reason, actions, message_subject, "
+                "elapsed_ms, error, feedback "
                 "FROM decisions ORDER BY ts DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_decision_feedback(self, decision_id: str, vote: str) -> bool:
+        if vote not in ("noisy", "helpful"):
+            raise ValueError(f"invalid feedback vote: {vote}")
+        with self.connect() as db:
+            cur = db.execute(
+                "UPDATE decisions SET feedback=? WHERE id=?",
+                (vote, decision_id),
+            )
+            return cur.rowcount > 0
+
+    def recent_feedback(self, limit: int = 15) -> list[dict[str, Any]]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id, ts, trigger_kind, decision, reason, message_subject, feedback "
+                "FROM decisions WHERE feedback IS NOT NULL AND feedback!='' "
+                "ORDER BY ts DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [dict(r) for r in rows]

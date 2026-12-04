@@ -4,7 +4,10 @@
 
 ## 核心能力
 
-- **交互式初次引导（`tomcat init`）**：1 分钟完成人设、大模型 API、邮箱通路、日历提醒、插件与自动更新配置，凭据自动隔离到 `.env`（不入库）。
+- **交互式初次引导（`tomcat init` + `doctor --verify --send-welcome`）**：1 分钟完成配置，实网验证模型/SMTP/IMAP/CalDAV，立刻发送带「点我验证按钮」的欢迎卡片邮件。
+- **一键常驻服务（`tomcat service install`）**：自动识别 Windows / macOS / Linux，一键注册后台心跳与哨兵服务，无需手改系统脚本。
+- **本地可视化控制台（`/ui`）**：复用 `action-server` 提供严格仅限本机（`127.0.0.1`）访问的 4 栏看板——待办闭环、计时器、判断层决策日志与 `SECRETARY.md` 在线编辑（带自动备份）。
+- **降噪偏好学习闭环**：非必说主动邮件自动附带「这次不用提醒」按钮，用户反馈写入决策记录并由 Dream 提炼为长期偏好。
 - **随 GitHub 自动更新（`tomcat update`）**：一键检查并安全快进拉取上游更新（`--ff-only`）+ 自动重装包，也可配置每日定时检查或自动跟进。
 - **判断层（Judgment Layer）**：区分「确定性渲染」与「非确定性主动消息」。支持最多 3 轮只读工具调用（`search_history` / `recent_outbound` / `timer_list`）、JSON 决策信封校验、白名单动作执行、`must_speak` 强约束兜底与全量决策审计日志。
 - **SQLite 计时器**：单 OS 定时任务驱动，所有细粒度定时（`once` / `daily` / `weekdays` / `weekly` / `every`）落在 SQLite，幂等触发、不创建系统计划任务。
@@ -25,9 +28,9 @@ uv venv && uv pip install -e .
 # 2. 启动交互式初次配置引导（自动生成 config/config.toml、.env 并初始化数据库）
 .venv/bin/tomcat init
 
-# 3. 检查环境并执行首次心跳
-.venv/bin/tomcat doctor
-.venv/bin/tomcat run
+# 3. 实网通路自检 + 发送首封欢迎握手卡片邮件 + 一键注册后台常驻服务
+.venv/bin/tomcat doctor --verify --send-welcome
+.venv/bin/tomcat service install
 ```
 
 > Windows PowerShell 用户将 `.venv/bin/tomcat` 替换为 `.venv\Scripts\tomcat.exe`。
@@ -36,10 +39,12 @@ uv venv && uv pip install -e .
 
 ```bash
 tomcat init                                           # 交互式初次配置引导
-tomcat doctor                                         # 自检配置、数据库、插件、心跳与更新状态
+tomcat doctor --verify --send-welcome                 # 实网自检并发送首封握手验证邮件
+tomcat service install                                # 一键注册 Windows / macOS / Linux 后台服务
+tomcat service status                                 # 查看后台服务状态
 tomcat run                                            # 单次完整心跳（供定时任务每 5 分钟调用）
 tomcat watch                                          # 启动收件箱 + 回信双哨兵（支持 --once）
-tomcat action-server                                  # 启动邮件按钮本地 HTTP 回调服务
+tomcat action-server                                  # 启动邮件按钮回调与本机 /ui 控制台
 tomcat update --check                                 # 检查 GitHub 上游是否有新版本
 tomcat update                                         # 安全拉取最新代码并自动重装
 tomcat timer list                                     # 查看计时器
