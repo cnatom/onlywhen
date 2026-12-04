@@ -49,7 +49,7 @@ def collect_due_gates(
     if calendar is not None and config.calendar.enabled:
         next_check = float(store.get("next_calendar_check", 0) or 0)
         snapshot = store.get("calendar_snapshot")
-        if snapshot is None or ts >= next_check:
+        if not isinstance(snapshot, list) or ts >= next_check:
             try:
                 start = ref.replace(hour=0, minute=0, second=0, microsecond=0)
                 end = start + dt.timedelta(days=2)
@@ -59,10 +59,10 @@ def collect_due_gates(
             except Exception as exc:
                 if logger:
                     logger.warning("calendar_fetch_failed: %s", exc)
-                snapshot = snapshot or []
+                snapshot = snapshot if isinstance(snapshot, list) else []
 
         for item in snapshot or []:
-            if item.get("all_day"):
+            if not isinstance(item, dict) or item.get("all_day"):
                 continue
             try:
                 ev_start = dt.datetime.fromisoformat(str(item["start"]))
