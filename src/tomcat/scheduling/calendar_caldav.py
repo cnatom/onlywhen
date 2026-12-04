@@ -115,9 +115,16 @@ class CalDAVCalendarProvider:
     inside that isolated venv interpreter (avoiding ABI mismatches in host envs).
     """
 
-    def __init__(self, config: CalendarConfig, tz: dt.timezone = dt.timezone(dt.timedelta(hours=8))) -> None:
+    def __init__(
+        self,
+        config: CalendarConfig,
+        tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
+        *,
+        home: Path | None = None,
+    ) -> None:
         self.config = config
         self.tz = tz
+        self.home = home
 
     def _connect_calendar(self) -> Any:
         if not self.config.username or not self.config.password:
@@ -274,6 +281,8 @@ class CalDAVCalendarProvider:
 
     def _run_isolated(self, mode: str, payload: dict[str, Any]) -> dict[str, Any]:
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        if self.home is not None:
+            env["TOMCAT_HOME"] = str(self.home)
         env.pop("PYTHONPATH", None)
         env.pop("PYTHONHOME", None)
         kwargs: dict[str, Any] = {"creationflags": 0x08000000} if os.name == "nt" else {}

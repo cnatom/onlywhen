@@ -128,7 +128,9 @@ class Orchestrator:
         self.runner = runner or build_runner(config.model)
         self.mail = mail or SMTPTransport(config.mail, config.persona.bot_name)
         self.calendar = calendar or (
-            CalDAVCalendarProvider(config.calendar, config.tz) if config.calendar.enabled else None
+            CalDAVCalendarProvider(config.calendar, config.tz, home=config.paths.home)
+            if config.calendar.enabled
+            else None
         )
         self.timers = TimerService(self.store, config.tz)
         self.reminders = (

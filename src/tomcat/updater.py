@@ -135,8 +135,10 @@ def apply_update(
             "error": pull.stderr.strip() or "git pull --ff-only failed",
         }
     new_sha = _run_git(root, "rev-parse", "--short", "HEAD").stdout.strip()
-    reinstall_ok, reinstall_detail = (True, "skipped")
-    if reinstall:
+    changed_files = _run_git(root, "diff", "--name-only", status["local"], new_sha).stdout.splitlines()
+    needs_reinstall = reinstall and any(f.strip() == "pyproject.toml" for f in changed_files)
+    reinstall_ok, reinstall_detail = (True, "skipped (editable source up to date)")
+    if needs_reinstall:
         reinstall_ok, reinstall_detail = _reinstall_package(root)
     return {
         "ok": reinstall_ok,
