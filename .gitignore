@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Local runtime state & secrets
+.env
+.env.*
+config/config.toml
+config/*.local.toml
+data/
+logs/
+.state/
+memories/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

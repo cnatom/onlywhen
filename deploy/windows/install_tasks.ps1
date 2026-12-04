@@ -1,0 +1,35 @@
+<#
+.SYNOPSIS
+    Register Windows Scheduled Tasks for Tom Cat (5-minute heartbeat + login daemons).
+.EXAMPLE
+    .\deploy\windows\install_tasks.ps1 -RepoPath "C:\Users\you\tomcat"
+#>
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$RepoPath
+)
+
+$ErrorActionPreference = "Stop"
+$PythonExe = Join-Path $RepoPath ".venv\Scripts\python.exe"
+if (-not (Test-Path $PythonExe)) {
+    throw "Virtualenv python not found at $PythonExe. Run 'uv venv && uv pip install -e .' first."
+}
+
+$Env:TOMCAT_HOME = $RepoPath
+
+# 1. Every 5 minutes: tomcat run
+$RunAction = New-ScheduledTaskAction -Execute $PythonExe -Argument "-m tomcat.cli --home `"$RepoPath`" run" -WorkingDirectory $RepoPath
+$RunTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask -TaskName "TomCat-Run" -Action $RunAction -Trigger $RunTrigger -Settings $Settings -Force | Out-Null
+
+# 2. At logon: tomcat watch (inbox + reply sentinel)
+$WatchAction = New-ScheduledTaskAction -Execute $PythonExe -Argument "-m tomcat.cli --home `"$RepoPath`" watch" -WorkingDirectory $RepoPath
+$LogonTrigger = New-ScheduledTaskTrigger -AtLogOn
+Register-ScheduledTask -TaskName "TomCat-Watch" -Action $WatchAction -Trigger $LogonTrigger -Settings $Settings -Force | Out-Null
+
+# 3. At logon: tomcat action-server (email button HTTP callback)
+$ServerAction = New-ScheduledTaskAction -Execute $PythonExe -Argument "-m tomcat.cli --home `"$RepoPath`" action-server" -WorkingDirectory $RepoPath
+Register-ScheduledTask -TaskName "TomCat-ActionServer" -Action $ServerAction -Trigger $LogonTrigger -Settings $Settings -Force | Out-Null
+
+Write-Host "Registered TomCat-Run (every 5m), TomCat-Watch, and TomCat-ActionServer."

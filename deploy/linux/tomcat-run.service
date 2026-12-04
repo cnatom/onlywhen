@@ -1,0 +1,10 @@
+# Copy to ~/.config/systemd/user/ and replace /PATH/TO/TOMCAT, then:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now tomcat-run.timer
+[Unit]
+Description=Tom Cat single heartbeat tick
+
+[Service]
+Type=oneshot
+WorkingDirectory=/PATH/TO/TOMCAT
+ExecStart=/PATH/TO/TOMCAT/.venv/bin/tomcat --home /PATH/TO/TOMCAT run

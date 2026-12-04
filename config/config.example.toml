@@ -1,0 +1,102 @@
+# Tom Cat configuration template
+# Copy to config/config.toml (gitignored) and put secrets in .env or environment variables.
+
+[persona]
+user_name = "你的名字"
+bot_name = "汤姆猫"
+city = ""
+host_name = "我的主机"
+tz_offset_hours = 8.0
+
+[model]
+backend = "openai"                     # "openai" | "hermes"
+model = "gpt-4o-mini"
+base_url = "https://api.openai.com/v1"
+api_key_env = "TOMCAT_API_KEY"
+budget_sec = 60
+
+[mail]
+account = "work"
+email_to = "you@icloud.com"
+bot_from = "bot@example.com"
+smtp_host = "smtp.mail.me.com"
+smtp_port = 587
+smtp_ssl = false
+smtp_user = "bot@example.com"
+smtp_password_env = "TOMCAT_SMTP_PASSWORD"
+
+imap_host = "imap.example.com"
+imap_port = 993
+imap_user = "work@example.com"
+imap_password_env = "TOMCAT_IMAP_PASSWORD"
+
+actions_base_url = "http://127.0.0.1:18790"
+action_host = "127.0.0.1"
+action_port = 18790
+attach_dir = ""
+save_body = true
+dedupe_message_id = true
+attach_min_free_gb = 5
+
+[calendar]
+enabled = false
+name = "个人"
+caldav_url = "https://caldav.icloud.com/"
+username = "you@icloud.com"
+password_env = "TOMCAT_CALDAV_PASSWORD"
+caldav_python = ""                     # Optional isolated venv python for caldav
+poll_sec = 1800
+reminder_lead_min = 15
+
+[schedule]
+nightly_time = "21:30"
+nap_time = "13:30"
+cert_time = "19:30"
+loop_slots = ["09:30", "16:30"]
+
+[dream]
+enabled = true
+min_hours = 6.0
+min_interactions = 12
+min_reports = 3
+idle_sec = 300
+max_memory_lines = 120
+max_memory_chars = 7000
+model_budget = 120
+
+[channels]
+telegram_bot_token_env = "TOMCAT_TELEGRAM_TOKEN"
+telegram_chat = 0
+telegram_thread = 0
+telegram_proxy = ""
+weixin_chat = ""
+weixin_sender_cmd = []
+
+[update]
+check_enabled = true
+check_interval_hours = 24.0
+auto_apply = false                     # true = auto fast-forward pull & reinstall on updates
+remote = "origin"
+branch = "main"
+
+# Optional personal plugins (all disabled by default)
+[plugins.github_trending]
+enabled = false
+time = "09:00"
+top_n = 10
+
+[plugins.wangda]
+enabled = false
+state_dir = ""
+ping_min = 60
+
+[plugins.cert]
+enabled = false
+time = "19:30"
+exams = [
+  # { name = "软考高项", date = "2026-11-07", exam_time = "09:00", focus = "刷 20 道真题" }
+]
+
+[plugins.wechat]
+enabled = false
+db_path = ""
