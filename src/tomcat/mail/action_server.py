@@ -97,6 +97,7 @@ def make_handler(
     memory_path: Path | None = None,
     state_dir: Path | None = None,
     tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
+    demo_inbox: list[dict[str, Any]] | None = None,
     logger: logging.Logger | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     timer_svc = timers or TimerService(store, tz)
@@ -157,6 +158,7 @@ def make_handler(
                         "timers": timer_svc.list(limit=50),
                         "decisions": decisions,
                         "memory": mem_text,
+                        "demo_inbox": demo_inbox or [],
                     },
                 )
                 return
@@ -269,6 +271,7 @@ def serve_actions(
     memory_path: Path | None = None,
     state_dir: Path | None = None,
     tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
+    demo_inbox: list[dict[str, Any]] | None = None,
     logger: logging.Logger | None = None,
 ) -> ThreadingHTTPServer:
     handler = make_handler(
@@ -279,6 +282,7 @@ def serve_actions(
         memory_path=memory_path,
         state_dir=state_dir,
         tz=tz,
+        demo_inbox=demo_inbox,
         logger=logger,
     )
     return ThreadingHTTPServer((host, port), handler)

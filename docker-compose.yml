@@ -1,0 +1,19 @@
+services:
+  tomcat:
+    build: .
+    container_name: tomcat
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18790:18790"
+    env_file:
+      - .env
+    volumes:
+      - ./config:/data/config:ro
+      - tomcat_state:/data/.state
+      - tomcat_memories:/data/memories
+      - tomcat_logs:/data/logs
+
+volumes:
+  tomcat_state:
+  tomcat_memories:
+  tomcat_logs:

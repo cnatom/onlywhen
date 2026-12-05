@@ -54,6 +54,7 @@ class PersonaConfig:
     city: str = ""
     host_name: str = "本机"
     tz_offset_hours: float = 8.0
+    lang: str = "zh"  # "zh" | "en"
 
     @property
     def tz(self) -> dt.timezone:

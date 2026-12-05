@@ -2,11 +2,12 @@
 # Copy to config/config.toml (gitignored) and put secrets in .env or environment variables.
 
 [persona]
-user_name = "你的名字"
-bot_name = "汤姆猫"
+user_name = "Alex"
+bot_name = "Tom Cat"
 city = ""
-host_name = "我的主机"
+host_name = "my-machine"
 tz_offset_hours = 8.0
+lang = "en"                            # "en" | "zh"
 
 [model]
 backend = "openai"                     # "openai" | "hermes"
@@ -79,7 +80,20 @@ auto_apply = false                     # true = auto fast-forward pull & reinsta
 remote = "origin"
 branch = "main"
 
-# Optional personal plugins (all disabled by default)
+# Optional plugins (all disabled by default)
+[plugins.rss_digest]
+enabled = false
+poll_min = 60
+per_feed_limit = 5
+feeds = [
+  # "https://hnrss.org/frontpage",
+]
+
+[plugins.github_inbox]
+enabled = false
+poll_min = 15
+token_env = "GITHUB_TOKEN"
+
 [plugins.github_trending]
 enabled = false
 time = "09:00"

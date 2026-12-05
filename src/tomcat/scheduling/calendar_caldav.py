@@ -21,7 +21,7 @@ class CalendarError(RuntimeError):
 
 def is_reminder_event(item: dict[str, Any]) -> bool:
     summary = str(item.get("summary") or "").strip()
-    return summary.startswith(("提醒：", "提醒:"))
+    return summary.startswith(("提醒：", "提醒:", "Reminder:", "REMINDER:"))
 
 
 def make_reminder_uid(title: str, start: dt.datetime) -> str:

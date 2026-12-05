@@ -21,7 +21,7 @@ from tomcat.logging import get_logger
 from tomcat.mail.actions import ActionTokenService
 from tomcat.mail.guard import guard_tick
 from tomcat.mail.transport import MailTransport, SMTPTransport
-from tomcat.plugins import BUILTIN_PLUGINS
+from tomcat.plugins import discover_plugins
 from tomcat.plugins.base import CollectorPlugin
 from tomcat.runtime.dispatcher import Dispatcher
 from tomcat.scheduling.calendar_caldav import CalDAVCalendarProvider, CalendarProvider, is_reminder_event
@@ -139,7 +139,7 @@ class Orchestrator:
             else None
         )
         self.tokens = ActionTokenService(self.store, base_url=config.mail.actions_base_url)
-        self.plugins = list(BUILTIN_PLUGINS if plugins is None else plugins)
+        self.plugins = list(discover_plugins() if plugins is None else plugins)
         self.notifiers = list(
             (TelegramNotifier(config.channels), WeixinNotifier(config.channels))
             if notifiers is None

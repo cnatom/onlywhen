@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from tomcat.config import load_config
+from tomcat.demo import run_demo
 from tomcat.doctor import run_doctor, send_welcome_email
 from tomcat.mail.action_server import serve_actions
 from tomcat.mail.reply import ReplyWatcher
@@ -33,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("run", help="Run one locked tick (cron entry point)")
+
+    # demo (zero-config 30s interactive sandbox)
+    p_demo = sub.add_parser("demo", help="Launch a zero-config interactive sandbox with simulated emails & /ui")
+    p_demo.add_argument("--port", type=int, default=8799, help="Local port for demo server (default: 8799)")
+    p_demo.add_argument("--no-browser", action="store_true", help="Do not auto-open the web browser")
 
     # init (first-run interactive onboarding)
     p_init = sub.add_parser("init", help="Interactive first-run setup wizard")
@@ -115,6 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.cmd == "demo":
+        run_demo(port=args.port, open_browser=not args.no_browser)
+        return 0
+
     if args.cmd == "init":
         home = Path(args.home) if args.home else Path.cwd()
         res = run_onboarding(home, non_interactive=args.non_interactive, force=args.force)

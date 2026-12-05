@@ -1,20 +1,22 @@
 """Lightweight local-only web dashboard served at ``/ui`` on ``action_server``.
 
-Zero external dependencies or CDNs: single self-contained HTML page with 4 tabs:
-  1. 待办闭环 (Loops)    — view, complete, snooze, create
-  2. 计时器 (Timers)     — view, create, cancel
-  3. 决策日志 (Decisions) — inspect speak/silent reasons + one-click noise feedback
-  4. 秘书记忆 (Memory)    — read & edit ``memories/SECRETARY.md`` with automatic backup
+Zero external dependencies or CDNs: single self-contained HTML page with EN/ZH
+i18n toggle and up to 5 tabs:
+  * Demo Inbox (shown in ``tomcat demo`` mode to preview & click real email cards)
+  * Open Loops (view, complete, snooze, create)
+  * Timers (view, create, cancel)
+  * Decisions (inspect speak/silent reasons + one-click noise feedback)
+  * Memory (read & edit ``memories/SECRETARY.md`` with automatic backup)
 """
 
 from __future__ import annotations
 
 DASHBOARD_HTML = """<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>汤姆猫 · 本地控制台</title>
+<title>Tom Cat · Local Console</title>
 <style>
   :root {
     --bg: #f5f6f8; --card: #ffffff; --border: #e5e7eb; --line: #eceef2;
@@ -25,10 +27,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--body);
-    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     line-height: 1.6;
   }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
   header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
   h1 { margin: 0; font-size: 22px; color: var(--ink); font-weight: 600; }
   .sub { font-size: 13px; color: var(--muted); }
@@ -68,50 +70,64 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     font-size: 14px; font-family: inherit; color: var(--ink); background: #fff;
   }
   textarea { width: 100%; min-height: 360px; line-height: 1.65; resize: vertical; }
-  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 99; }
   .empty { color: var(--muted); font-size: 14px; padding: 18px 0; text-align: center; }
+  .mail-card { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
+  .mail-head { background: #f9fafb; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .mail-frame { width: 100%; min-height: 320px; border: 0; background: #f4f5f7; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
     <div>
-      <h1>🐱 汤姆猫 · 本地控制台</h1>
-      <div class="sub">仅限本机访问（127.0.0.1）· 实时直连 SQLite 与秘书记忆</div>
+      <h1 id="h-title">🐱 Tom Cat · Local Console</h1>
+      <div class="sub" id="h-sub">Localhost only (127.0.0.1) · Live SQLite &amp; Secretary Memory</div>
     </div>
-    <button class="btn" onclick="loadAll()">刷新数据</button>
+    <div class="btns">
+      <button class="btn" id="lang-btn" onclick="toggleLang()">中文</button>
+      <button class="btn" id="refresh-btn" onclick="loadAll()">Refresh</button>
+    </div>
   </header>
 
   <div class="stats">
-    <div class="stat"><div class="num" id="s-loops">-</div><div class="lbl">开放闭环</div></div>
-    <div class="stat"><div class="num" id="s-timers">-</div><div class="lbl">活跃计时器</div></div>
-    <div class="stat"><div class="num" id="s-decisions">-</div><div class="lbl">近期决策</div></div>
-    <div class="stat"><div class="num" id="s-mem">-</div><div class="lbl">记忆字数</div></div>
+    <div class="stat"><div class="num" id="s-loops">-</div><div class="lbl" id="lbl-loops">Open Loops</div></div>
+    <div class="stat"><div class="num" id="s-timers">-</div><div class="lbl" id="lbl-timers">Active Timers</div></div>
+    <div class="stat"><div class="num" id="s-decisions">-</div><div class="lbl" id="lbl-decisions">Decisions</div></div>
+    <div class="stat"><div class="num" id="s-mem">-</div><div class="lbl" id="lbl-mem">Memory Chars</div></div>
   </div>
 
   <div class="tabs">
-    <button class="tab active" onclick="switchTab('loops', this)">待办闭环</button>
-    <button class="tab" onclick="switchTab('timers', this)">计时器</button>
-    <button class="tab" onclick="switchTab('decisions', this)">决策日志</button>
-    <button class="tab" onclick="switchTab('memory', this)">秘书记忆</button>
+    <button class="tab" id="tab-inbox" style="display:none" onclick="switchTab('inbox', this)">Demo Inbox</button>
+    <button class="tab active" id="tab-loops" onclick="switchTab('loops', this)">Open Loops</button>
+    <button class="tab" id="tab-timers" onclick="switchTab('timers', this)">Timers</button>
+    <button class="tab" id="tab-decisions" onclick="switchTab('decisions', this)">Decisions</button>
+    <button class="tab" id="tab-memory" onclick="switchTab('memory', this)">Memory</button>
   </div>
+
+  <section id="p-inbox" class="panel">
+    <div class="meta" style="margin-bottom:12px;" id="inbox-hint">
+      Click any button inside the simulated mobile email cards below — they execute live against this local server!
+    </div>
+    <div id="list-inbox"></div>
+  </section>
 
   <section id="p-loops" class="panel active">
     <form class="inline" onsubmit="addLoop(event)">
-      <input id="l-who" placeholder="对象（如 张三）" style="width:140px">
-      <input id="l-what" placeholder="待跟进事项（必填）" required style="flex:1;min-width:200px">
-      <input id="l-due" placeholder="截止 YYYY-MM-DD" style="width:150px">
-      <button class="btn primary" type="submit">新增闭环</button>
+      <input id="l-who" placeholder="Who" style="width:140px">
+      <input id="l-what" placeholder="What to follow up (required)" required style="flex:1;min-width:200px">
+      <input id="l-due" placeholder="Due YYYY-MM-DD" style="width:150px">
+      <button class="btn primary" id="btn-add-loop" type="submit">Add Loop</button>
     </form>
     <div id="list-loops"></div>
   </section>
 
   <section id="p-timers" class="panel">
     <form class="inline" onsubmit="addTimer(event)">
-      <input id="t-at" placeholder="触发时间 YYYY-MM-DD HH:MM" style="width:200px">
-      <input id="t-repeat" placeholder="循环（once / daily 09:00）" value="once" style="width:170px">
-      <input id="t-intent" placeholder="到点做什么（必填）" required style="flex:1;min-width:180px">
-      <button class="btn primary" type="submit">新建计时器</button>
+      <input id="t-at" placeholder="YYYY-MM-DD HH:MM" style="width:200px">
+      <input id="t-repeat" placeholder="once / daily 09:00" value="once" style="width:170px">
+      <input id="t-intent" placeholder="Intent when due (required)" required style="flex:1;min-width:180px">
+      <button class="btn primary" id="btn-add-timer" type="submit">Create Timer</button>
     </form>
     <div id="list-timers"></div>
   </section>
@@ -122,15 +138,64 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <section id="p-memory" class="panel">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <span class="meta">保存前会自动备份旧版本至 <code>.state/secretary-backups/</code></span>
-      <button class="btn primary" onclick="saveMemory()">保存记忆</button>
+      <span class="meta" id="mem-hint">Previous version is automatically backed up to <code>.state/secretary-backups/</code></span>
+      <button class="btn primary" id="btn-save-mem" onclick="saveMemory()">Save Memory</button>
     </div>
-    <textarea id="mem-text" placeholder="尚无秘书记忆，可在 Dream 自动整理后查看或手动编写…"></textarea>
+    <textarea id="mem-text" placeholder="SECRETARY.md content..."></textarea>
   </section>
 </div>
 <div id="toast" class="toast"></div>
 
 <script>
+const I18N = {
+  zh: {
+    title: '🐱 汤姆猫 · 本地控制台', sub: '仅限本机访问（127.0.0.1）· 实时直连 SQLite 与秘书记忆',
+    langBtn: 'English', refresh: '刷新数据',
+    loops: '待办闭环', timers: '计时器', decisions: '决策日志', memory: '秘书记忆', inbox: '演示收件箱',
+    lblLoops: '开放闭环', lblTimers: '活跃计时器', lblDec: '近期决策', lblMem: '记忆字数',
+    addLoop: '新增闭环', addTimer: '新建计时器', saveMem: '保存记忆',
+    done: '已完成', snooze: '延后24h', cancel: '取消', helpful: '有用', noisy: '太吵',
+    emptyLoops: '当前没有开放闭环 🎉', emptyTimers: '暂无计时器', emptyDec: '暂无决策日志',
+    inboxHint: '下面是由判断层生成的手机卡片邮件，直接点击里面的按钮可实时闭环并刷新看板：',
+    memHint: '保存前会自动备份旧版本至 .state/secretary-backups/'
+  },
+  en: {
+    title: '🐱 Tom Cat · Local Console', sub: 'Localhost only (127.0.0.1) · Live SQLite & Secretary Memory',
+    langBtn: '中文', refresh: 'Refresh',
+    loops: 'Open Loops', timers: 'Timers', decisions: 'Decisions', memory: 'Memory', inbox: 'Demo Inbox',
+    lblLoops: 'Open Loops', lblTimers: 'Active Timers', lblDec: 'Decisions', lblMem: 'Memory Chars',
+    addLoop: 'Add Loop', addTimer: 'Create Timer', saveMem: 'Save Memory',
+    done: 'Done', snooze: 'Snooze 24h', cancel: 'Cancel', helpful: 'Helpful', noisy: 'Too Noisy',
+    emptyLoops: 'No open loops 🎉', emptyTimers: 'No timers yet', emptyDec: 'No decisions logged yet',
+    inboxHint: 'Simulated mobile email cards produced by the judgment layer — click any action button inside to test live:',
+    memHint: 'Previous version is automatically backed up to .state/secretary-backups/'
+  }
+};
+let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+let demoAutoSwitched = false;
+
+function t(k) { return I18N[lang][k] || k; }
+function applyLang() {
+  document.getElementById('h-title').textContent = t('title');
+  document.getElementById('h-sub').textContent = t('sub');
+  document.getElementById('lang-btn').textContent = t('langBtn');
+  document.getElementById('refresh-btn').textContent = t('refresh');
+  document.getElementById('tab-inbox').textContent = t('inbox');
+  document.getElementById('tab-loops').textContent = t('loops');
+  document.getElementById('tab-timers').textContent = t('timers');
+  document.getElementById('tab-decisions').textContent = t('decisions');
+  document.getElementById('tab-memory').textContent = t('memory');
+  document.getElementById('lbl-loops').textContent = t('lblLoops');
+  document.getElementById('lbl-timers').textContent = t('lblTimers');
+  document.getElementById('lbl-decisions').textContent = t('lblDec');
+  document.getElementById('lbl-mem').textContent = t('lblMem');
+  document.getElementById('btn-add-loop').textContent = t('addLoop');
+  document.getElementById('btn-add-timer').textContent = t('addTimer');
+  document.getElementById('btn-save-mem').textContent = t('saveMem');
+  document.getElementById('inbox-hint').textContent = t('inboxHint');
+  document.getElementById('mem-hint').textContent = t('memHint');
+}
+function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; applyLang(); loadAll(); }
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg; el.style.display = 'block';
@@ -156,84 +221,100 @@ async function loadAll() {
   try {
     const data = await api('/api/overview');
     document.getElementById('s-loops').textContent = data.loops.length;
-    document.getElementById('s-timers').textContent = data.timers.filter(t => t.status === 'active').length;
+    document.getElementById('s-timers').textContent = data.timers.filter(x => x.status === 'active').length;
     document.getElementById('s-decisions').textContent = data.decisions.length;
     document.getElementById('s-mem').textContent = (data.memory || '').length;
     document.getElementById('mem-text').value = data.memory || '';
+
+    const inbox = data.demo_inbox || [];
+    const tabInbox = document.getElementById('tab-inbox');
+    if (inbox.length > 0) {
+      tabInbox.style.display = 'inline-block';
+      document.getElementById('list-inbox').innerHTML = inbox.map((m, i) => `
+        <div class="mail-card">
+          <div class="mail-head"><strong>${esc(m.subject)}</strong> <span class="meta">· #${i+1}</span></div>
+          <iframe class="mail-frame" sandbox="allow-same-origin allow-popups allow-top-navigation-by-user-activation" srcdoc="${esc(m.html)}"></iframe>
+        </div>`).join('');
+      if (!demoAutoSwitched) {
+        demoAutoSwitched = true;
+        switchTab('inbox', tabInbox);
+      }
+    }
 
     const lEl = document.getElementById('list-loops');
     lEl.innerHTML = data.loops.length ? data.loops.map(l => `
       <div class="row">
         <div>
           <div class="title">${esc(l.what)}</div>
-          <div class="meta">对象：${esc(l.who || '我')} · 截止：${esc(l.due || '未设')} · ID：${esc(l.id)}</div>
+          <div class="meta">${esc(l.who || 'me')} · ${esc(l.due || '-')} · ${esc(l.id)}</div>
         </div>
         <div class="btns">
-          <button class="btn primary" onclick="closeLoop('${esc(l.id)}')">已完成</button>
-          <button class="btn" onclick="snoozeLoop('${esc(l.id)}', 24)">延后24h</button>
+          <button class="btn primary" onclick="closeLoop('${esc(l.id)}')">${t('done')}</button>
+          <button class="btn" onclick="snoozeLoop('${esc(l.id)}', 24)">${t('snooze')}</button>
         </div>
-      </div>`).join('') : '<div class="empty">当前没有开放闭环 🎉</div>';
+      </div>`).join('') : `<div class="empty">${t('emptyLoops')}</div>`;
 
     const tEl = document.getElementById('list-timers');
-    tEl.innerHTML = data.timers.length ? data.timers.map(t => `
+    tEl.innerHTML = data.timers.length ? data.timers.map(x => `
       <div class="row">
         <div>
-          <div class="title"><span class="badge ${t.status==='active'?'b-ok':'b-silent'}">${esc(t.status)}</span>${esc(t.payload)}</div>
-          <div class="meta">下次触发：${esc(t.next_at_iso)} · 规则：${esc(t.repeat_rule)} · 已触发 ${t.fires} 次 · ${esc(t.id)}</div>
+          <div class="title"><span class="badge ${x.status==='active'?'b-ok':'b-silent'}">${esc(x.status)}</span>${esc(x.payload)}</div>
+          <div class="meta">${esc(x.next_at_iso)} · ${esc(x.repeat_rule)} · fires=${x.fires} · ${esc(x.id)}</div>
         </div>
         <div class="btns">
-          ${t.status === 'active' ? `<button class="btn danger" onclick="cancelTimer('${esc(t.id)}')">取消</button>` : ''}
+          ${x.status === 'active' ? `<button class="btn danger" onclick="cancelTimer('${esc(x.id)}')">${t('cancel')}</button>` : ''}
         </div>
-      </div>`).join('') : '<div class="empty">暂无计时器</div>';
+      </div>`).join('') : `<div class="empty">${t('emptyTimers')}</div>`;
 
     const dEl = document.getElementById('list-decisions');
     dEl.innerHTML = data.decisions.length ? data.decisions.map(d => {
       const cls = d.decision === 'speak' ? 'b-speak' : (d.decision === 'silent' ? 'b-silent' : 'b-warn');
-      const fb = d.feedback ? `<span class="badge b-warn">反馈:${esc(d.feedback)}</span>` : '';
+      const fb = d.feedback ? `<span class="badge b-warn">${esc(d.feedback)}</span>` : '';
       return `<div class="row">
         <div>
-          <div class="title"><span class="badge ${cls}">${esc(d.decision)}</span>${fb}${esc(d.message_subject || d.trigger_kind || '决策')}</div>
-          <div class="meta">${esc(d.ts_iso)} · 触发：${esc(d.trigger_kind)} · 耗时 ${d.elapsed_ms || 0}ms</div>
+          <div class="title"><span class="badge ${cls}">${esc(d.decision)}</span>${fb}${esc(d.message_subject || d.trigger_kind || 'decision')}</div>
+          <div class="meta">${esc(d.ts_iso)} · ${esc(d.trigger_kind)} · ${d.elapsed_ms || 0}ms</div>
           <div style="font-size:13px;margin-top:4px;color:#374151;">${esc(d.reason || d.error || '')}</div>
         </div>
         <div class="btns">
-          <button class="btn" onclick="voteDecision('${esc(d.id)}','helpful')">有用</button>
-          <button class="btn" onclick="voteDecision('${esc(d.id)}','noisy')">太吵</button>
+          <button class="btn" onclick="voteDecision('${esc(d.id)}','helpful')">${t('helpful')}</button>
+          <button class="btn" onclick="voteDecision('${esc(d.id)}','noisy')">${t('noisy')}</button>
         </div>
       </div>`;
-    }).join('') : '<div class="empty">暂无决策日志</div>';
-  } catch (e) { toast('加载失败：' + e.message); }
+    }).join('') : `<div class="empty">${t('emptyDec')}</div>`;
+  } catch (e) { toast('Error: ' + e.message); }
 }
 async function addLoop(e) {
   e.preventDefault();
   try {
     await api('/api/loops', { who: document.getElementById('l-who').value, what: document.getElementById('l-what').value, due: document.getElementById('l-due').value });
     document.getElementById('l-who').value = ''; document.getElementById('l-what').value = ''; document.getElementById('l-due').value = '';
-    toast('已新增闭环'); loadAll();
+    toast('OK'); loadAll();
   } catch (err) { toast(err.message); }
 }
 async function closeLoop(id) {
-  try { await api('/api/loops/close', { id }); toast('已关闭闭环'); loadAll(); } catch (err) { toast(err.message); }
+  try { await api('/api/loops/close', { id }); toast('Closed'); loadAll(); } catch (err) { toast(err.message); }
 }
 async function snoozeLoop(id, hours) {
-  try { await api('/api/loops/snooze', { id, hours }); toast('已延后 ' + hours + ' 小时'); loadAll(); } catch (err) { toast(err.message); }
+  try { await api('/api/loops/snooze', { id, hours }); toast('Snoozed'); loadAll(); } catch (err) { toast(err.message); }
 }
 async function addTimer(e) {
   e.preventDefault();
   try {
     await api('/api/timers', { at: document.getElementById('t-at').value, repeat: document.getElementById('t-repeat').value, intent: document.getElementById('t-intent').value });
-    document.getElementById('t-intent').value = ''; toast('已创建计时器'); loadAll();
+    document.getElementById('t-intent').value = ''; toast('Created'); loadAll();
   } catch (err) { toast(err.message); }
 }
 async function cancelTimer(id) {
-  try { await api('/api/timers/cancel', { id }); toast('已取消计时器'); loadAll(); } catch (err) { toast(err.message); }
+  try { await api('/api/timers/cancel', { id }); toast('Cancelled'); loadAll(); } catch (err) { toast(err.message); }
 }
 async function voteDecision(id, vote) {
-  try { await api('/api/decisions/feedback', { decision_id: id, vote }); toast('已记录反馈，将在下次 Dream 融入记忆'); loadAll(); } catch (err) { toast(err.message); }
+  try { await api('/api/decisions/feedback', { decision_id: id, vote }); toast('Saved for next Dream cycle'); loadAll(); } catch (err) { toast(err.message); }
 }
 async function saveMemory() {
-  try { await api('/api/memory', { content: document.getElementById('mem-text').value }); toast('秘书记忆已保存（旧版已备份）'); loadAll(); } catch (err) { toast(err.message); }
+  try { await api('/api/memory', { content: document.getElementById('mem-text').value }); toast('Saved & backed up'); loadAll(); } catch (err) { toast(err.message); }
 }
+applyLang();
 loadAll();
 </script>
 </body>
