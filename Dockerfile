@@ -11,9 +11,9 @@ RUN pip install --no-cache-dir -e ".[caldav]" \
     && chown -R tomcat:tomcat /app /data
 
 USER tomcat
-ENV TOMCAT_HOME=/data \
+ENV ONLYWHEN_HOME=/data \
     PYTHONUNBUFFERED=1
 
 EXPOSE 18790
 
-CMD ["sh", "-c", "tomcat action-server & (while true; do tomcat run; sleep 300; done)"]
+CMD ["sh", "-c", "owhen action-server & (while true; do owhen run; sleep 300; done)"]

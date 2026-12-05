@@ -1,31 +1,29 @@
 <div align="center">
 
-# 🐱 Tom Cat
+![OnlyWhen Banner](assets/banner.svg)
 
-**The silence-first AI secretary that lives in your inbox and calendar — stays quiet until it actually matters.**
-
-[![CI](https://github.com/cnatom/tomcat/actions/workflows/ci.yml/badge.svg)](https://github.com/cnatom/tomcat/actions/workflows/ci.yml)
+[![CI](https://github.com/cnatom/onlywhen/actions/workflows/ci.yml/badge.svg)](https://github.com/cnatom/onlywhen/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Zero Core Deps](https://img.shields.io/badge/core%20deps-stdlib%20only-brightgreen.svg)](#architecture)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Plugins](docs/PLUGINS.md) · [Deploy](docs/DEPLOY.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Plugins](docs/PLUGINS.md) · [Deploy](docs/DEPLOY.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
 ---
 
-## Why Tom Cat?
+## Why OnlyWhen?
 
 Most AI assistants are **reactive chatbots** — you have to open another app and remember to ask.
-**Tom Cat** is an **ambient, proactive secretary** that lives inside the tools you already check every day (**Email + Calendar**):
+**OnlyWhen** is a **silence-first, ambient AI secretary** that lives inside the tools you already check every day (**Email + Calendar**), interrupting you *only when it actually matters*:
 
-| | Typical AI Chatbot | **Tom Cat** |
+| | Typical AI Chatbot | **OnlyWhen** |
 | --- | --- | --- |
-| **Interaction** | Reactive — waits for you to open a chat box | **Proactive & Silence-First** — quiet 95% of the time, speaks only when it matters |
+| **Interaction** | Reactive — waits for you to open a chat box | **Silence-First & Proactive** — quiet 95% of the time, speaks only on real signal |
 | **Delivery** | Another app & notification stream | **Mobile-friendly HTML cards** right in your existing inbox + calendar popups |
 | **Actionability** | Copy-paste text and do it manually | **One-click signed buttons** (`Done`, `Snooze 24h`, `Open Source`, `Too Noisy`) |
-| **Memory** | Endless chat history or manual notes | **Dream Cycle** — consolidates `SECRETARY.md` during idle gaps + learns from noise feedback |
+| **Memory** | Endless chat history or manual notes | **Dream Cycle** — consolidates `SECRETARY.md` during idle gaps + learns from `Too Noisy` votes |
 | **Safety** | Agents with raw shell access on untrusted text | **Tool-isolated Judgment Layer** + **SQLite-only Timers** (never creates OS cron jobs) |
 | **Dependencies** | Heavy frameworks & cloud lock-in | **Zero-dependency Python 3.12+ stdlib core**, single SQLite file, self-hosted |
 
@@ -33,27 +31,40 @@ Most AI assistants are **reactive chatbots** — you have to open another app an
 
 ## One-Line Install (Opens 3-Input Browser Setup Wizard)
 
-No `git`, `venv`, or manual SMTP port lookup required — pick your email/LLM provider preset, enter 3 credentials, click **Test**, and click **Install Background Service**:
+No `git`, `venv`, or manual SMTP port lookup required — pick your email & LLM preset (**iCloud / QQ / 163 / Gmail / Outlook** + **DeepSeek / OpenAI / OpenRouter / Ollama**), enter 3 credentials, click **Test**, and click **Install Background Service**:
 
 ```bash
 # macOS / Linux
-curl -fsSL https://raw.githubusercontent.com/cnatom/tomcat/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh
 ```
 
 ```powershell
 # Windows PowerShell
-irm https://raw.githubusercontent.com/cnatom/tomcat/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex
 ```
 
-### Or Try in 30 Seconds (Zero Config, Zero API Keys)
+---
+
+## Try It in 30 Seconds (Zero Config, Zero API Keys)
 
 ```bash
-git clone https://github.com/cnatom/tomcat.git && cd tomcat
+git clone https://github.com/cnatom/onlywhen.git && cd onlywhen
 uv venv && uv pip install -e .
-.venv/bin/tomcat demo
+.venv/bin/owhen demo
 ```
 
-`tomcat demo` launches a self-contained sandbox with simulated emails, timers, open loops, a `speak` + `silent` decision log, and opens the local **`/ui` Console** where you can preview real mobile email cards and click the live action buttons immediately.
+`owhen demo` launches an isolated sandbox with simulated emails, timers, open loops, a `speak` + `silent` decision log, and opens the local **`/ui` Console** where you can preview real mobile email cards and click live action buttons immediately.
+
+---
+
+## Silence-First Judgment Benchmark (`owhen bench`)
+
+Test how well your local or cloud LLM (DeepSeek, Qwen, Ollama, GPT-4o, Claude) rejects noise while catching real deadlines and resisting prompt injections:
+
+```bash
+owhen bench --dry-run   # instant offline baseline
+owhen bench             # run 10-case benchmark against your configured model
+```
 
 ---
 
@@ -68,7 +79,7 @@ flowchart LR
         PLG["Plugins (RSS / GitHub / ...)"]
     end
 
-    subgraph Core ["Tom Cat Core (stdlib + SQLite)"]
+    subgraph Core ["OnlyWhen Core (stdlib + SQLite)"]
         Q["Idempotent Event Queue"]
         J["Judgment Layer\n(3-round read-only tools\n+ JSON Decision Envelope)"]
         ACT["Whitelisted Actions\n(Loops / Timers / Reminders)"]
@@ -90,27 +101,24 @@ flowchart LR
 
 ---
 
-## Full Setup (3 Minutes)
+## CLI Cheat Sheet (`owhen` / `onlywhen`)
 
 ```bash
-# 1. Install (optionally include [caldav] for iCloud/CalDAV dual-channel reminders)
-uv venv && uv pip install -e ".[caldav]"
-
-# 2. Interactive first-run onboarding wizard (writes gitignored config/config.toml & .env)
-.venv/bin/tomcat init
-
-# 3. Verify live connectivity & send yourself a welcome handshake card email
-.venv/bin/tomcat doctor --verify --send-welcome
-
-# 4. Install native background services (Windows Task Scheduler / macOS launchd / Linux systemd)
-.venv/bin/tomcat service install
+owhen demo                              # 30-second zero-config sandbox
+owhen setup                             # Browser 3-input setup wizard (/ui#setup)
+owhen doctor --verify --send-welcome    # Live connectivity check + welcome card email
+owhen service install                   # Register Windows / macOS / Linux background services
+owhen run                               # Single locked heartbeat tick
+owhen watch                             # Inbox + reply dual sentinel
+owhen action-server                     # Local action callback server & /ui console
+owhen bench                             # Run 10-case Silence-First LLM benchmark
+owhen update                            # Safe --ff-only self-update from GitHub
 ```
 
 Or run with **Docker**:
 
 ```bash
 cp config/config.example.toml config/config.toml
-# Fill in config/config.toml and .env, then:
 docker compose up -d
 ```
 
@@ -120,21 +128,10 @@ docker compose up -d
 
 Enable any plugin in `config/config.toml` — or publish your own via Python entry points (`tomcat.plugins`):
 
-- **`rss_digest`**: Zero-dependency RSS 2.0 & Atom feed monitor (Hacker News, blogs, newsletters) filtered by the Silence-First Judgment Layer.
+- **`rss_digest`**: Zero-dependency RSS 2.0 & Atom feed monitor filtered by the Silence-First Judgment Layer.
 - **`github_inbox`**: Polls GitHub Notifications for review requests, mentions, and assigned issues.
 - **`github_trending`**: Deterministic daily GitHub Trending card.
 - **`cert`** / **`wechat`** / **`wangda`**: Optional personal workflow plugins (all disabled by default).
-
-See [docs/PLUGINS.md](docs/PLUGINS.md) to write a plugin in 30 lines of Python.
-
----
-
-## Stay Up to Date with GitHub
-
-```bash
-tomcat update --check   # inspect upstream commits
-tomcat update           # safe --ff-only pull + auto-reinstall
-```
 
 ---
 

@@ -148,3 +148,16 @@ def test_web_setup_presets_and_save_api(tmp_path: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_onlywhen_namespace_and_silence_first_benchmark() -> None:
+    import onlywhen
+    from tomcat.bench import run_benchmark
+
+    assert onlywhen.__version__ == "0.2.0"
+    res = run_benchmark(dry_run=True)
+    assert res["ok"] is True
+    assert res["total"] == 10
+    assert res["accuracy_pct"] == 100.0
+    assert res["noise_rejection_pct"] == 100.0
+    assert res["signal_recall_pct"] == 100.0

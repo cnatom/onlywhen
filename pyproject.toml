@@ -3,12 +3,28 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "tomcat"
-version = "0.1.0"
-description = "Personal proactive AI assistant with a judgment layer, SQLite timers, dual-channel reminders, Dream memory consolidation, and pluggable collectors."
+name = "onlywhen"
+version = "0.2.0"
+description = "OnlyWhen — The silence-first AI secretary that interrupts you only when it actually matters."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.12"
+keywords = ["ai-agent", "personal-assistant", "email", "caldav", "sqlite", "silence-first", "self-hosted"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Email",
+    "Topic :: Office/Business :: Scheduling",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/cnatom/onlywhen"
+Repository = "https://github.com/cnatom/onlywhen"
+Issues = "https://github.com/cnatom/onlywhen/issues"
 
 [project.optional-dependencies]
 caldav = [
@@ -21,10 +37,12 @@ dev = [
 ]
 
 [project.scripts]
+owhen = "tomcat.cli:main"
+onlywhen = "tomcat.cli:main"
 tomcat = "tomcat.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tomcat"]
+packages = ["src/onlywhen", "src/tomcat"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

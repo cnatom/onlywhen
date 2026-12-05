@@ -1,12 +1,12 @@
 #!/usr/bin/env sh
-# One-line installer for Tom Cat (macOS & Linux)
-# Usage: curl -fsSL https://raw.githubusercontent.com/cnatom/tomcat/main/install.sh | sh
+# One-line installer for OnlyWhen (macOS & Linux)
+# Usage: curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh
 set -eu
 
-REPO_URL="${TOMCAT_REPO:-https://github.com/cnatom/tomcat.git}"
-INSTALL_DIR="${TOMCAT_HOME:-$HOME/tomcat}"
+REPO_URL="${ONLYWHEN_REPO:-https://github.com/cnatom/onlywhen.git}"
+INSTALL_DIR="${ONLYWHEN_HOME:-$HOME/onlywhen}"
 
-echo "🐱 Installing Tom Cat into $INSTALL_DIR ..."
+echo "Installing OnlyWhen into $INSTALL_DIR ..."
 
 if ! command -v git >/dev/null 2>&1; then
     echo "Error: git is required. Please install git first." >&2
@@ -31,5 +31,5 @@ uv venv --python 3.13
 uv pip install --python "$INSTALL_DIR/.venv/bin/python" -e ".[caldav]"
 
 echo ""
-echo "✅ Tom Cat installed! Launching the 3-input browser Setup Wizard..."
-exec "$INSTALL_DIR/.venv/bin/tomcat" --home "$INSTALL_DIR" setup
+echo "OnlyWhen installed! Launching the 3-input browser Setup Wizard..."
+exec "$INSTALL_DIR/.venv/bin/owhen" --home "$INSTALL_DIR" setup

@@ -111,7 +111,7 @@ def test_dashboard_local_only_and_crud_apis(cfg: Config, store: Store, timers: T
         # 1. Direct localhost GET /ui succeeds
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/ui", timeout=5) as resp:
             assert resp.status == 200
-            assert "汤姆猫 · 本地控制台" in resp.read().decode("utf-8")
+            assert "OnlyWhen · 本地控制台" in resp.read().decode("utf-8")
 
         # 2. Reverse-proxied request with X-Forwarded-For is blocked with 403
         proxied = urllib.request.Request(

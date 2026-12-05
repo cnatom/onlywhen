@@ -1,11 +1,11 @@
-# One-line installer for Tom Cat (Windows PowerShell)
-# Usage: irm https://raw.githubusercontent.com/cnatom/tomcat/main/install.ps1 | iex
+# One-line installer for OnlyWhen (Windows PowerShell)
+# Usage: irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = if ($env:TOMCAT_REPO) { $env:TOMCAT_REPO } else { "https://github.com/cnatom/tomcat.git" }
-$InstallDir = if ($env:TOMCAT_HOME) { $env:TOMCAT_HOME } else { Join-Path $HOME "tomcat" }
+$RepoUrl = if ($env:ONLYWHEN_REPO) { $env:ONLYWHEN_REPO } else { "https://github.com/cnatom/onlywhen.git" }
+$InstallDir = if ($env:ONLYWHEN_HOME) { $env:ONLYWHEN_HOME } else { Join-Path $HOME "onlywhen" }
 
-Write-Host "Installing Tom Cat into $InstallDir ..." -ForegroundColor Cyan
+Write-Host "Installing OnlyWhen into $InstallDir ..." -ForegroundColor Cyan
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "git is required. Install Git for Windows first: https://git-scm.com/download/win"
@@ -29,5 +29,5 @@ uv venv --python 3.13
 uv pip install --python (Join-Path $InstallDir ".venv\Scripts\python.exe") -e ".[caldav]"
 
 Write-Host ""
-Write-Host "Tom Cat installed! Launching the 3-input browser Setup Wizard..." -ForegroundColor Green
-& (Join-Path $InstallDir ".venv\Scripts\tomcat.exe") --home $InstallDir setup
+Write-Host "OnlyWhen installed! Launching the 3-input browser Setup Wizard..." -ForegroundColor Green
+& (Join-Path $InstallDir ".venv\Scripts\owhen.exe") --home $InstallDir setup

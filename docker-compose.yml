@@ -1,7 +1,7 @@
 services:
-  tomcat:
+  onlywhen:
     build: .
-    container_name: tomcat
+    container_name: onlywhen
     restart: unless-stopped
     ports:
       - "127.0.0.1:18790:18790"

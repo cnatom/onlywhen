@@ -1,11 +1,11 @@
-# Contributing to Tom Cat
+# Contributing to OnlyWhen
 
-Thank you for your interest in contributing! Tom Cat is built around **deep modules, zero mandatory third-party core dependencies, and silence-first UX**.
+Thank you for your interest in contributing! **OnlyWhen** is built around **deep modules, zero mandatory third-party core dependencies, and silence-first UX**.
 
 ## Development Setup
 
 ```bash
-git clone https://github.com/cnatom/tomcat.git && cd tomcat
+git clone https://github.com/cnatom/onlywhen.git && cd onlywhen
 uv venv --python 3.13
 uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/ruff check src tests

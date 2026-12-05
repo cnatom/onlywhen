@@ -16,7 +16,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tom Cat · Local Console</title>
+<title>OnlyWhen · Local Console</title>
 <style>
   :root {
     --bg: #f5f6f8; --card: #ffffff; --border: #e5e7eb; --line: #eceef2;
@@ -81,7 +81,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <div class="wrap">
   <header>
     <div>
-      <h1 id="h-title">🐱 Tom Cat · Local Console</h1>
+      <h1 id="h-title">OnlyWhen · Local Console</h1>
       <div class="sub" id="h-sub">Localhost only (127.0.0.1) · Live SQLite &amp; Secretary Memory</div>
     </div>
     <div class="btns">
@@ -195,7 +195,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <script>
 const I18N = {
   zh: {
-    title: '🐱 汤姆猫 · 本地控制台', sub: '仅限本机访问（127.0.0.1）· 实时直连 SQLite 与秘书记忆',
+    title: 'OnlyWhen · 本地控制台', sub: '仅限本机访问（127.0.0.1）· 实时直连 SQLite 与秘书记忆',
     langBtn: 'English', refresh: '刷新数据',
     loops: '待办闭环', timers: '计时器', decisions: '决策日志', memory: '秘书记忆', inbox: '演示收件箱',
     lblLoops: '开放闭环', lblTimers: '活跃计时器', lblDec: '近期决策', lblMem: '记忆字数',
@@ -206,7 +206,7 @@ const I18N = {
     memHint: '保存前会自动备份旧版本至 .state/secretary-backups/'
   },
   en: {
-    title: '🐱 Tom Cat · Local Console', sub: 'Localhost only (127.0.0.1) · Live SQLite & Secretary Memory',
+    title: 'OnlyWhen · Local Console', sub: 'Localhost only (127.0.0.1) · Live SQLite & Secretary Memory',
     langBtn: '中文', refresh: 'Refresh',
     loops: 'Open Loops', timers: 'Timers', decisions: 'Decisions', memory: 'Memory', inbox: 'Demo Inbox',
     lblLoops: 'Open Loops', lblTimers: 'Active Timers', lblDec: 'Decisions', lblMem: 'Memory Chars',

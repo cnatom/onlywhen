@@ -13,4 +13,4 @@ Tom Cat processes untrusted external content (emails, chat messages, RSS feeds).
 
 ## Reporting a Vulnerability
 
-Please open a private GitHub Security Advisory on `cnatom/tomcat` rather than a public issue.
+Please open a private GitHub Security Advisory on `cnatom/onlywhen` rather than a public issue.

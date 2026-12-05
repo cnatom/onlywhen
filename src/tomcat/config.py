@@ -72,7 +72,12 @@ class ModelConfig:
 
     @property
     def api_key(self) -> str:
-        return os.environ.get(self.api_key_env, "") or os.environ.get("OPENAI_API_KEY", "")
+        return (
+            os.environ.get(self.api_key_env, "")
+            or os.environ.get("ONLYWHEN_API_KEY", "")
+            or os.environ.get("TOMCAT_API_KEY", "")
+            or os.environ.get("OPENAI_API_KEY", "")
+        )
 
 
 @dataclass(frozen=True)
@@ -231,16 +236,17 @@ def _filter_fields(dc_cls: type, data: dict[str, Any]) -> dict[str, Any]:
 def load_config(config_path: str | Path | None = None, *, home: str | Path | None = None) -> Config:
     """Load Config from a TOML file (optional) and environment variables."""
     resolved_home = Path(
-        home or os.environ.get("TOMCAT_HOME") or Path.cwd()
+        home or os.environ.get("ONLYWHEN_HOME") or os.environ.get("TOMCAT_HOME") or Path.cwd()
     ).expanduser().resolve()
 
     _load_dotenv(resolved_home / ".env")
 
+    env_cfg = os.environ.get("ONLYWHEN_CONFIG") or os.environ.get("TOMCAT_CONFIG")
     cfg_file = (
         Path(config_path).expanduser()
         if config_path
-        else Path(os.environ["TOMCAT_CONFIG"]).expanduser()
-        if os.environ.get("TOMCAT_CONFIG")
+        else Path(env_cfg).expanduser()
+        if env_cfg
         else resolved_home / "config" / "config.toml"
     )
 
