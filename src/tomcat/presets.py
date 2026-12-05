@@ -142,9 +142,10 @@ def apply_web_setup(home: Path, body: dict[str, Any]) -> Config:
 
     answers: dict[str, Any] = {
         "user_name": str(body.get("user_name") or "User").strip(),
-        "bot_name": str(body.get("bot_name") or "Tom Cat").strip(),
+        "bot_name": str(body.get("bot_name") or "OnlyWhen").strip(),
         "city": str(body.get("city") or "").strip(),
         "host_name": platform.node() or "local",
+        "harness_provider": str(body.get("harness_provider") or "auto").strip(),
         "base_url": base_url,
         "model_name": model_name,
         "email_to": email_addr,

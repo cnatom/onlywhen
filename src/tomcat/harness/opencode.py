@@ -17,6 +17,27 @@ from tomcat.harness.base import (
 )
 
 
+def _extract_opencode_error(stdout: str) -> str:
+    """Extract a readable error message from OpenCode JSONL error events."""
+    for raw in stdout.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ev, dict) and ev.get("type") == "error":
+            err = ev.get("error")
+            if isinstance(err, dict):
+                msg = err.get("message") or err.get("data", {}).get("message")
+                if msg:
+                    return str(msg)
+            if isinstance(err, str) and err:
+                return err
+    return ""
+
+
 def _extract_opencode_text(stdout: str) -> str:
     """Extract assistant text from ``opencode run --format json`` JSONL events."""
     chunks: list[str] = []
@@ -141,8 +162,10 @@ class OpenCodeHarness:
 
         text = _extract_opencode_text(proc.stdout or "")
         if proc.returncode != 0 and not text:
-            err = (proc.stderr or proc.stdout or "").strip()[:300]
+            structured_err = _extract_opencode_error(proc.stdout or "")
+            err = structured_err or (proc.stderr or proc.stdout or "").strip()[:300]
             raise HarnessError(f"OpenCode exited with {proc.returncode}: {err}")
         if not text:
-            raise HarnessError("OpenCode returned empty response")
+            structured_err = _extract_opencode_error(proc.stdout or "")
+            raise HarnessError(f"OpenCode error: {structured_err}" if structured_err else "OpenCode returned empty response")
         return text

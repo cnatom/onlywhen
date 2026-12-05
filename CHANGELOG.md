@@ -1,21 +1,18 @@
 # Changelog
 
-All notable changes to **OnlyWhen** are documented in this file.
+## v0.3.0 — Multi-Harness Connector & Independent Output Switchboard (2026-12-05)
 
-## [0.2.0] - 2026-12-05
+- **Harness Connector Layer (`src/tomcat/harness/`)**: Connects directly to existing local installations of **Codex CLI**, **OpenCode**, **Hermes Agent**, and **Claude Code** (with **Direct API** fallback) via native headless JSONL protocols in read-only judgment mode. Supports `owhen harness list` and `owhen harness use <provider>`, plus separate `judge` and `dream` harness overrides.
+- **Independent Output Switchboard (`src/tomcat/outputs/`)**: Decouples all human-facing outputs (`html`, `email`, `weixin`, `telegram`, `webhook`) into equal first-class adapters with independent ON/OFF switches (`owhen output list|enable|disable|test` and `/ui`).
+- **Zero-Config HTML Feed**: Built-in `/feed` and `.state/feed.html` output surface enabled by default so OnlyWhen works immediately without email credentials.
+- **Slimmed Public Plugin Catalog**: Exposes `email` (`INPUT` `OUTPUT` · `OFFICIAL`) and `wechat` (`INPUT` `OUTPUT` · `3RD-PARTY`) cleanly while keeping private local plugins out of the public catalog.
+- **Obsidian Monograph Website & Console**: Redesigned `site/` and local `/ui` console in obsidian (`#0b0a09`), warm ivory (`#efece4`), and restrained cinnabar (`#c83e2b`), featuring an interactive live routing stage.
 
-### Added
-- **Rebranded to OnlyWhen** (`cnatom/onlywhen`, CLI `owhen` & `onlywhen`, retaining `tomcat` as a backward-compatible alias).
-- **One-line installers** (`install.sh` for macOS/Linux, `install.ps1` for Windows) that install `uv`, clone, build the venv, and launch the browser Setup Wizard.
-- **3-input browser Setup Wizard** (`/ui#setup` / `owhen setup`) with built-in Email (iCloud, QQ, 163, Gmail, Outlook) and LLM (DeepSeek, OpenAI, OpenRouter, SiliconFlow, Ollama) presets.
-- **30-second zero-config sandbox** (`owhen demo`) with simulated mobile HTML email cards, live clickable action buttons, and a `speak` + `silent` decision log.
-- **Localhost-only `/ui` Console** (EN/ZH toggle) for open loops, timers, decision logs, and `SECRETARY.md` editing with automatic backups.
-- **Noise feedback → Dream learning loop** (`Too Noisy` button on optional alerts fed into Dream memory consolidation).
-- **Universal zero-dependency plugins**: `rss_digest` (RSS 2.0 + Atom) and `github_inbox` (GitHub Notifications), plus third-party entry-point plugin discovery.
-- **Cross-platform OS service installer** (`owhen service install|status|uninstall`) and Docker (`Dockerfile` + `docker-compose.yml`).
-- **Windows windowless execution**: `pythonw.exe` + `CREATE_NO_WINDOW` across all background tasks and subprocesses.
+## v0.2.0 — Global Rebrand to OnlyWhen (2026-12-05)
 
-## [0.1.0] - 2026-12-04
+- Renamed CLI and repository to **OnlyWhen** (`owhen` / `onlywhen`, preserving `tomcat` compatibility).
+- Added cross-platform service installer (`owhen service install`), zero-config sandbox (`owhen demo`), and windowless Windows execution (`pythonw.exe` + `CREATE_NO_WINDOW`).
 
-### Added
-- Initial modular architecture: Judgment Layer, SQLite Timers, CalDAV Dual-Channel Reminders, Dream Cycle, HTML Email Sanitizer & Single-Use Action Buttons, IMAP Inbox/Reply Watchers, and GitHub Self-Updater.
+## v0.1.0 — Initial Release (2026-12-04)
+
+- Core SQLite store, Judgment Layer, Dream Cycle, IMAP/SMTP transport, signed one-click action server, and CalDAV reminders.

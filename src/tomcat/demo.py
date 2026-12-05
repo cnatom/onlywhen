@@ -31,7 +31,7 @@ def build_demo_environment(
     """Populate an isolated sandbox with realistic loops, timers, memory, and demo emails."""
     cfg = Config.for_testing(
         work_dir,
-        persona=PersonaConfig(user_name="Alex", bot_name="Tom Cat", city="San Francisco", host_name="demo-sandbox", lang="en"),
+        persona=PersonaConfig(user_name="Alex", bot_name="OnlyWhen", city="San Francisco", host_name="demo-sandbox", lang="en"),
         mail=MailConfig(actions_base_url=base_url, action_host="127.0.0.1", action_port=8799),
         calendar=CalendarConfig(enabled=True, reminder_lead_min=15),
     )
@@ -101,7 +101,7 @@ def build_demo_environment(
                     "actions": [],
                 }
             )
-        if '"trigger": ["wechat"]' in user_text:
+        if '"trigger": ["wechat"]' in user_text and "ramen" in user_text:
             return json.dumps(
                 {
                     "decision": "silent",
@@ -114,16 +114,16 @@ def build_demo_environment(
             '<div style="max-width:640px;width:100%;margin:0 auto;background:#ffffff;'
             'border:1px solid #e5e7eb;border-radius:14px;padding:24px;'
             "font-family:-apple-system,'PingFang SC',sans-serif;\">"
-            '<div style="font-size:12px;color:#6b7280;margin-bottom:6px;">RSS Digest · Engineering</div>'
-            '<h2 style="margin:0 0 8px;font-size:19px;font-weight:600;color:#111827;">SQLite 3.50 Ships Native Vector Search</h2>'
-            '<p style="margin:0;font-size:15px;line-height:1.7;color:#1f2937;">Relevant to your local-first architecture. Click <em>Too Noisy</em> below if you prefer fewer RSS alerts.</p>'
+            '<div style="font-size:12px;color:#6b7280;margin-bottom:6px;">WeChat · Ops Group</div>'
+            '<h2 style="margin:0 0 8px;font-size:19px;font-weight:600;color:#111827;">Contract Sign-Off Moved to 17:00 Today</h2>'
+            '<p style="margin:0;font-size:15px;line-height:1.7;color:#1f2937;">David flagged an earlier signing deadline today. Click <em>Too Noisy</em> below if you prefer fewer alerts from this group.</p>'
             "</div>"
         )
         return json.dumps(
             {
                 "decision": "speak",
-                "reason": "High-signal engineering release matching user's local-first stack.",
-                "message": {"subject": "SQLite 3.50 native vectors", "html": html},
+                "reason": "Hard 17:00 deadline from WeChat Ops Group requiring explicit confirmation.",
+                "message": {"subject": "Contract sign-off moved to 17:00", "html": html},
                 "actions": [],
             }
         )
@@ -161,9 +161,9 @@ def build_demo_environment(
         now=now.timestamp() + 1,
     )
     orch.store.enqueue(
-        "rss:demo-3",
-        "rss_digest",
-        {"items": [{"title": "SQLite 3.50 Ships Native Vector Search", "link": "https://sqlite.org"}]},
+        "wechat:demo-3",
+        "wechat",
+        {"messages": [{"chat": "Ops Group", "sender": "David", "content": "Contract sign-off moved up to 17:00 today — need your confirmation."}]},
         now=now.timestamp() + 2,
     )
 
@@ -184,14 +184,18 @@ def run_demo(*, port: int = 8799, open_browser: bool = True) -> dict[str, Any]:
             timers=orch.timers,
             memory_path=orch.config.secretary_memory_path,
             state_dir=orch.config.paths.state_dir,
+            home=orch.config.paths.home,
             tz=orch.config.tz,
             demo_inbox=mail.sent,
+            switchboard=orch.switchboard,
+            plugins=orch.plugins,
+            config=orch.config,
         )
         actual_port = server.server_address[1]
         url = f"http://127.0.0.1:{actual_port}/ui"
-        print(f"\n🐱 Tom Cat Interactive Demo running at {url}")
-        print(f"   • Seeded {len(mail.sent)} email cards + 1 silent decision + open loops + timers + memory")
-        print("   • Press Ctrl+C to stop (all demo data lives in a temporary directory)\n")
+        print(f"\n● OnlyWhen Interactive Demo running at {url}")
+        print(f"  • Seeded {len(mail.sent)} delivered cards (HTML Feed + Email) + 1 silent decision + open loops + Dream memory")
+        print("  • Press Ctrl+C to stop (all demo data lives in a temporary directory)\n")
         if open_browser:
             try:
                 webbrowser.open(url)

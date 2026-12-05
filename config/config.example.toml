@@ -89,15 +89,7 @@ auto_apply = false
 remote = "origin"
 branch = "main"
 
-# Built-in Input Plugins (each has an independent enabled toggle)
-[plugins.rss_digest]
+# Plugins (email uses [mail] + [outputs.email]; wechat uses [plugins.wechat] + [outputs.weixin])
+[plugins.wechat]
 enabled = false
-feeds = ["https://hnrss.org/frontpage"]
-
-[plugins.github_inbox]
-enabled = false
-
-[plugins.github_trending]
-enabled = false
-time = "09:00"
-top_n = 10
+db_path = ""

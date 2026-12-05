@@ -20,13 +20,22 @@ from tomcat.scheduling.calendar_caldav import CalendarProvider
 
 
 def _probe_model(config: Config, runner: ModelRunner) -> dict[str, Any]:
-    if not config.model.api_key and config.model.backend == "openai":
-        return {"ok": False, "skipped": True, "detail": f"missing env {config.model.api_key_env}"}
+    harness_name = getattr(runner, "name", "")
+    if harness_name and harness_name != "direct-api":
+        detect_fn = getattr(runner, "detect", None)
+        if callable(detect_fn):
+            info = detect_fn()
+            if not info.installed:
+                return {"ok": False, "skipped": True, "harness": harness_name, "detail": info.detail}
+            if not info.authenticated:
+                return {"ok": False, "skipped": True, "harness": harness_name, "detail": info.detail}
+    elif not config.model.api_key and config.model.backend == "openai":
+        return {"ok": False, "skipped": True, "harness": harness_name or "direct-api", "detail": f"missing env {config.model.api_key_env}"}
     try:
-        reply = runner.run("Reply with OK only.", "ping", budget=20)
-        return {"ok": True, "detail": reply.strip()[:40]}
+        reply = runner.run("Reply with OK only.", "ping", budget=30)
+        return {"ok": True, "harness": harness_name or config.model.backend, "detail": reply.strip()[:60]}
     except Exception as exc:
-        return {"ok": False, "detail": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        return {"ok": False, "harness": harness_name or config.model.backend, "detail": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
 def _probe_smtp(config: Config) -> dict[str, Any]:

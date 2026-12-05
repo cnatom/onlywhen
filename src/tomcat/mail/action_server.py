@@ -180,11 +180,29 @@ def make_handler(
                 outs = switchboard.list_outputs() if switchboard is not None else []
                 in_ov = store.get("input_switches")
                 in_map = in_ov if isinstance(in_ov, dict) else {}
-                inputs = []
+                email_in_default = bool(config and config.mail.imap_host and config.mail.imap_user)
+                wechat_in_default = bool(config and config.plugins.get("wechat", {}).get("enabled", False))
+                inputs = [
+                    {
+                        "name": "email",
+                        "label": "email",
+                        "tier": "OFFICIAL",
+                        "enabled": bool(in_map["email"]) if "email" in in_map else email_in_default,
+                    },
+                    {
+                        "name": "wechat",
+                        "label": "wechat",
+                        "tier": "3RD-PARTY",
+                        "enabled": bool(in_map["wechat"]) if "wechat" in in_map else wechat_in_default,
+                    },
+                ]
+                private_builtins = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert", "wechat"}
                 for p in (plugins or ()):
+                    if p.name in private_builtins:
+                        continue
                     p_cfg = config.plugins.get(p.name, {}) if config is not None else {}
                     enabled = bool(in_map[p.name]) if p.name in in_map else p.is_enabled(p_cfg)
-                    inputs.append({"name": p.name, "enabled": enabled})
+                    inputs.append({"name": p.name, "label": p.name, "tier": "3RD-PARTY", "enabled": enabled})
                 self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs})
                 return
             if path == "/api/setup/presets":
@@ -333,13 +351,18 @@ def make_handler(
                     if home is None:
                         self._send_json(400, {"ok": False, "error": "home not configured"})
                         return
-                    from tomcat.agent.runner import build_runner
                     from tomcat.config import load_config
+                    from tomcat.harness.registry import resolve_harness
                     from tomcat.scheduling.calendar_caldav import CalDAVCalendarProvider
 
                     cfg = load_config(home=home)
                     cal = CalDAVCalendarProvider(cfg.calendar, cfg.tz, home=home) if cfg.calendar.enabled else None
-                    rep = run_doctor(cfg, store, runner=build_runner(cfg.model), calendar=cal, verify=True)
+                    active_ov = store.get("harness_override")
+                    runner = resolve_harness(
+                        cfg,
+                        override_provider=str(active_ov) if isinstance(active_ov, str) and active_ov else None,
+                    )
+                    rep = run_doctor(cfg, store, runner=runner, calendar=cal, verify=True)
                     self._send_json(200, {"ok": True, "verify": rep.get("verify", {})})
                     return
                 if path == "/api/setup/welcome":

@@ -19,10 +19,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <title>OnlyWhen · Local Console</title>
 <style>
   :root {
-    --bg: #f5f6f8; --card: #ffffff; --border: #e5e7eb; --line: #eceef2;
-    --ink: #111827; --body: #1f2937; --muted: #6b7280;
-    --accent: #0a66c2; --accent-soft: #f0f6ff; --warn: #b45309; --warn-soft: #fff8ec;
-    --ok: #15803d; --ok-soft: #f0fdf4; --danger: #b91c1c;
+    --bg: #0b0a09; --card: #13110f; --border: rgba(239,236,228,0.14); --line: rgba(239,236,228,0.09);
+    --ink: #efece4; --body: rgba(239,236,228,0.82); --muted: rgba(239,236,228,0.48);
+    --accent: #c83e2b; --accent-soft: rgba(200,62,43,0.18); --warn: #d97706; --warn-soft: rgba(217,119,6,0.16);
+    --ok: #22c55e; --ok-soft: rgba(34,197,94,0.14); --danger: #f87171;
   }
   * { box-sizing: border-box; }
   body {
@@ -30,56 +30,57 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
     line-height: 1.6;
   }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
-  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
-  h1 { margin: 0; font-size: 22px; color: var(--ink); font-weight: 600; }
-  .sub { font-size: 13px; color: var(--muted); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 18px 64px; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  h1 { margin: 0; font-size: 22px; color: var(--ink); font-weight: 500; letter-spacing: 0.01em; }
+  h1::before { content: "● "; color: var(--accent); font-size: 14px; vertical-align: middle; margin-right: 4px; }
+  .sub { font-size: 12.5px; color: var(--muted); }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
-  .stat .num { font-size: 24px; font-weight: 600; color: var(--ink); }
-  .stat .lbl { font-size: 12px; color: var(--muted); }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 14px 16px; }
+  .stat .num { font-size: 24px; font-weight: 500; color: var(--ink); }
+  .stat .lbl { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
   .switch { position: relative; display: inline-block; width: 42px; height: 24px; vertical-align: middle; }
   .switch input { opacity: 0; width: 0; height: 0; }
-  .slider { position: absolute; cursor: pointer; inset: 0; background: #d1d5db; border-radius: 999px; transition: .18s; }
-  .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .18s; }
+  .slider { position: absolute; cursor: pointer; inset: 0; background: rgba(239,236,228,0.18); border-radius: 999px; transition: .18s; }
+  .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background: var(--ink); border-radius: 50%; transition: .18s; }
   .switch input:checked + .slider { background: var(--accent); }
   .switch input:checked + .slider:before { transform: translateX(18px); }
   .tab {
     border: 1px solid var(--border); background: var(--card); color: var(--body);
-    padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 500;
+    padding: 7px 14px; border-radius: 2px; cursor: pointer; font-size: 13px; font-weight: 500;
   }
   .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .panel { display: none; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+  .panel { display: none; background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 20px; }
   .panel.active { display: block; }
   .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .row:last-child { border-bottom: none; }
-  .title { font-weight: 600; color: var(--ink); font-size: 15px; }
+  .title { font-weight: 500; color: var(--ink); font-size: 14.5px; }
   .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 500; margin-right: 6px; }
-  .b-speak { background: var(--accent-soft); color: var(--accent); }
-  .b-silent { background: #f3f4f6; color: var(--muted); }
-  .b-warn { background: var(--warn-soft); color: var(--warn); }
-  .b-ok { background: var(--ok-soft); color: var(--ok); }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 2px; font-size: 11px; font-weight: 500; margin-right: 6px; letter-spacing: 0.04em; text-transform: uppercase; }
+  .b-speak { background: var(--accent-soft); color: #ff8a7a; }
+  .b-silent { background: rgba(239,236,228,0.08); color: var(--muted); }
+  .b-warn { background: var(--warn-soft); color: #fbbf24; }
+  .b-ok { background: var(--ok-soft); color: #4ade80; }
   .btns { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
   button.btn {
-    border: 1px solid var(--border); background: #fff; color: var(--body);
-    padding: 6px 12px; border-radius: 8px; font-size: 13px; cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--body);
+    padding: 6px 12px; border-radius: 2px; font-size: 12.5px; cursor: pointer;
   }
-  button.btn:hover { background: #f9fafb; }
+  button.btn:hover { border-color: var(--ink); color: var(--ink); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary:hover { opacity: 0.92; }
-  button.danger { color: var(--danger); border-color: #fecaca; }
+  button.danger { color: var(--danger); border-color: rgba(248,113,113,0.4); }
   form.inline { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
   input, select, textarea {
-    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
-    font-size: 14px; font-family: inherit; color: var(--ink); background: #fff;
+    border: 1px solid var(--border); border-radius: 2px; padding: 8px 10px;
+    font-size: 13.5px; font-family: inherit; color: var(--ink); background: #0d0c0a;
   }
   textarea { width: 100%; min-height: 360px; line-height: 1.65; resize: vertical; }
-  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 99; }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--accent); color: #fff; padding: 10px 16px; border-radius: 2px; font-size: 13px; display: none; z-index: 99; }
   .empty { color: var(--muted); font-size: 14px; padding: 18px 0; text-align: center; }
-  .mail-card { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
-  .mail-head { background: #f9fafb; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .mail-card { border: 1px solid var(--border); border-radius: 4px; margin-bottom: 16px; overflow: hidden; }
+  .mail-head { background: #191613; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); }
   .mail-frame { width: 100%; min-height: 320px; border: 0; background: #f4f5f7; }
 </style>
 </head>
@@ -178,48 +179,53 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </section>
 
   <section id="p-setup" class="panel">
-    <div class="title" style="margin-bottom:6px;" id="setup-title">3-Input Quick Setup</div>
-    <div class="meta" style="margin-bottom:16px;" id="setup-sub">Pick your email &amp; model presets, enter 3 credentials, and click Test.</div>
+    <div class="title" style="margin-bottom:6px;" id="setup-title">Quick Setup</div>
+    <div class="meta" style="margin-bottom:16px;" id="setup-sub">Connect your existing Codex / OpenCode / Hermes / Claude harness (no API key needed), and optionally configure Email.</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
       <div>
-        <div class="meta">Email Provider / 邮箱服务商</div>
+        <div class="meta">Agent Harness / 连接的 Harness</div>
+        <select id="su-harness" style="width:100%;margin-top:4px;">
+          <option value="auto">Auto-detect (Codex / OpenCode / Hermes / Claude)</option>
+          <option value="codex">Codex CLI</option>
+          <option value="opencode">OpenCode</option>
+          <option value="hermes">Hermes Agent</option>
+          <option value="claude">Claude Code</option>
+          <option value="direct-api">Direct API (Fallback)</option>
+        </select>
+      </div>
+      <div>
+        <div class="meta">Email Provider (Optional) / 邮箱服务商（可选）</div>
         <select id="su-mail-preset" style="width:100%;margin-top:4px;" onchange="onPresetChange()"></select>
       </div>
       <div>
-        <div class="meta">LLM Provider / 模型服务商</div>
-        <select id="su-model-preset" style="width:100%;margin-top:4px;"></select>
-      </div>
-      <div>
-        <div class="meta">Your Email / 邮箱地址</div>
+        <div class="meta">Your Email (Optional) / 邮箱地址</div>
         <input id="su-email" type="email" placeholder="you@icloud.com" style="width:100%;margin-top:4px;">
       </div>
       <div>
-        <div class="meta">App Password / 邮箱授权码</div>
+        <div class="meta">App Password (Optional) / 邮箱授权码</div>
         <input id="su-mail-pass" type="password" placeholder="16-char app password" style="width:100%;margin-top:4px;">
       </div>
       <div>
-        <div class="meta">LLM API Key</div>
-        <input id="su-api-key" type="password" placeholder="sk-..." style="width:100%;margin-top:4px;">
+        <div class="meta">Direct API Key (Only for Direct API)</div>
+        <input id="su-api-key" type="password" placeholder="sk-... (optional when using Codex/OpenCode/Hermes)" style="width:100%;margin-top:4px;">
       </div>
       <div>
         <div class="meta">Your Name / 怎么称呼你</div>
         <input id="su-name" placeholder="Alex" style="width:100%;margin-top:4px;">
       </div>
     </div>
-    <div id="su-hint" class="meta" style="padding:10px 12px;background:#f5f8ff;border-left:3px solid #0a66c2;border-radius:8px;margin-bottom:14px;"></div>
+    <div id="su-hint" class="meta" style="padding:10px 12px;background:rgba(200,62,43,0.1);border-left:2px solid var(--accent);margin-bottom:14px;"></div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;">
-      <label><input type="checkbox" id="su-imap" checked> Enable Inbox Watcher</label>
-      <label><input type="checkbox" id="su-caldav"> Enable iCloud CalDAV Reminders</label>
-      <label><input type="checkbox" id="su-gh"> Daily GitHub Trending</label>
+      <label><input type="checkbox" id="su-imap"> Enable Email Input (IMAP)</label>
+      <label><input type="checkbox" id="su-caldav"> Enable iCloud CalDAV</label>
       <label><input type="checkbox" id="su-autoupd" checked> Auto-Update from GitHub</label>
     </div>
     <div class="btns">
       <button class="btn primary" onclick="saveSetup()">1. Save Config</button>
       <button class="btn" onclick="verifySetup()">2. Test Connections</button>
-      <button class="btn" onclick="sendWelcome()">3. Send Welcome Card</button>
-      <button class="btn" onclick="installSvc()">4. Install Background Service</button>
+      <button class="btn" onclick="installSvc()">3. Install Background Service</button>
     </div>
-    <pre id="su-out" style="margin-top:14px;padding:12px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;overflow:auto;display:none;"></pre>
+    <pre id="su-out" style="margin-top:14px;padding:12px;background:#0d0c0a;border:1px solid var(--border);font-size:12px;overflow:auto;display:none;"></pre>
   </section>
 </div>
 <div id="toast" class="toast"></div>
@@ -398,7 +404,7 @@ async function loadSwitches() {
     const iEl = document.getElementById('list-inputs');
     iEl.innerHTML = (data.inputs || []).map(inp => `
       <div class="row">
-        <div class="title">${esc(inp.name)}</div>
+        <div class="title">${esc(inp.label || inp.name)} <span class="badge b-silent">INPUT</span>${inp.tier ? `<span class="badge b-silent">${esc(inp.tier)}</span>` : ''}</div>
         <label class="switch">
           <input type="checkbox" ${inp.enabled ? 'checked' : ''} onchange="toggleInput('${esc(inp.name)}', this.checked)">
           <span class="slider"></span>
@@ -476,7 +482,7 @@ async function loadSetupPresets() {
     const ms = document.getElementById('su-mail-preset');
     ms.innerHTML = Object.entries(setupPresets.mail_presets).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
     const ls = document.getElementById('su-model-preset');
-    ls.innerHTML = Object.entries(setupPresets.model_presets).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
+    if (ls) ls.innerHTML = Object.entries(setupPresets.model_presets).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
     onPresetChange();
     if (!setupPresets.configured && window.location.hash === '#setup') {
       switchTab('setup', document.getElementById('tab-setup'));
@@ -497,15 +503,14 @@ function showSetupOut(obj) {
 async function saveSetup() {
   try {
     const res = await api('/api/setup/save', {
+      harness_provider: document.getElementById('su-harness').value,
       mail_preset: document.getElementById('su-mail-preset').value,
-      model_preset: document.getElementById('su-model-preset').value,
       email: document.getElementById('su-email').value,
       mail_password: document.getElementById('su-mail-pass').value,
       api_key: document.getElementById('su-api-key').value,
       user_name: document.getElementById('su-name').value || 'User',
       enable_imap: document.getElementById('su-imap').checked,
       enable_caldav: document.getElementById('su-caldav').checked,
-      enable_github_trending: document.getElementById('su-gh').checked,
       auto_update: document.getElementById('su-autoupd').checked
     });
     showSetupOut(res); toast('Config saved!');

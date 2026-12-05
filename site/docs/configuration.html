@@ -68,13 +68,12 @@ enabled = false
 url = "https://ntfy.sh/your-topic"
 min_urgency = "urgent"</code></pre>
 
-      <h2>Input Plugins (<code>[plugins.*]</code>)</h2>
-      <pre><code>[plugins.rss_digest]
-enabled = true
-feeds = ["https://hnrss.org/frontpage"]
-
-[plugins.github_inbox]
-enabled = true</code></pre>
+      <h2>Plugins (<code>[plugins.*]</code>)</h2>
+      <pre><code># email uses [mail] (INPUT) and [outputs.email] (OUTPUT)
+# wechat (3rd-party bridge):
+[plugins.wechat]
+enabled = false
+db_path = ""</code></pre>
     </article>
   </main>
 </body>
