@@ -161,3 +161,18 @@ def test_onlywhen_namespace_and_silence_first_benchmark() -> None:
     assert res["accuracy_pct"] == 100.0
     assert res["noise_rejection_pct"] == 100.0
     assert res["signal_recall_pct"] == 100.0
+
+
+def test_plugin_cli_list_and_marketplace_registry(tmp_path: Path, capsys) -> None:
+    from tomcat.cli import main as cli_main
+
+    assert cli_main(["--home", str(tmp_path), "plugin", "list"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is True
+    names = {p["name"] for p in out["plugins"]}
+    assert {"rss_digest", "github_inbox", "github_trending"}.issubset(names)
+
+    registry_path = Path(__file__).resolve().parents[1] / "site" / "registry" / "plugins.json"
+    reg = json.loads(registry_path.read_text(encoding="utf-8"))
+    tiers = {p["tier"] for p in reg["plugins"]}
+    assert tiers == {"official", "community"}

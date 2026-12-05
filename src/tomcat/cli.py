@@ -122,6 +122,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench = sub.add_parser("bench", help="Run the 10-case Silence-First judgment benchmark against your LLM")
     p_bench.add_argument("--dry-run", action="store_true", help="Run deterministic offline baseline without API calls")
 
+    # plugin (Plugin Marketplace CLI)
+    p_plg = sub.add_parser("plugin", help="List or install built-in and third-party OnlyWhen plugins")
+    plg_sub = p_plg.add_subparsers(dest="plugin_cmd", required=True)
+    plg_sub.add_parser("list", help="List all discovered built-in and third-party plugins")
+    plg_inst = plg_sub.add_parser("install", help="Install a third-party plugin package via uv/pip")
+    plg_inst.add_argument("package", help="PyPI package name or git+https://... URL")
+
     # doctor
     p_doc = sub.add_parser("doctor", help="Inspect config, DB, plugins, health, and live connectivity")
     p_doc.add_argument("--verify", action="store_true", help="Test live connectivity to Model API, SMTP, IMAP, CalDAV")
@@ -283,6 +290,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         except KeyboardInterrupt:
             pass
         return 0
+
+    if args.cmd == "plugin":
+        import shutil
+        import subprocess
+
+        if args.plugin_cmd == "list":
+            items = [
+                {
+                    "name": p.name,
+                    "enabled": p.is_enabled(cfg.plugins.get(p.name, {})),
+                    "deterministic": bool(p.deterministic_kinds),
+                }
+                for p in orch.plugins
+            ]
+            _dump({"ok": True, "plugins": items})
+            return 0
+        if args.plugin_cmd == "install":
+            uv_bin = shutil.which("uv")
+            cmd = (
+                [uv_bin, "pip", "install", "--python", sys.executable, args.package]
+                if uv_bin
+                else [sys.executable, "-m", "pip", "install", args.package]
+            )
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            _dump(
+                {
+                    "ok": proc.returncode == 0,
+                    "package": args.package,
+                    "output": (proc.stdout or proc.stderr).strip()[-600:],
+                }
+            )
+            return 0 if proc.returncode == 0 else 1
 
     if args.cmd == "bench":
         res = run_benchmark(

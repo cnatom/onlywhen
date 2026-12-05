@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Silence Manifesto — OnlyWhen</title>
+<meta name="description" content="On the Gravity of Silence: why chatbots make terrible secretaries, and why software should interrupt you only when it actually matters.">
+<meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .essay {
+    max-width: 720px; margin: 0 auto; padding: 132px clamp(20px, 6vw, 40px) 112px;
+  }
+  .essay h1 {
+    font-family: var(--serif); font-size: clamp(2.6rem, 6vw, 4.4rem); font-weight: 400;
+    line-height: 1.08; margin: 0 0 20px; letter-spacing: -0.02em;
+  }
+  .essay .lead {
+    font-family: var(--serif); font-style: italic; font-size: 24px; color: var(--gold);
+    line-height: 1.45; margin: 0 0 44px; padding-bottom: 32px; border-bottom: 1px solid var(--line);
+  }
+  .essay h2 {
+    font-family: var(--serif); font-size: 30px; font-weight: 500; margin: 48px 0 16px; color: var(--ivory);
+  }
+  .essay p { font-size: 16.5px; line-height: 1.85; color: #c7cbd4; margin: 0 0 22px; }
+  .essay blockquote {
+    margin: 34px 0; padding: 18px 24px; border-left: 2px solid var(--gold);
+    font-family: var(--serif); font-size: 23px; line-height: 1.5; color: var(--ivory);
+    background: rgba(212, 175, 99, 0.05); border-radius: 0 10px 10px 0;
+  }
+  .sig {
+    margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
+  }
+</style>
+</head>
+<body>
+<div class="bg-grid" aria-hidden="true"></div>
+
+<nav aria-label="Primary">
+  <a class="brand" href="index.html">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="#d4af63" stroke-width="1.4"/><circle cx="12" cy="12" r="3" fill="#f4f1ea"/></svg>
+    OnlyWhen
+  </a>
+  <div class="nav-links">
+    <a href="docs.html">Docs</a>
+    <a href="plugins.html">Plugins</a>
+    <a class="current" href="manifesto.html">Manifesto</a>
+    <button class="nav-btn" id="lang-btn" onclick="toggleLang()">中文</button>
+    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</nav>
+
+<main class="essay">
+  <div class="chapter-num">THE MANIFESTO · 静默宣言</div>
+  <h1 id="m-title">On the Gravity of Silence</h1>
+  <p class="lead" id="m-lead">Why chatbots make terrible secretaries — and why the highest form of intelligence is knowing when not to speak.</p>
+
+  <div id="essay-en">
+    <h2>I. The Debt of Every Interruption</h2>
+    <p>Every software product built in the last decade was optimized for engagement: more opens, more red badges, more time in app. When large language models arrived, we inherited the same reflex. We wrapped them in chat boxes and asked humans to carry one more conversation thread.</p>
+    <p>A great human chief of staff does the exact opposite. They do not tap your shoulder every five minutes to prove they are awake. They absorb the stream of incoming mail, shifting calendars, and half-finished promises — and step into the room <em>only when</em> a decision truly requires you.</p>
+    <blockquote>“Silence is not the absence of intelligence. It is the proof of it.”</blockquote>
+
+    <h2>II. Kairos Over Chronos</h2>
+    <p>The ancient Greeks had two words for time: <em>Chronos</em> (the mechanical tick of the clock) and <em>Kairos</em> (the right, decisive moment). Ordinary cron scripts live in Chronos. OnlyWhen is built for Kairos.</p>
+    <p>When an event arrives, OnlyWhen does not blindly forward it. Its Judgment Layer inspects your open loops, recent outbound messages, active timers, and distilled memory, then commits to one of three explicit verdicts: <code>speak</code>, <code>silent</code>, or <code>act</code> — leaving an auditable reason in SQLite every single time.</p>
+
+    <h2>III. Memory That Learns to Be Quieter</h2>
+    <p>Most AI memory systems hoard everything until the context window drowns. OnlyWhen runs a detached <strong>Dream Cycle</strong> during idle gaps between conversations. It consolidates stable facts into a concise human-readable file (<code>SECRETARY.md</code>) and listens to a single humble signal: your tap on <em>Too Noisy</em>. Over weeks, the system does not grow louder. It grows calmer.</p>
+
+    <h2>IV. Trust Requires Architecture, Not Wishes</h2>
+    <p>Never trust a prompt alone to protect your machine. Emails and web feeds are untrusted data. OnlyWhen enforces restraint in code: the Judgment Layer has zero shell tools, agent timers live strictly as SQLite rows (never OS scheduled tasks), email action buttons are single-use SHA-256 tokens, and your local console refuses reverse-proxied traffic.</p>
+  </div>
+
+  <div id="essay-zh" style="display:none;">
+    <h2>一、每一次打扰都是负债</h2>
+    <p>过去十年，几乎所有软件都在围绕「留存与打开率」设计：更多红点、更多推送、更多聊天窗口。大模型到来之后，我们下意识地延续了同样的惯性——把 AI 装进又一个对话框里，要求人类去主动打开它、喂给它上下文。</p>
+    <p>但一位真正顶级的私人秘书恰恰相反。她不会每隔五分钟敲门证明自己在工作；她默默接住涌来的邮件、变动中的日程和悬而未决的承诺，只在真正需要你拍板的那一刻，把一张清晰的卡片放到你桌上。</p>
+    <blockquote>「静默不是智慧的缺席，恰恰是智慧的证明。」</blockquote>
+
+    <h2>二、把握 Kairos，而非机械的 Chronos</h2>
+    <p>古希腊语里有两个表示时间的词：<em>Chronos</em> 是时钟机械流逝的刻度，<em>Kairos</em> 是恰如其分、应当行动的关键瞬间。普通定时脚本活在 Chronos 里，而 OnlyWhen 为 Kairos 而生。</p>
+    <p>当新事件到来时，OnlyWhen 绝不盲目转发。判断层先查阅你当前的未竟闭环、近期外发记录与长期记忆，再输出可审计的决策信封：<code>speak</code>、<code>silent</code> 或 <code>act</code>——每一次开口与每一回沉默，皆有据可查。</p>
+
+    <h2>三、越用越安静的记忆</h2>
+    <p>大多数 AI 记忆系统只是不断堆砌历史。OnlyWhen 在对话周期的空闲间隙运行独立的 <strong>Dream Cycle</strong>，将稳定事实凝练进人类可读的 <code>SECRETARY.md</code>，并认真倾听你点下的每一次「这次不用提醒」。随着时间推移，它不会越来越吵，而是越来越懂分寸。</p>
+
+    <h2>四、敬畏来自架构，而非祈祷</h2>
+    <p>永远不要只靠提示词来祈祷安全。所有邮件与外部消息都是不可信数据。OnlyWhen 用架构守住底线：判断层无 Shell 工具权限、计时器纯落 SQLite 永不建系统计划任务、一键按钮单次有效、本机控制台严格拒绝公网穿透。</p>
+  </div>
+
+  <div class="sig">
+    <span style="font-family:var(--mono);font-size:12px;color:var(--ash);">ONLYWHEN · MIT OPEN SOURCE</span>
+    <a class="nav-cta" href="index.html#install">Enter the Quiet →</a>
+  </div>
+</main>
+
+<script>
+let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+function sync() {
+  document.getElementById('essay-en').style.display = lang === 'en' ? '' : 'none';
+  document.getElementById('essay-zh').style.display = lang === 'zh' ? '' : 'none';
+  document.getElementById('lang-btn').textContent = lang === 'zh' ? 'EN' : '中文';
+  document.getElementById('m-title').textContent = lang === 'zh' ? '论静默的引力' : 'On the Gravity of Silence';
+  document.getElementById('m-lead').textContent = lang === 'zh'
+    ? '为什么聊天框做不好私人秘书——以及为什么最高级的智能，是懂得何时保持沉默。'
+    : 'Why chatbots make terrible secretaries — and why the highest form of intelligence is knowing when not to speak.';
+}
+function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; sync(); }
+sync();
+</script>
+</body>
+</html>

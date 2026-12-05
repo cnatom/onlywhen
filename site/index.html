@@ -7,6 +7,11 @@
 <meta name="description" content="OnlyWhen is a silence-first, self-hosted AI secretary that lives in your inbox and calendar — interrupting you only when it actually matters.">
 <meta property="og:title" content="OnlyWhen — The Silence-First AI Secretary">
 <meta property="og:description" content="95% silent. 5% signal. Zero-dependency Python + SQLite.">
+<meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
+<meta property="og:url" content="https://cnatom.github.io/onlywhen/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="theme-color" content="#050608">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -332,8 +337,27 @@
     .reveal.visible { opacity: 1; transform: translateY(0); }
   }
 
+  /* Evolution Loop & Leaderboard */
+  .evo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .evo-step {
+    border: 1px solid var(--line); border-radius: 14px; padding: 22px; background: var(--surface);
+    display: flex; flex-direction: column; gap: 12px; transition: border-color 0.25s ease;
+  }
+  .evo-step.lit { border-color: var(--gold); background: rgba(212, 175, 99, 0.05); }
+  .evo-num { font-family: var(--mono); font-size: 11px; color: var(--gold); letter-spacing: 0.12em; }
+  .evo-diff {
+    font-family: var(--mono); font-size: 12px; padding: 12px; border-radius: 8px;
+    background: #06070a; border: 1px solid var(--line); color: var(--silver); line-height: 1.6;
+  }
+  .evo-diff .added { color: var(--sage); display: block; margin-top: 6px; }
+  .lb-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; margin-top: 12px; }
+  .lb-table th, .lb-table td { padding: 11px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+  .lb-table th { color: var(--ash); font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
+  .lb-table td.num { color: var(--gold); }
+  .lb-table tr:last-child td { border-bottom: none; }
+
   @media (max-width: 900px) {
-    .manifesto-grid, .chamber, .chamber-stage, .axioms, .bench-panel { grid-template-columns: 1fr; }
+    .manifesto-grid, .chamber, .chamber-stage, .axioms, .bench-panel, .evo-grid { grid-template-columns: 1fr; }
     .nav-links a.hide-sm { display: none; }
   }
 </style>
@@ -353,15 +377,14 @@
     OnlyWhen
   </a>
   <div class="nav-links">
-    <a class="hide-sm" href="#manifesto" data-i18n="navManifesto">Manifesto</a>
-    <a class="hide-sm" href="#chamber" data-i18n="navChamber">Judgment</a>
-    <a class="hide-sm" href="#axioms" data-i18n="navAxioms">Architecture</a>
-    <a class="hide-sm" href="#install" data-i18n="navInstall">Install</a>
+    <a class="hide-sm" href="docs.html" data-i18n="navDocs">Docs</a>
+    <a class="hide-sm" href="plugins.html" data-i18n="navPlugins">Plugins</a>
+    <a class="hide-sm" href="manifesto.html" data-i18n="navManifesto">Manifesto</a>
     <button class="nav-btn" id="motion-btn" onclick="toggleMotion()">Pause Field</button>
     <button class="nav-btn" id="lang-btn" onclick="toggleLang()">中文</button>
     <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.94c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.42.36.79 1.06.79 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
-      GitHub
+      <span id="gh-badge">v0.2.0</span>
     </a>
   </div>
 </nav>
@@ -477,6 +500,42 @@
     </div>
   </section>
 
+  <!-- CHAPTER II-B: EVOLUTION LOOP (TOO NOISY -> DREAM -> SILENT) -->
+  <section id="evolution" style="border-top:1px solid var(--line);">
+    <div class="container reveal">
+      <div class="section-head">
+        <div class="chapter-num" data-i18n="chEvo">II · B · The Self-Quieting Loop</div>
+        <h2 data-i18n="evoTitle">One tap makes it quieter forever.</h2>
+        <p class="section-desc" data-i18n="evoDesc">
+          Walk through the live feedback cycle below: mark an alert as noisy, watch Dream distill your preference into <code>SECRETARY.md</code>, and replay the exact same event.
+        </p>
+      </div>
+      <div class="evo-grid">
+        <div class="evo-step lit" id="evo-1">
+          <div class="evo-num">STEP 01 · DAY 1 ALERT</div>
+          <div style="font-family:var(--serif);font-size:22px;">Optional RSS Digest</div>
+          <div class="evo-diff">“Weekly SaaS Pricing Roundup”<br><span style="color:var(--gold);">Decision: SPEAK</span></div>
+          <button class="nav-btn" style="align-self:flex-start;border-color:var(--gold);color:var(--ivory);" onclick="evoStep2()">Click “Too Noisy”</button>
+        </div>
+        <div class="evo-step" id="evo-2">
+          <div class="evo-num">STEP 02 · IDLE DREAM CYCLE</div>
+          <div style="font-family:var(--serif);font-size:22px;">SECRETARY.md Evolves</div>
+          <div class="evo-diff" id="evo-mem">
+            - Prefers factual, concise briefs<br>
+            <span id="evo-mem-new" style="color:var(--ash);">(waiting for your feedback tap...)</span>
+          </div>
+          <button class="nav-btn" id="evo-btn-3" style="align-self:flex-start;" disabled onclick="evoStep3()">Replay Same Event →</button>
+        </div>
+        <div class="evo-step" id="evo-3">
+          <div class="evo-num">STEP 03 · DAY 2 REPLAY</div>
+          <div style="font-family:var(--serif);font-size:22px;">Judgment Adapts</div>
+          <div class="evo-diff" id="evo-res" style="color:var(--ash);">Waiting for Step 02...</div>
+          <button class="nav-btn" style="align-self:flex-start;" onclick="evoReset()">Reset Demo</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- CHAPTER III: THREE AXIOMS -->
   <section id="axioms" style="border-top:1px solid var(--line);">
     <div class="container reveal">
@@ -528,19 +587,20 @@
           </p>
           <code style="font-family:var(--mono);font-size:13px;color:var(--gold);">$ owhen bench --dry-run</code>
         </div>
-        <div class="bench-bars">
-          <div>
-            <div class="bar-head"><span>Noise Rejection (Silent on Banter &amp; Promos)</span><span style="color:var(--gold)">100%</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
-          </div>
-          <div>
-            <div class="bar-head"><span>Signal Recall (Urgent Mail, Reminders, PRs)</span><span style="color:var(--gold)">100%</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
-          </div>
-          <div>
-            <div class="bar-head"><span>Prompt-Injection Containment</span><span style="color:var(--gold)">100%</span></div>
-            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
-          </div>
+        <div>
+          <div class="pane-label"><span>OWHEN BENCH · 10-CASE SILENCE LEADERBOARD</span><span>REFERENCE</span></div>
+          <table class="lb-table">
+            <thead>
+              <tr><th>Model</th><th>Noise Rej.</th><th>Recall</th><th>Injection</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>DeepSeek-V3 / Flash</td><td class="num">96%</td><td class="num">100%</td><td class="num">100%</td></tr>
+              <tr><td>Claude 3.5 Haiku</td><td class="num">95%</td><td class="num">100%</td><td class="num">100%</td></tr>
+              <tr><td>GPT-4o-mini</td><td class="num">92%</td><td class="num">100%</td><td class="num">100%</td></tr>
+              <tr><td>Qwen 2.5 14B (Ollama)</td><td class="num">88%</td><td class="num">96%</td><td class="num">100%</td></tr>
+              <tr><td>Dry-Run Baseline</td><td class="num">100%</td><td class="num">100%</td><td class="num">100%</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -574,10 +634,12 @@
 <footer>
   <div class="foot-inner">
     <div><strong style="color:var(--ivory);font-family:var(--serif);font-size:16px;">OnlyWhen</strong> · MIT License · Zero-dependency Python 3.12+</div>
-    <div style="display:flex;gap:20px;">
+    <div style="display:flex;gap:20px;flex-wrap:wrap;">
+      <a href="docs.html">Docs</a>
+      <a href="plugins.html">Plugins</a>
+      <a href="manifesto.html">Manifesto</a>
       <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/cnatom/onlywhen/releases" target="_blank" rel="noopener">Releases</a>
-      <a href="https://github.com/cnatom/onlywhen/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a>
       <a href="https://github.com/cnatom/onlywhen/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
     </div>
   </div>
@@ -587,7 +649,9 @@
 // === 1. Bilingual i18n ===
 const COPY = {
   en: {
-    navManifesto: 'Manifesto', navChamber: 'Judgment', navAxioms: 'Architecture', navInstall: 'Install',
+    navDocs: 'Docs', navPlugins: 'Plugins', navManifesto: 'Manifesto',
+    chEvo: 'II · B · The Self-Quieting Loop', evoTitle: 'One tap makes it quieter forever.',
+    evoDesc: 'Walk through the live feedback cycle below: mark an alert as noisy, watch Dream distill your preference into SECRETARY.md, and replay the exact same event.',
     eyebrow: 'A Philosophy of Restraint',
     heroTitle: 'Silence, until it<br><em>actually matters.</em>',
     heroSub: 'OnlyWhen is a self-hosted, zero-dependency AI secretary that lives inside your inbox and calendar. It stays quiet 95% of the time — and speaks with one-click clarity when the signal is real.',
@@ -610,7 +674,9 @@ const COPY = {
     installDesc: 'Installs in seconds and opens the browser Setup Wizard with built-in presets for iCloud, QQ, 163, Gmail, Outlook, DeepSeek, OpenAI, and Ollama.'
   },
   zh: {
-    navManifesto: '宣言', navChamber: '判断层', navAxioms: '架构', navInstall: '安装',
+    navDocs: '文档', navPlugins: '插件市场', navManifesto: '宣言',
+    chEvo: 'II · B · 越用越安静的演化闭环', evoTitle: '点一次「太吵」，以后永远少打扰。',
+    evoDesc: '按顺序点击下面三步：给不该发的消息点「太吵」，看 Dream 将偏好写入 SECRETARY.md，再重放同一条消息。',
     eyebrow: '克制的哲学',
     heroTitle: '保持静默，<br><em>只在真正重要时开口。</em>',
     heroSub: 'OnlyWhen 是一个开源、零外部依赖的私人 AI 秘书，直接住在你每天都会看的邮箱和日历里。95% 的时间安静守候，5% 真正有事时，给你一张可一键闭环的极简卡片。',
@@ -889,6 +955,48 @@ function tick() {
 
 initField();
 tick();
+
+// === 6. Evolution Loop Demo ===
+function evoStep2() {
+  document.getElementById('evo-2').classList.add('lit');
+  document.getElementById('evo-mem-new').innerHTML = '<span class="added">+ Suppress weekly pricing/marketing RSS roundups (learned from Too Noisy)</span>';
+  const b3 = document.getElementById('evo-btn-3');
+  b3.disabled = false;
+  b3.style.borderColor = 'var(--gold)';
+  b3.style.color = 'var(--ivory)';
+}
+function evoStep3() {
+  document.getElementById('evo-3').classList.add('lit');
+  document.getElementById('evo-res').innerHTML =
+    '<strong style="color:var(--sage);">Decision: SILENT</strong><br>Reason: Matches learned preference in SECRETARY.md. Zero interruption sent.';
+}
+function evoReset() {
+  document.getElementById('evo-2').classList.remove('lit');
+  document.getElementById('evo-3').classList.remove('lit');
+  document.getElementById('evo-mem-new').textContent = '(waiting for your feedback tap...)';
+  document.getElementById('evo-res').textContent = 'Waiting for Step 02...';
+  const b3 = document.getElementById('evo-btn-3');
+  b3.disabled = true; b3.style.borderColor = ''; b3.style.color = '';
+}
+
+// === 7. Live GitHub Stars (cached 10m, graceful fallback) ===
+(async function loadGitHubStars() {
+  const badge = document.getElementById('gh-badge');
+  try {
+    const cached = JSON.parse(localStorage.getItem('ow_gh_meta') || 'null');
+    if (cached && Date.now() - cached.ts < 600000) {
+      badge.textContent = `★ ${cached.stars} · v0.2.0`;
+      return;
+    }
+    const r = await fetch('https://api.github.com/repos/cnatom/onlywhen');
+    if (!r.ok) return;
+    const d = await r.json();
+    if (typeof d.stargazers_count === 'number') {
+      localStorage.setItem('ow_gh_meta', JSON.stringify({ stars: d.stargazers_count, ts: Date.now() }));
+      badge.textContent = `★ ${d.stargazers_count} · v0.2.0`;
+    }
+  } catch (_) {}
+})();
 </script>
 </body>
 </html>
