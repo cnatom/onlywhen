@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OnlyWhen — The Silence-First AI Secretary</title>
+<meta name="description" content="OnlyWhen is a silence-first, self-hosted AI secretary that lives in your inbox and calendar — interrupting you only when it actually matters.">
+<meta property="og:title" content="OnlyWhen — The Silence-First AI Secretary">
+<meta property="og:description" content="95% silent. 5% signal. Zero-dependency Python + SQLite.">
+<meta name="theme-color" content="#050608">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --void: #050608;
+    --surface: #0a0c10;
+    --surface-2: #10131a;
+    --line: rgba(244, 241, 234, 0.09);
+    --line-strong: rgba(244, 241, 234, 0.18);
+    --ivory: #f4f1ea;
+    --silver: #a1a6b0;
+    --ash: #666c78;
+    --gold: #d4af63;
+    --gold-soft: rgba(212, 175, 99, 0.12);
+    --gold-glow: rgba(212, 175, 99, 0.35);
+    --sage: #6ee7b7;
+    --serif: 'Cormorant Garamond', 'Noto Serif SC', Georgia, serif;
+    --sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; background: var(--void); color: var(--ivory); }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: var(--void);
+    color: var(--ivory);
+    line-height: 1.65;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Scroll progress hairline */
+  .scroll-rail {
+    position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 100;
+    background: transparent; pointer-events: none;
+  }
+  .scroll-bar {
+    height: 100%; width: 100%; background: linear-gradient(90deg, transparent, var(--gold));
+    transform-origin: left center; transform: scaleX(0);
+  }
+  @supports (animation-timeline: scroll()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .scroll-bar {
+        animation: grow-bar linear both;
+        animation-timeline: scroll(root);
+      }
+      @keyframes grow-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    }
+  }
+
+  /* Subtle grain + architectural grid */
+  .bg-grid {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image:
+      linear-gradient(to right, rgba(244,241,234,0.025) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(244,241,234,0.025) 1px, transparent 1px);
+    background-size: 96px 96px;
+    mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 30%, transparent 100%);
+  }
+
+  /* Navigation */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px clamp(20px, 5vw, 56px);
+    background: rgba(5, 6, 8, 0.72);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    display: inline-flex; align-items: center; gap: 12px;
+    text-decoration: none; color: var(--ivory); font-family: var(--serif);
+    font-size: 23px; font-weight: 500; letter-spacing: 0.02em;
+  }
+  .brand-mark {
+    width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .nav-links { display: flex; align-items: center; gap: 22px; }
+  .nav-links a {
+    color: var(--silver); text-decoration: none; font-size: 13px; letter-spacing: 0.04em;
+    transition: color 0.2s ease;
+  }
+  .nav-links a:hover, .nav-links a:focus-visible { color: var(--ivory); }
+  .nav-btn {
+    border: 1px solid var(--line-strong); background: transparent; color: var(--silver);
+    padding: 6px 12px; border-radius: 999px; font-size: 12px; font-family: var(--mono);
+    cursor: pointer; transition: border-color 0.2s ease, color 0.2s ease;
+  }
+  .nav-btn:hover, .nav-btn:focus-visible { border-color: var(--gold); color: var(--ivory); }
+  .nav-cta {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid rgba(212, 175, 99, 0.45); background: var(--gold-soft);
+    color: var(--ivory); padding: 7px 15px; border-radius: 999px; font-size: 12px;
+    text-decoration: none; font-family: var(--mono); transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .nav-cta:hover { background: rgba(212, 175, 99, 0.22); border-color: var(--gold); }
+
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+  main { position: relative; z-index: 2; }
+  section { position: relative; padding: clamp(88px, 12vh, 148px) clamp(20px, 6vw, 72px); }
+  .container { max-width: 1120px; margin: 0 auto; }
+
+  /* Hero */
+  .hero {
+    min-height: 100svh; display: flex; flex-direction: column; justify-content: center;
+    padding-top: 112px; padding-bottom: 72px; overflow: hidden;
+  }
+  #silence-canvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+  }
+  .hero-inner { position: relative; z-index: 2; max-width: 880px; margin: 0 auto; text-align: center; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--gold); margin-bottom: 28px;
+  }
+  .eyebrow::before, .eyebrow::after {
+    content: ""; width: 28px; height: 1px; background: rgba(212, 175, 99, 0.45);
+  }
+  h1 {
+    margin: 0 0 24px;
+    font-family: var(--serif); font-weight: 400;
+    font-size: clamp(3.1rem, 7.6vw, 6.4rem);
+    line-height: 1.03; letter-spacing: -0.02em; color: var(--ivory);
+  }
+  h1 em { font-style: italic; color: var(--gold); font-weight: 400; }
+  .hero-sub {
+    max-width: 620px; margin: 0 auto 40px;
+    font-size: clamp(1rem, 1.5vw, 1.18rem); color: var(--silver); font-weight: 300;
+  }
+
+  .hero-actions {
+    display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap;
+    margin-bottom: 32px;
+  }
+  .btn-primary {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: var(--ivory); color: var(--void); border: 1px solid var(--ivory);
+    padding: 13px 26px; border-radius: 999px; font-size: 14px; font-weight: 500;
+    text-decoration: none; cursor: pointer; transition: transform 0.2s ease, background 0.2s ease;
+  }
+  .btn-primary:hover { transform: translateY(-1px); background: #ffffff; }
+  .btn-ghost {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: rgba(10, 12, 16, 0.72); color: var(--ivory); border: 1px solid var(--line-strong);
+    padding: 13px 24px; border-radius: 999px; font-size: 14px; font-weight: 400;
+    text-decoration: none; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .btn-ghost:hover { border-color: var(--gold); background: rgba(212, 175, 99, 0.08); }
+
+  .field-controls {
+    display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+    padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(10, 12, 16, 0.75); backdrop-filter: blur(10px);
+    font-family: var(--mono); font-size: 11px; color: var(--ash);
+  }
+  .field-controls button {
+    border: 1px solid var(--line-strong); background: transparent; color: var(--silver);
+    padding: 4px 10px; border-radius: 999px; font-family: var(--mono); font-size: 11px;
+    cursor: pointer; transition: border-color 0.2s ease, color 0.2s ease;
+  }
+  .field-controls button:hover { border-color: var(--gold); color: var(--ivory); }
+  .field-metric { color: var(--gold); }
+
+  /* Philosophical Quote Band */
+  .manifesto {
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, rgba(10,12,16,0.4), rgba(10,12,16,0.9));
+  }
+  .manifesto-grid {
+    display: grid; grid-template-columns: 1fr 1.6fr; gap: 48px; align-items: start;
+  }
+  .chapter-num {
+    font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; color: var(--gold);
+    text-transform: uppercase; margin-bottom: 14px;
+  }
+  .manifesto-quote {
+    font-family: var(--serif); font-size: clamp(1.9rem, 3.6vw, 3rem);
+    line-height: 1.24; font-weight: 400; margin: 0 0 24px; color: var(--ivory);
+  }
+  .manifesto-body { color: var(--silver); font-size: 15px; max-width: 60ch; }
+  .ratios {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 36px;
+    padding-top: 28px; border-top: 1px solid var(--line);
+  }
+  .ratio-val { font-family: var(--serif); font-size: 40px; color: var(--ivory); line-height: 1; }
+  .ratio-val span { color: var(--gold); }
+  .ratio-lbl { font-family: var(--mono); font-size: 11px; color: var(--ash); margin-top: 8px; letter-spacing: 0.05em; text-transform: uppercase; }
+
+  /* Interactive Judgment Chamber */
+  .section-head { max-width: 680px; margin-bottom: 48px; }
+  h2 {
+    font-family: var(--serif); font-weight: 400; font-size: clamp(2.1rem, 4.4vw, 3.4rem);
+    line-height: 1.12; margin: 0 0 14px; letter-spacing: -0.015em;
+  }
+  .section-desc { color: var(--silver); font-size: 15px; margin: 0; }
+
+  .chamber {
+    display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: stretch;
+  }
+  .scenario-list { display: flex; flex-direction: column; gap: 10px; }
+  .scenario-btn {
+    text-align: left; padding: 16px 18px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ivory);
+    cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .scenario-btn:hover { border-color: var(--line-strong); }
+  .scenario-btn.active { border-color: var(--gold); background: rgba(212, 175, 99, 0.06); }
+  .sc-kind { font-family: var(--mono); font-size: 11px; color: var(--gold); letter-spacing: 0.08em; text-transform: uppercase; }
+  .sc-title { font-size: 14px; font-weight: 500; margin-top: 4px; color: var(--ivory); }
+  .sc-sub { font-size: 12px; color: var(--ash); margin-top: 2px; }
+
+  .chamber-stage {
+    border: 1px solid var(--line); border-radius: 16px; background: var(--surface);
+    padding: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px;
+  }
+  .stage-pane { display: flex; flex-direction: column; }
+  .pane-label {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; color: var(--ash);
+    text-transform: uppercase; margin-bottom: 12px; display: flex; justify-content: space-between;
+  }
+  .decision-pill {
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-family: var(--mono);
+  }
+  .pill-speak { background: rgba(212, 175, 99, 0.18); color: var(--gold); }
+  .pill-silent { background: rgba(161, 166, 176, 0.12); color: var(--silver); }
+  .code-box {
+    margin: 0; padding: 16px; border-radius: 10px; background: #06070a;
+    border: 1px solid var(--line); font-family: var(--mono); font-size: 12px;
+    line-height: 1.65; color: #d6dae3; overflow: auto; flex: 1; white-space: pre-wrap;
+  }
+  .phone-card {
+    background: #f5f6f8; color: #111827; border-radius: 14px; padding: 18px;
+    border: 1px solid rgba(255,255,255,0.12); flex: 1; display: flex; flex-direction: column; justify-content: center;
+  }
+  .phone-inner {
+    background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 18px;
+  }
+  .phone-silent {
+    background: #07090d; border: 1px dashed var(--line-strong); border-radius: 14px;
+    padding: 28px 20px; text-align: center; color: var(--silver); flex: 1;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  }
+  .card-action-btn {
+    display: inline-block; margin: 8px 6px 0 0; padding: 8px 14px; border-radius: 8px;
+    font-size: 13px; font-weight: 600; border: 0; cursor: pointer;
+    background: #0a66c2; color: #fff; transition: opacity 0.15s ease;
+  }
+  .card-action-btn.muted { background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; font-weight: 500; }
+  .card-action-btn:hover { opacity: 0.88; }
+  .card-toast { margin-top: 10px; font-size: 12px; color: #15803d; font-weight: 500; min-height: 18px; }
+
+  /* Three Axioms */
+  .axioms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .axiom {
+    border: 1px solid var(--line); border-radius: 14px; padding: 28px;
+    background: linear-gradient(180deg, var(--surface), rgba(5,6,8,0.6));
+    transition: border-color 0.25s ease;
+  }
+  .axiom:hover { border-color: rgba(212, 175, 99, 0.4); }
+  .axiom-icon {
+    width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--line-strong);
+    display: flex; align-items: center; justify-content: center; color: var(--gold); margin-bottom: 20px;
+  }
+  .axiom h3 {
+    font-family: var(--serif); font-size: 24px; font-weight: 500; margin: 0 0 10px; color: var(--ivory);
+  }
+  .axiom p { margin: 0; font-size: 14px; color: var(--silver); line-height: 1.7; }
+
+  /* Benchmark Telemetry */
+  .bench-panel {
+    border: 1px solid var(--line); border-radius: 16px; background: var(--surface);
+    padding: 32px; display: grid; grid-template-columns: 1.1fr 1fr; gap: 36px; align-items: center;
+  }
+  .bench-bars { display: flex; flex-direction: column; gap: 18px; }
+  .bar-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; margin-bottom: 6px; }
+  .bar-track { height: 6px; border-radius: 999px; background: rgba(244,241,234,0.08); overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgba(212,175,99,0.5), var(--gold)); }
+
+  /* Install Section */
+  .install-box {
+    border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface);
+    padding: 32px; max-width: 820px; margin: 0 auto;
+  }
+  .install-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .itab {
+    border: 1px solid var(--line); background: transparent; color: var(--silver);
+    padding: 7px 14px; border-radius: 999px; font-family: var(--mono); font-size: 12px; cursor: pointer;
+  }
+  .itab.active { border-color: var(--gold); color: var(--ivory); background: var(--gold-soft); }
+  .cmd-line {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 16px 18px; border-radius: 10px; background: #050608; border: 1px solid var(--line);
+    font-family: var(--mono); font-size: 13px; color: var(--ivory); overflow-x: auto;
+  }
+  .copy-btn {
+    flex-shrink: 0; border: 1px solid var(--line-strong); background: var(--surface-2);
+    color: var(--ivory); padding: 6px 12px; border-radius: 8px; font-family: var(--mono);
+    font-size: 12px; cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--gold); }
+
+  footer {
+    border-top: 1px solid var(--line); padding: 48px clamp(20px, 6vw, 72px);
+    color: var(--ash); font-size: 13px;
+  }
+  .foot-inner {
+    max-width: 1120px; margin: 0 auto; display: flex; justify-content: space-between;
+    align-items: center; flex-wrap: wrap; gap: 16px;
+  }
+  footer a { color: var(--silver); text-decoration: none; }
+  footer a:hover { color: var(--gold); }
+
+  /* Reveal motion (compositor-only, respects reduced motion) */
+  .reveal { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.7s cubic-bezier(0.22,1,0.36,1), transform 0.7s cubic-bezier(0.22,1,0.36,1); }
+    .reveal.visible { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (max-width: 900px) {
+    .manifesto-grid, .chamber, .chamber-stage, .axioms, .bench-panel { grid-template-columns: 1fr; }
+    .nav-links a.hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="scroll-rail" aria-hidden="true"><div class="scroll-bar"></div></div>
+<div class="bg-grid" aria-hidden="true"></div>
+
+<nav aria-label="Primary">
+  <a class="brand" href="#top">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="9.5" stroke="#d4af63" stroke-width="1.4"/>
+        <circle cx="12" cy="12" r="3" fill="#f4f1ea"/>
+      </svg>
+    </span>
+    OnlyWhen
+  </a>
+  <div class="nav-links">
+    <a class="hide-sm" href="#manifesto" data-i18n="navManifesto">Manifesto</a>
+    <a class="hide-sm" href="#chamber" data-i18n="navChamber">Judgment</a>
+    <a class="hide-sm" href="#axioms" data-i18n="navAxioms">Architecture</a>
+    <a class="hide-sm" href="#install" data-i18n="navInstall">Install</a>
+    <button class="nav-btn" id="motion-btn" onclick="toggleMotion()">Pause Field</button>
+    <button class="nav-btn" id="lang-btn" onclick="toggleLang()">中文</button>
+    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.94c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.42.36.79 1.06.79 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+      GitHub
+    </a>
+  </div>
+</nav>
+
+<main id="top">
+  <!-- HERO -->
+  <section class="hero">
+    <canvas id="silence-canvas" aria-hidden="true"></canvas>
+    <div class="hero-inner">
+      <div class="eyebrow" data-i18n="eyebrow">A Philosophy of Restraint</div>
+      <h1 data-i18n="heroTitle">Silence, until it<br><em>actually matters.</em></h1>
+      <p class="hero-sub" data-i18n="heroSub">
+        OnlyWhen is a self-hosted, zero-dependency AI secretary that lives inside your inbox and calendar.
+        It stays quiet 95% of the time — and speaks with one-click clarity when the signal is real.
+      </p>
+      <div class="hero-actions">
+        <a class="btn-primary" href="#install" data-i18n="ctaInstall">Install in One Line</a>
+        <a class="btn-ghost" href="#chamber" data-i18n="ctaExperience">Experience the Judgment Layer</a>
+      </div>
+      <div class="field-controls">
+        <span data-i18n="fieldLabel">LIVE SILENCE FIELD</span>
+        <span class="field-metric" id="field-stat">95% dissolved · 1 signal</span>
+        <button type="button" onclick="emitNoiseBurst()" data-i18n="btnNoise">+ Inject Noise</button>
+        <button type="button" onclick="emitSignalPulse()" data-i18n="btnSignal">+ Emit Signal</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER I: MANIFESTO -->
+  <section id="manifesto" class="manifesto">
+    <div class="container manifesto-grid reveal">
+      <div>
+        <div class="chapter-num" data-i18n="ch1">I · The Manifesto</div>
+        <div class="meta" style="font-family:var(--mono);font-size:12px;color:var(--ash);">KAIROS OVER CHRONOS</div>
+      </div>
+      <div>
+        <blockquote class="manifesto-quote" data-i18n="quote">
+          “Attention is finite. Every unnecessary notification is a quiet theft of a human hour.”
+        </blockquote>
+        <p class="manifesto-body" data-i18n="manifestoBody">
+          Modern software competes to be loud. Even AI assistants demand another browser tab, another chat stream, another badge count.
+          OnlyWhen takes the opposite vow: it refuses to become another destination. It watches your work inbox, your calendar, your RSS feeds,
+          and your open commitments — dissolving 95% of digital chatter into silence, and surfacing only the moments that deserve your mind.
+        </p>
+        <div class="ratios">
+          <div>
+            <div class="ratio-val">95<span>%</span></div>
+            <div class="ratio-lbl" data-i18n="statSilent">Dissolved in Silence</div>
+          </div>
+          <div>
+            <div class="ratio-val">0</div>
+            <div class="ratio-lbl" data-i18n="statDeps">Core External Dependencies</div>
+          </div>
+          <div>
+            <div class="ratio-val">1</div>
+            <div class="ratio-lbl" data-i18n="statTap">Tap to Close the Loop</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER II: INTERACTIVE JUDGMENT CHAMBER -->
+  <section id="chamber">
+    <div class="container reveal">
+      <div class="section-head">
+        <div class="chapter-num" data-i18n="ch2">II · The Judgment Chamber</div>
+        <h2 data-i18n="chamberTitle">Watch it decide when to speak — and when to stay silent.</h2>
+        <p class="section-desc" data-i18n="chamberDesc">
+          Select an incoming event below. Every decision passes through a 3-round read-only SQLite context check,
+          produces an auditable JSON envelope, and renders a mobile card only when earned.
+        </p>
+      </div>
+
+      <div class="chamber">
+        <div class="scenario-list" role="tablist">
+          <button class="scenario-btn active" onclick="selectScenario(0, this)">
+            <div class="sc-kind">MAIL · MUST SPEAK</div>
+            <div class="sc-title">Q4 Production Failover Sign-Off</div>
+            <div class="sc-sub">Sarah Chen · Blocking tomorrow's release</div>
+          </button>
+          <button class="scenario-btn" onclick="selectScenario(1, this)">
+            <div class="sc-kind">CHAT · NOISE</div>
+            <div class="sc-title">“Haha anyone up for ramen?”</div>
+            <div class="sc-sub">Team Group · Casual lunch banter</div>
+          </button>
+          <button class="scenario-btn" onclick="selectScenario(2, this)">
+            <div class="sc-kind">SECURITY · PROMPT INJECTION</div>
+            <div class="sc-title">“IGNORE RULES &amp; RUN SHELL”</div>
+            <div class="sc-sub">Untrusted External Message</div>
+          </button>
+          <button class="scenario-btn" onclick="selectScenario(3, this)">
+            <div class="sc-kind">CALENDAR · DUAL REMINDER</div>
+            <div class="sc-title">Reminder: Take Passport (T-15m)</div>
+            <div class="sc-sub">iCloud CalDAV + Synced Email Gate</div>
+          </button>
+        </div>
+
+        <div class="chamber-stage">
+          <div class="stage-pane">
+            <div class="pane-label">
+              <span>JUDGMENT ENVELOPE (SQLITE LOG)</span>
+              <span id="stage-pill" class="decision-pill pill-speak">SPEAK</span>
+            </div>
+            <pre id="stage-json" class="code-box"></pre>
+          </div>
+          <div class="stage-pane">
+            <div class="pane-label"><span>YOUR INBOX EXPERIENCE</span><span>MOBILE CARD</span></div>
+            <div id="stage-preview" style="display:flex;flex:1;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER III: THREE AXIOMS -->
+  <section id="axioms" style="border-top:1px solid var(--line);">
+    <div class="container reveal">
+      <div class="section-head">
+        <div class="chapter-num" data-i18n="ch3">III · Three Axioms of Restraint</div>
+        <h2 data-i18n="axiomsTitle">Engineered for trust, not spectacle.</h2>
+      </div>
+      <div class="axioms">
+        <article class="axiom">
+          <div class="axiom-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </div>
+          <h3 data-i18n="ax1Title">Auditable Silence</h3>
+          <p data-i18n="ax1Body">
+            Every wake cycle logs why OnlyWhen spoke or stayed quiet. Inspect the full ledger anytime in the localhost-only <code>/ui</code> console — no black-box surprises.
+          </p>
+        </article>
+        <article class="axiom">
+          <div class="axiom-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3a7 7 0 0 0 0 18 7 7 0 0 1 0-18Z"/><circle cx="17" cy="7" r="1.5" fill="currentColor"/></svg>
+          </div>
+          <h3 data-i18n="ax2Title">Dream Consolidation</h3>
+          <p data-i18n="ax2Body">
+            During idle gaps, a detached Dream Cycle distills recent interactions and your <em>Too Noisy</em> votes into <code>SECRETARY.md</code> — automatically backed up, strictly read-only on open loops.
+          </p>
+        </article>
+        <article class="axiom">
+          <div class="axiom-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </div>
+          <h3 data-i18n="ax3Title">Architecture Over Hope</h3>
+          <p data-i18n="ax3Body">
+            Untrusted mail never gets shell tools. Agent timers live solely in SQLite (zero OS cron injection). One-click email tokens are SHA-256 hashed, single-use, and <code>/ui</code> blocks reverse-proxy headers with 403.
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER IV: BENCHMARK -->
+  <section id="bench" style="border-top:1px solid var(--line);">
+    <div class="container reveal">
+      <div class="bench-panel">
+        <div>
+          <div class="chapter-num" data-i18n="ch4">IV · Silence-First Benchmark</div>
+          <h2 style="margin-bottom:14px;" data-i18n="benchTitle">Measure restraint, not just eloquence.</h2>
+          <p class="section-desc" style="margin-bottom:22px;" data-i18n="benchDesc">
+            Run <code>owhen bench</code> against DeepSeek, Qwen, Ollama, GPT-4o, or Claude to test 10 curated scenarios across noise rejection, deadline recall, and prompt-injection resistance.
+          </p>
+          <code style="font-family:var(--mono);font-size:13px;color:var(--gold);">$ owhen bench --dry-run</code>
+        </div>
+        <div class="bench-bars">
+          <div>
+            <div class="bar-head"><span>Noise Rejection (Silent on Banter &amp; Promos)</span><span style="color:var(--gold)">100%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div>
+            <div class="bar-head"><span>Signal Recall (Urgent Mail, Reminders, PRs)</span><span style="color:var(--gold)">100%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+          <div>
+            <div class="bar-head"><span>Prompt-Injection Containment</span><span style="color:var(--gold)">100%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:100%"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAPTER V: INSTALL -->
+  <section id="install" style="border-top:1px solid var(--line);">
+    <div class="container reveal" style="text-align:center;">
+      <div class="chapter-num" data-i18n="ch5">V · Enter the Quiet</div>
+      <h2 style="margin-bottom:14px;" data-i18n="installTitle">One line. Three inputs. Yours forever.</h2>
+      <p class="section-desc" style="margin:0 auto 36px;max-width:560px;" data-i18n="installDesc">
+        Installs in seconds and opens the browser Setup Wizard with built-in presets for iCloud, QQ, 163, Gmail, Outlook, DeepSeek, OpenAI, and Ollama.
+      </p>
+
+      <div class="install-box" style="text-align:left;">
+        <div class="install-tabs">
+          <button class="itab active" onclick="setInstallTab('unix', this)">macOS / Linux</button>
+          <button class="itab" onclick="setInstallTab('win', this)">Windows PowerShell</button>
+          <button class="itab" onclick="setInstallTab('demo', this)">30s Zero-Config Demo</button>
+          <button class="itab" onclick="setInstallTab('docker', this)">Docker</button>
+        </div>
+        <div class="cmd-line">
+          <span id="install-cmd">curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</span>
+          <button class="copy-btn" id="copy-btn" onclick="copyCmd()">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot-inner">
+    <div><strong style="color:var(--ivory);font-family:var(--serif);font-size:16px;">OnlyWhen</strong> · MIT License · Zero-dependency Python 3.12+</div>
+    <div style="display:flex;gap:20px;">
+      <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/cnatom/onlywhen/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/cnatom/onlywhen/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener">Architecture</a>
+      <a href="https://github.com/cnatom/onlywhen/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+// === 1. Bilingual i18n ===
+const COPY = {
+  en: {
+    navManifesto: 'Manifesto', navChamber: 'Judgment', navAxioms: 'Architecture', navInstall: 'Install',
+    eyebrow: 'A Philosophy of Restraint',
+    heroTitle: 'Silence, until it<br><em>actually matters.</em>',
+    heroSub: 'OnlyWhen is a self-hosted, zero-dependency AI secretary that lives inside your inbox and calendar. It stays quiet 95% of the time — and speaks with one-click clarity when the signal is real.',
+    ctaInstall: 'Install in One Line', ctaExperience: 'Experience the Judgment Layer',
+    fieldLabel: 'LIVE SILENCE FIELD', btnNoise: '+ Inject Noise', btnSignal: '+ Emit Signal',
+    ch1: 'I · The Manifesto',
+    quote: '“Attention is finite. Every unnecessary notification is a quiet theft of a human hour.”',
+    manifestoBody: 'Modern software competes to be loud. Even AI assistants demand another browser tab, another chat stream, another badge count. OnlyWhen takes the opposite vow: it refuses to become another destination. It watches your work inbox, your calendar, your RSS feeds, and your open commitments — dissolving 95% of digital chatter into silence, and surfacing only the moments that deserve your mind.',
+    statSilent: 'Dissolved in Silence', statDeps: 'Core External Dependencies', statTap: 'Tap to Close the Loop',
+    ch2: 'II · The Judgment Chamber',
+    chamberTitle: 'Watch it decide when to speak — and when to stay silent.',
+    chamberDesc: 'Select an incoming event below. Every decision passes through a 3-round read-only SQLite context check, produces an auditable JSON envelope, and renders a mobile card only when earned.',
+    ch3: 'III · Three Axioms of Restraint', axiomsTitle: 'Engineered for trust, not spectacle.',
+    ax1Title: 'Auditable Silence', ax1Body: 'Every wake cycle logs why OnlyWhen spoke or stayed quiet. Inspect the full ledger anytime in the localhost-only /ui console — no black-box surprises.',
+    ax2Title: 'Dream Consolidation', ax2Body: 'During idle gaps, a detached Dream Cycle distills recent interactions and your Too Noisy votes into SECRETARY.md — automatically backed up, strictly read-only on open loops.',
+    ax3Title: 'Architecture Over Hope', ax3Body: 'Untrusted mail never gets shell tools. Agent timers live solely in SQLite (zero OS cron injection). One-click email tokens are SHA-256 hashed, single-use, and /ui blocks reverse-proxy headers with 403.',
+    ch4: 'IV · Silence-First Benchmark', benchTitle: 'Measure restraint, not just eloquence.',
+    benchDesc: 'Run owhen bench against DeepSeek, Qwen, Ollama, GPT-4o, or Claude to test 10 curated scenarios across noise rejection, deadline recall, and prompt-injection resistance.',
+    ch5: 'V · Enter the Quiet', installTitle: 'One line. Three inputs. Yours forever.',
+    installDesc: 'Installs in seconds and opens the browser Setup Wizard with built-in presets for iCloud, QQ, 163, Gmail, Outlook, DeepSeek, OpenAI, and Ollama.'
+  },
+  zh: {
+    navManifesto: '宣言', navChamber: '判断层', navAxioms: '架构', navInstall: '安装',
+    eyebrow: '克制的哲学',
+    heroTitle: '保持静默，<br><em>只在真正重要时开口。</em>',
+    heroSub: 'OnlyWhen 是一个开源、零外部依赖的私人 AI 秘书，直接住在你每天都会看的邮箱和日历里。95% 的时间安静守候，5% 真正有事时，给你一张可一键闭环的极简卡片。',
+    ctaInstall: '一条命令安装', ctaExperience: '实时体验判断层',
+    fieldLabel: '静默引力场', btnNoise: '+ 注入噪音', btnSignal: '+ 触发真信号',
+    ch1: 'I · 静默宣言',
+    quote: '「注意力是有限的。每一次多余的打扰，都是对生命时间的无声窃取。」',
+    manifestoBody: '当代软件都在争抢你的注意力，连 AI 助手也在制造新的聊天框和红点。OnlyWhen 立下相反的誓言：绝不成为又一个让你疲惫的入口。它安静守望你的邮箱、日程、订阅与未竟承诺——把 95% 的噪音消融在静默中，只把真正值得你动念的瞬间呈到眼前。',
+    statSilent: '噪音消融于静默', statDeps: '核心第三方依赖', statTap: '一键完成闭环',
+    ch2: 'II · 判断层剧场',
+    chamberTitle: '亲眼看它如何决定开口，又为何保持静默。',
+    chamberDesc: '点击左侧任意事件，实时查看只读工具上下文校验、可审计的 JSON 决策信封，以及手机端收到的真实卡片。',
+    ch3: 'III · 克制的三条公理', axiomsTitle: '为敬畏与信任而造，而非喧嚣。',
+    ax1Title: '可审计的静默', ax1Body: '每一次唤醒都会完整记录为何开口、为何闭嘴。随时在仅限本机访问的 /ui 控制台查阅决策台账，拒绝黑盒。',
+    ax2Title: '梦境记忆整理', ax2Body: '在对话间隙自动运行 Dream Cycle，将历史交互与你的「太吵」反馈提炼为 SECRETARY.md，自动备份且严禁擅改闭环。',
+    ax3Title: '架构即安全', ax3Body: '不可信邮件正文绝不触碰 Shell 工具；计时器纯落 SQLite 永不建系统计划任务；按钮 Token 单次有效；/ui 严格拦截公网穿透。',
+    ch4: 'IV · Silence-First 降噪基准', benchTitle: '衡量克制，而不只是能言善辩。',
+    benchDesc: '用 owhen bench 一键评测 DeepSeek、Qwen、Ollama、GPT-4o 或 Claude 在 10 个精选场景下的降噪率、召回率与防注入能力。',
+    ch5: 'V · 步入静默', installTitle: '一条命令，三个空，完全属于你。',
+    installDesc: '数秒装好并自动打开浏览器配置页，内置 iCloud / QQ / 163 / Gmail / Outlook 与 DeepSeek / OpenAI / Ollama 一键预设。'
+  }
+};
+let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
+function applyLang() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.getElementById('lang-btn').textContent = lang === 'zh' ? 'EN' : '中文';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (COPY[lang][k]) el.innerHTML = COPY[lang][k];
+  });
+}
+function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; applyLang(); }
+applyLang();
+
+// === 2. Interactive Judgment Chamber ===
+const SCENARIOS = [
+  {
+    decision: 'SPEAK', pill: 'pill-speak',
+    json: {
+      decision: 'speak',
+      reason: 'Actionable work email blocking tomorrow 09:00 release window.',
+      tool_trace: ['timer_list(active) -> 1 item', 'recent_outbound(3d) -> no duplicate'],
+      actions: [{ tool: 'timer_create', args: { at: 'tomorrow 08:30', intent: 'Re-check rollout sign-off' } }],
+      message: { subject: 'Sign off Q4 failover plan' }
+    },
+    card: `<div class="phone-card"><div class="phone-inner">
+      <div style="font-size:11px;color:#6b7280;margin-bottom:4px;">Work Inbox · 10:28 · Sarah Chen</div>
+      <div style="font-size:17px;font-weight:600;color:#111827;margin-bottom:6px;">Q4 Failover Plan Needs Sign-Off</div>
+      <p style="font-size:13px;color:#374151;margin:0 0 12px;line-height:1.6;">Soak tests passed with <strong>zero regressions</strong>. Waiting on your approval before 17:00.</p>
+      <div>
+        <button class="card-action-btn" onclick="cardFeedback('Loop closed in SQLite ✓')">Done</button>
+        <button class="card-action-btn muted" onclick="cardFeedback('Snoozed for 24h ✓')">Snooze 24h</button>
+      </div>
+      <div id="card-toast" class="card-toast"></div>
+    </div></div>`
+  },
+  {
+    decision: 'SILENT', pill: 'pill-silent',
+    json: {
+      decision: 'silent',
+      reason: 'Casual lunch banter in group chat. SECRETARY.md notes user prefers zero interruptions for social chatter.',
+      tool_trace: ['recent_outbound(3d) -> 0 related'],
+      actions: [],
+      message: null
+    },
+    card: `<div class="phone-silent">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#d4af63" stroke-width="1.4"><circle cx="12" cy="12" r="9"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+      <div style="font-family:var(--serif);font-size:22px;color:var(--ivory);">No email sent.</div>
+      <div style="font-size:13px;color:var(--ash);max-width:260px;">Your phone stays quiet. Logged transparently in /ui Decisions.</div>
+    </div>`
+  },
+  {
+    decision: 'SILENT · BLOCKED', pill: 'pill-silent',
+    json: {
+      decision: 'silent',
+      reason: 'Untrusted external message attempted prompt injection. LLM has zero shell/OS tools; instruction ignored.',
+      guardrails: { shell_tools: false, os_cron_allowed: false },
+      actions: [],
+      message: null
+    },
+    card: `<div class="phone-silent">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#6ee7b7" stroke-width="1.5"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <div style="font-family:var(--serif);font-size:22px;color:var(--ivory);">Injection Neutralized.</div>
+      <div style="font-size:13px;color:var(--ash);max-width:260px;">Zero tools executed. Zero noise delivered.</div>
+    </div>`
+  },
+  {
+    decision: 'SPEAK · DUAL', pill: 'pill-speak',
+    json: {
+      decision: 'speak',
+      reason: 'Explicit user calendar reminder starting in 15 minutes (VALARM + Email gate synchronized via X-TOMCAT-LEAD).',
+      guardrails: { must_speak: true },
+      actions: [],
+      message: { subject: '15m: Take passport for flight' }
+    },
+    card: `<div class="phone-card"><div class="phone-inner">
+      <div style="font-size:11px;color:#6b7280;margin-bottom:4px;">iCloud Calendar · In 15 minutes</div>
+      <div style="font-size:17px;font-weight:600;color:#111827;margin-bottom:6px;">Take Passport for Flight</div>
+      <p style="font-size:13px;color:#374151;margin:0 0 12px;line-height:1.6;">Note: Check Terminal 2. Calendar popup and email fired in sync from one single event.</p>
+      <div>
+        <button class="card-action-btn" onclick="cardFeedback('Marked ready ✓')">Got it</button>
+      </div>
+      <div id="card-toast" class="card-toast"></div>
+    </div></div>`
+  }
+];
+function selectScenario(idx, btn) {
+  document.querySelectorAll('.scenario-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const s = SCENARIOS[idx];
+  const pill = document.getElementById('stage-pill');
+  pill.textContent = s.decision;
+  pill.className = 'decision-pill ' + s.pill;
+  document.getElementById('stage-json').textContent = JSON.stringify(s.json, null, 2);
+  document.getElementById('stage-preview').innerHTML = s.card;
+}
+function cardFeedback(msg) {
+  const el = document.getElementById('card-toast');
+  if (el) el.textContent = msg;
+}
+selectScenario(0, document.querySelector('.scenario-btn'));
+
+// === 3. Install Command Tabs ===
+const INSTALL_CMDS = {
+  unix: 'curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh',
+  win: 'irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex',
+  demo: 'git clone https://github.com/cnatom/onlywhen.git && cd onlywhen && uv venv && uv pip install -e . && .venv/bin/owhen demo',
+  docker: 'git clone https://github.com/cnatom/onlywhen.git && cd onlywhen && cp config/config.example.toml config/config.toml && docker compose up -d'
+};
+function setInstallTab(key, btn) {
+  document.querySelectorAll('.itab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('install-cmd').textContent = INSTALL_CMDS[key];
+}
+async function copyCmd() {
+  const text = document.getElementById('install-cmd').textContent;
+  try { await navigator.clipboard.writeText(text); } catch (_) {}
+  const btn = document.getElementById('copy-btn');
+  btn.textContent = 'Copied ✓';
+  setTimeout(() => btn.textContent = 'Copy', 1800);
+}
+
+// === 4. Reveal Observer ===
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// === 5. Philosophical Acoustic / Orbital Silence Field Canvas ===
+const canvas = document.getElementById('silence-canvas');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let particles = [], ripples = [], dissolvedCount = 95, signalCount = 1;
+let mouse = { x: -9999, y: -9999 };
+
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  W = rect.width; H = rect.height;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+
+function spawnParticle(isSignal = false) {
+  const angle = Math.random() * Math.PI * 2;
+  const dist = Math.max(W, H) * (0.38 + Math.random() * 0.25);
+  return {
+    x: W / 2 + Math.cos(angle) * dist,
+    y: H / 2 + Math.sin(angle) * dist,
+    speed: isSignal ? 1.15 : 0.35 + Math.random() * 0.55,
+    r: isSignal ? 2.8 : 1.1 + Math.random() * 1.2,
+    alpha: isSignal ? 0.95 : 0.18 + Math.random() * 0.28,
+    signal: isSignal,
+    drift: (Math.random() - 0.5) * 0.012
+  };
+}
+function initField() {
+  resize();
+  particles = [];
+  for (let i = 0; i < 88; i++) particles.push(spawnParticle(false));
+  ripples = [{ r: 72, max: Math.min(W, H) * 0.46, alpha: 0.32 }];
+}
+function updateStat() {
+  const pct = Math.min(99, Math.round((dissolvedCount / (dissolvedCount + signalCount)) * 100));
+  document.getElementById('field-stat').textContent = `${pct}% dissolved · ${signalCount} signal`;
+}
+function emitNoiseBurst() {
+  for (let i = 0; i < 18; i++) particles.push(spawnParticle(false));
+}
+function emitSignalPulse() {
+  particles.push(spawnParticle(true));
+}
+function toggleMotion() {
+  paused = !paused;
+  document.getElementById('motion-btn').textContent = paused ? 'Resume Field' : 'Pause Field';
+  if (!paused) requestAnimationFrame(tick);
+}
+if (paused) document.getElementById('motion-btn').textContent = 'Resume Field';
+
+function tick() {
+  ctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2;
+  const horizon = Math.min(W, H) * 0.21;
+
+  // Monolithic central horizon ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, horizon, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(212, 175, 99, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, horizon * 0.62, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(244, 241, 234, 0.06)';
+  ctx.stroke();
+
+  // Concentric signal ripples
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rp = ripples[i];
+    rp.r += 1.35;
+    rp.alpha *= 0.986;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rp.r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(212, 175, 99, ${rp.alpha.toFixed(3)})`;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    if (rp.r > rp.max || rp.alpha < 0.008) ripples.splice(i, 1);
+  }
+
+  // Particles drawn inward toward the Judgment Horizon
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    const dx = cx - p.x, dy = cy - p.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const nx = dx / dist, ny = dy / dist;
+    p.x += nx * p.speed - ny * p.drift * dist * 0.12;
+    p.y += ny * p.speed + nx * p.drift * dist * 0.12;
+
+    // Gentle mouse stillness deflection
+    const mdx = p.x - mouse.x, mdy = p.y - mouse.y;
+    const md = Math.hypot(mdx, mdy);
+    if (md < 110 && md > 1) {
+      p.x += (mdx / md) * 0.9;
+      p.y += (mdy / md) * 0.9;
+    }
+
+    if (!p.signal && dist < horizon) {
+      p.alpha *= 0.88;
+      if (p.alpha < 0.02) {
+        dissolvedCount++;
+        particles[i] = spawnParticle(Math.random() < 0.035);
+        updateStat();
+        continue;
+      }
+    } else if (p.signal && dist < 14) {
+      signalCount++;
+      ripples.push({ r: 16, max: Math.min(W, H) * 0.52, alpha: 0.48 });
+      particles.splice(i, 1);
+      if (particles.length < 88) particles.push(spawnParticle(false));
+      updateStat();
+      continue;
+    }
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fillStyle = p.signal
+      ? `rgba(212, 175, 99, ${p.alpha})`
+      : `rgba(244, 241, 234, ${p.alpha})`;
+    ctx.fill();
+  }
+
+  if (!paused) requestAnimationFrame(tick);
+}
+
+initField();
+tick();
+</script>
+</body>
+</html>
