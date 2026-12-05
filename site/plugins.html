@@ -4,104 +4,103 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plugin Marketplace — OnlyWhen</title>
-<meta name="description" content="Official and third-party community plugins for OnlyWhen — cleanly separated by trust and compliance boundary.">
+<meta name="description" content="Official and third-party community plugins for OnlyWhen — cleanly separated by compliance boundary.">
 <meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
 <style>
-  .market-wrap { max-width: 1120px; margin: 0 auto; padding: 118px clamp(20px, 5vw, 48px) 96px; }
-  h1 { font-family: var(--serif); font-size: clamp(2.5rem, 5.4vw, 4rem); font-weight: 400; margin: 0 0 12px; line-height: 1.08; }
-  .lead { color: var(--silver); max-width: 660px; font-size: 15px; margin: 0 0 28px; }
+  .market-wrap { max-width: 1040px; margin: 0 auto; padding: 56px clamp(20px, 5vw, 56px) 96px; }
+  .lead { color: var(--muted); max-width: 640px; font-size: 16px; margin: 14px 0 24px; }
   .boundary-box {
-    border: 1px solid rgba(212, 175, 99, 0.35); background: var(--gold-soft);
-    border-radius: 12px; padding: 16px 20px; margin-bottom: 28px; font-size: 13.5px; color: var(--ivory);
+    border: 1px solid var(--line-strong); border-left: 3px solid var(--ink);
+    background: var(--surface-subtle); border-radius: 6px;
+    padding: 14px 18px; margin-bottom: 24px; font-size: 13.5px; color: var(--ink-2);
   }
-  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-  .filter-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+  .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
   .pill {
-    border: 1px solid var(--line-strong); background: transparent; color: var(--silver);
-    padding: 7px 14px; border-radius: 999px; font-family: var(--mono); font-size: 12px; cursor: pointer;
+    border: 1px solid var(--line-strong); background: transparent; color: var(--muted);
+    padding: 6px 13px; border-radius: 999px; font-family: var(--mono); font-size: 12px; cursor: pointer;
   }
-  .pill.active { border-color: var(--gold); background: var(--gold-soft); color: var(--ivory); }
+  .pill.active { border-color: var(--btn-bg); background: var(--btn-bg); color: var(--btn-ink); }
   .search-input {
-    min-width: 240px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line-strong);
-    background: var(--surface); color: var(--ivory); font-family: var(--mono); font-size: 12px;
+    min-width: 220px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line-strong);
+    background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 12px;
   }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(305px, 1fr)); gap: 16px; }
   .card {
-    border: 1px solid var(--line); border-radius: 14px; background: var(--surface);
-    padding: 22px; display: flex; flex-direction: column; gap: 12px;
-    transition: border-color 0.2s ease;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    padding: 20px; display: flex; flex-direction: column; gap: 10px;
   }
-  .card:hover { border-color: rgba(212, 175, 99, 0.45); }
+  .card:hover { border-color: var(--line-strong); }
   .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .tier {
-    font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase;
-    padding: 3px 8px; border-radius: 999px;
+    font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em;
+    padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line-strong);
   }
-  .tier-official { background: rgba(110, 231, 183, 0.12); color: var(--sage); border: 1px solid rgba(110, 231, 183, 0.3); }
-  .tier-community { background: rgba(212, 175, 99, 0.12); color: var(--gold); border: 1px solid rgba(212, 175, 99, 0.3); }
-  .cat { font-family: var(--mono); font-size: 11px; color: var(--ash); }
-  .card h3 { font-family: var(--serif); font-size: 23px; font-weight: 500; margin: 0; color: var(--ivory); }
-  .card p { margin: 0; font-size: 13.5px; color: var(--silver); flex: 1; }
+  .tier-official { background: var(--ok-bg); color: var(--ok); }
+  .tier-community { background: var(--warn-bg); color: var(--warn); }
+  .cat { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .card h3 { font-size: 20px; margin: 0; }
+  .card p { margin: 0; font-size: 13.5px; color: var(--muted); flex: 1; }
   .disc {
-    font-size: 11.5px; color: var(--warn); background: rgba(251, 191, 36, 0.08);
-    border: 1px solid rgba(251, 191, 36, 0.22); border-radius: 8px; padding: 8px 10px;
+    font-size: 12px; color: var(--warn); background: var(--warn-bg);
+    border: 1px solid var(--line-strong); border-radius: 6px; padding: 8px 10px;
   }
   .cmd-row {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    background: #050608; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
-    font-family: var(--mono); font-size: 11.5px; color: #d6dae3; overflow-x: auto;
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
+    font-family: var(--mono); font-size: 11.5px; color: var(--ink); overflow-x: auto;
   }
   .cmd-copy {
-    border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--ivory);
-    padding: 4px 8px; border-radius: 6px; font-family: var(--mono); font-size: 11px; cursor: pointer; flex-shrink: 0;
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+    padding: 3px 8px; border-radius: 5px; font-family: var(--mono); font-size: 11px; cursor: pointer; flex-shrink: 0;
   }
-  .cmd-copy:hover { border-color: var(--gold); }
 </style>
 </head>
 <body>
-<div class="bg-grid" aria-hidden="true"></div>
 
 <nav aria-label="Primary">
   <a class="brand" href="index.html">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="#d4af63" stroke-width="1.4"/><circle cx="12" cy="12" r="3" fill="#f4f1ea"/></svg>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
     OnlyWhen
   </a>
   <div class="nav-links">
-    <a href="docs.html">Docs</a>
+    <a href="docs/index.html">Docs</a>
     <a class="current" href="plugins.html">Plugins</a>
-    <a class="hide-sm" href="manifesto.html">Manifesto</a>
+    <a class="hide-sm" href="manifesto.html">Design Notes</a>
+    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
     <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
   </div>
 </nav>
 
 <main class="market-wrap">
-  <div class="chapter-num">PLUGIN MARKETPLACE · 插件市场</div>
-  <h1>Extend OnlyWhen without bloating core.</h1>
+  <div class="kicker">PLUGIN MARKETPLACE</div>
+  <h1>Plugins &amp; Community Registry</h1>
   <p class="lead">
-    Every collector implements the 30-line <code>CollectorPlugin</code> protocol and registers via Python entry points (<code>tomcat.plugins</code>).
-    Install any third-party package cleanly with <code>owhen plugin install &lt;pkg&gt;</code>.
+    Every collector implements the <code>CollectorPlugin</code> protocol and registers via Python entry points (<code>tomcat.plugins</code>).
+    Install community packages cleanly with <code>owhen plugin install &lt;pkg&gt;</code>.
   </p>
 
   <div class="boundary-box">
-    <strong>Risk &amp; Compliance Boundary（官方与第三方风险隔离声明）：</strong>
-    Official Core plugins exclusively use open standards (IMAP, CalDAV, RSS/Atom, official REST APIs).
-    Proprietary-client adapters (such as local IM/WeChat database bridges) are maintained strictly as <strong>independent third-party packages</strong> outside OnlyWhen core — users install and operate them at their own discretion and responsibility.
+    <strong>Trust &amp; Compliance Boundary:</strong>
+    Official Core plugins use only open protocols (IMAP, CalDAV, RSS/Atom, official REST APIs).
+    Adapters for proprietary local chat clients or database exports live strictly in <strong>independent third-party repositories</strong> outside OnlyWhen core and are installed explicitly by the user.
   </div>
 
   <div class="controls">
     <div class="filter-pills">
-      <button class="pill active" onclick="setTier('all', this)">All Plugins</button>
+      <button class="pill active" onclick="setTier('all', this)">All</button>
       <button class="pill" onclick="setTier('official', this)">Official Core</button>
       <button class="pill" onclick="setTier('community', this)">Third-Party Community</button>
     </div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-      <input class="search-input" id="plg-search" placeholder="Search plugins..." oninput="render()">
-      <a class="nav-cta" href="https://github.com/cnatom/onlywhen/issues/new?template=feature_request.md" target="_blank" rel="noopener">+ Submit Plugin</a>
+      <input class="search-input" id="plg-search" placeholder="Filter plugins..." oninput="render()">
+      <a class="btn-secondary" style="padding:6px 14px;font-size:12px;" href="docs/troubleshooting.html">Authoring Guide →</a>
     </div>
   </div>
 
@@ -110,17 +109,20 @@
 
 <footer>
   <div class="foot-inner">
-    <div><strong style="color:var(--ivory);font-family:var(--serif);font-size:16px;">OnlyWhen</strong> · Plugin Registry (<code>site/registry/plugins.json</code>)</div>
+    <div><strong style="color:var(--ink);font-family:var(--serif);">OnlyWhen</strong> · Registry: <code>site/registry/plugins.json</code></div>
     <div style="display:flex;gap:20px;">
       <a href="index.html">Home</a>
-      <a href="docs.html#plugin-sdk">Plugin SDK</a>
-      <a href="manifesto.html">Manifesto</a>
-      <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
+      <a href="docs/index.html">Docs</a>
+      <a href="manifesto.html">Design Notes</a>
     </div>
   </div>
 </footer>
 
 <script>
+function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
+function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
+syncTheme();
+
 let allPlugins = [];
 let activeTier = 'all';
 
@@ -164,7 +166,7 @@ function render() {
 fetch('registry/plugins.json')
   .then(r => r.json())
   .then(d => { allPlugins = d.plugins || []; render(); })
-  .catch(() => { document.getElementById('plg-grid').innerHTML = '<p style="color:var(--silver)">Failed to load registry.</p>'; });
+  .catch(() => { document.getElementById('plg-grid').innerHTML = '<p style="color:var(--muted)">Failed to load registry.</p>'; });
 </script>
 </body>
 </html>

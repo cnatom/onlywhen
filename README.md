@@ -57,17 +57,6 @@ uv venv && uv pip install -e .
 
 ---
 
-## Silence-First Judgment Benchmark (`owhen bench`)
-
-Test how well your local or cloud LLM (DeepSeek, Qwen, Ollama, GPT-4o, Claude) rejects noise while catching real deadlines and resisting prompt injections:
-
-```bash
-owhen bench --dry-run   # instant offline baseline
-owhen bench             # run 10-case benchmark against your configured model
-```
-
----
-
 ## Architecture
 
 ```mermaid
@@ -111,7 +100,7 @@ owhen service install                   # Register Windows / macOS / Linux backg
 owhen run                               # Single locked heartbeat tick
 owhen watch                             # Inbox + reply dual sentinel
 owhen action-server                     # Local action callback server & /ui console
-owhen bench                             # Run 10-case Silence-First LLM benchmark
+owhen plugin list | install <pkg>       # List or install third-party plugins
 owhen update                            # Safe --ff-only self-update from GitHub
 ```
 

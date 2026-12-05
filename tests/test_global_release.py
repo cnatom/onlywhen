@@ -150,17 +150,10 @@ def test_web_setup_presets_and_save_api(tmp_path: Path) -> None:
         server.server_close()
 
 
-def test_onlywhen_namespace_and_silence_first_benchmark() -> None:
+def test_onlywhen_namespace() -> None:
     import onlywhen
-    from tomcat.bench import run_benchmark
 
     assert onlywhen.__version__ == "0.2.0"
-    res = run_benchmark(dry_run=True)
-    assert res["ok"] is True
-    assert res["total"] == 10
-    assert res["accuracy_pct"] == 100.0
-    assert res["noise_rejection_pct"] == 100.0
-    assert res["signal_recall_pct"] == 100.0
 
 
 def test_plugin_cli_list_and_marketplace_registry(tmp_path: Path, capsys) -> None:

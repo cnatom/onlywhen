@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuration Reference — OnlyWhen Docs</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+</head>
+<body>
+<nav aria-label="Primary">
+  <a class="brand" href="../index.html">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+    OnlyWhen
+  </a>
+  <div class="nav-links">
+    <a class="current" href="index.html">Docs</a>
+    <a href="../plugins.html">Plugins</a>
+    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
+    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
+    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</nav>
+
+<main class="docs-shell">
+  <aside class="docs-nav" aria-label="Documentation">
+    <div class="docs-group">Getting Started</div>
+    <a class="docs-link" href="index.html">Installation &amp; Quickstart</a>
+    <a class="docs-link" href="architecture.html">Architecture &amp; Protocols</a>
+    <div class="docs-group">Reference</div>
+    <a class="docs-link active" href="configuration.html">Configuration (TOML &amp; Env)</a>
+    <a class="docs-link" href="schema.html">SQLite Schema &amp; State</a>
+    <a class="docs-link" href="cli.html">CLI &amp; Services</a>
+    <div class="docs-group">Operations</div>
+    <a class="docs-link" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
+  </aside>
+
+  <article class="docs-article">
+    <div class="kicker">REFERENCE</div>
+    <h1>Configuration Reference</h1>
+    <p>Configuration is loaded from <code>--config</code>, then <code>ONLYWHEN_CONFIG</code> / <code>TOMCAT_CONFIG</code>, and finally <code>&lt;home&gt;/config/config.toml</code>. Environment variables from <code>&lt;home&gt;/.env</code> are loaded automatically without overwriting process env.</p>
+
+    <h2>1. Complete <code>config.toml</code> Sections</h2>
+    <table class="spec">
+      <thead><tr><th>Section / Key</th><th>Default</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>[persona].user_name</code></td><td><code>"用户"</code></td><td>Name used in system prompts and welcome cards</td></tr>
+        <tr><td><code>[persona].bot_name</code></td><td><code>"汤姆猫"</code></td><td>Assistant name in email <code>From</code> header and fallback subjects</td></tr>
+        <tr><td><code>[persona].lang</code></td><td><code>"zh"</code></td><td>Prompt language: <code>"en"</code> or <code>"zh"</code></td></tr>
+        <tr><td><code>[persona].tz_offset_hours</code></td><td><code>8.0</code></td><td>Timezone offset from UTC</td></tr>
+        <tr><td><code>[model].backend</code></td><td><code>"openai"</code></td><td><code>"openai"</code> (any OpenAI-compatible HTTP endpoint) or <code>"hermes"</code></td></tr>
+        <tr><td><code>[model].model</code></td><td><code>"gpt-4o-mini"</code></td><td>Model identifier sent to <code>/chat/completions</code></td></tr>
+        <tr><td><code>[model].base_url</code></td><td><code>"https://api.openai.com/v1"</code></td><td>OpenAI-compatible base URL (Ollama, DeepSeek, OpenRouter, etc.)</td></tr>
+        <tr><td><code>[model].api_key_env</code></td><td><code>"TOMCAT_API_KEY"</code></td><td>Env var name; also checks <code>ONLYWHEN_API_KEY</code> and <code>OPENAI_API_KEY</code></td></tr>
+        <tr><td><code>[model].budget_sec</code></td><td><code>60</code></td><td>HTTP timeout in seconds per LLM turn</td></tr>
+        <tr><td><code>[mail].smtp_host / port / ssl</code></td><td><code>"" / 465 / true</code></td><td>SMTP server (<code>ssl = true</code> for 465; <code>false</code> for 587 STARTTLS)</td></tr>
+        <tr><td><code>[mail].imap_host / port</code></td><td><code>"" / 993</code></td><td>Primary work/inbox IMAP server watched by <code>owhen watch</code></td></tr>
+        <tr><td><code>[mail].reply_imap_host</code></td><td><code>""</code></td><td>Mailbox polled for user replies (defaults to <code>imap_host</code>)</td></tr>
+        <tr><td><code>[mail].actions_base_url</code></td><td><code>"http://127.0.0.1:18790"</code></td><td>Public or local base URL used when rendering email action buttons</td></tr>
+        <tr><td><code>[mail].action_host / port</code></td><td><code>"127.0.0.1" / 18790</code></td><td>Bind host/port for <code>owhen action-server</code></td></tr>
+        <tr><td><code>[mail].attach_dir</code></td><td><code>""</code></td><td>Optional directory to archive incoming email attachments (skipped if free space &lt; <code>attach_min_free_gb</code>)</td></tr>
+        <tr><td><code>[calendar].enabled</code></td><td><code>false</code></td><td>Enable CalDAV snapshot polling and dual-channel reminders</td></tr>
+        <tr><td><code>[calendar].caldav_python</code></td><td><code>""</code></td><td>Optional path to an isolated Python venv with <code>caldav</code> installed</td></tr>
+        <tr><td><code>[calendar].poll_sec / reminder_lead_min</code></td><td><code>1800 / 15</code></td><td>Snapshot refresh interval and default email lead time in minutes</td></tr>
+        <tr><td><code>[schedule].nap_time / nightly_time</code></td><td><code>"13:30" / "21:30"</code></td><td>Daily weekday post-nap check and nightly digest gate</td></tr>
+        <tr><td><code>[schedule].loop_slots</code></td><td><code>["09:30", "16:30"]</code></td><td>Daily times to check open loops</td></tr>
+        <tr><td><code>[dream].min_hours / min_interactions / min_reports</code></td><td><code>6.0 / 12 / 3</code></td><td>Idle consolidation trigger thresholds</td></tr>
+        <tr><td><code>[update].check_enabled / auto_apply</code></td><td><code>true / false</code></td><td>Check GitHub upstream daily; set <code>auto_apply = true</code> for automatic <code>--ff-only</code> sync</td></tr>
+      </tbody>
+    </table>
+
+    <h2>2. Built-in Provider Presets (<code>owhen setup</code>)</h2>
+    <p>The browser setup wizard in <code>src/tomcat/presets.py</code> pre-fills hosts, ports, and TLS modes for:</p>
+    <ul>
+      <li><strong>Email</strong>: iCloud (<code>587</code> STARTTLS), QQ Mail (<code>465</code> SSL), 163 Mail (<code>465</code> SSL), Gmail (<code>587</code> STARTTLS), Outlook / O365 (<code>587</code> STARTTLS).</li>
+      <li><strong>LLM</strong>: DeepSeek, OpenAI, OpenRouter, SiliconFlow, and local Ollama (<code>http://127.0.0.1:11434/v1</code>, no API key required).</li>
+    </ul>
+  </article>
+</main>
+
+<footer>
+  <div class="foot-inner">
+    <div><a href="architecture.html">← Previous: Architecture</a></div>
+    <div><a href="schema.html">Next: SQLite Schema &amp; State →</a></div>
+  </div>
+</footer>
+<script>
+function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
+function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
+syncTheme();
+</script>
+</body>
+</html>

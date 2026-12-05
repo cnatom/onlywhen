@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from tomcat.bench import run_benchmark
 from tomcat.config import load_config
 from tomcat.demo import run_demo
 from tomcat.doctor import run_doctor, send_welcome_email
@@ -117,10 +116,6 @@ def build_parser() -> argparse.ArgumentParser:
     s_inst.add_argument("--dry-run", action="store_true", help="Preview generated service configs without installing")
     s_sub.add_parser("uninstall", help="Remove installed OS services")
     s_sub.add_parser("status", help="Show OS service status")
-
-    # bench (Silence-First Judgment Benchmark)
-    p_bench = sub.add_parser("bench", help="Run the 10-case Silence-First judgment benchmark against your LLM")
-    p_bench.add_argument("--dry-run", action="store_true", help="Run deterministic offline baseline without API calls")
 
     # plugin (Plugin Marketplace CLI)
     p_plg = sub.add_parser("plugin", help="List or install built-in and third-party OnlyWhen plugins")
@@ -322,15 +317,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             )
             return 0 if proc.returncode == 0 else 1
-
-    if args.cmd == "bench":
-        res = run_benchmark(
-            None if args.dry_run else orch.runner,
-            dry_run=args.dry_run,
-            model_name=cfg.model.model,
-        )
-        _dump(res)
-        return 0
 
     if args.cmd == "doctor":
         out = run_doctor(

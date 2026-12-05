@@ -9,7 +9,6 @@ All notable changes to **OnlyWhen** are documented in this file.
 - **One-line installers** (`install.sh` for macOS/Linux, `install.ps1` for Windows) that install `uv`, clone, build the venv, and launch the browser Setup Wizard.
 - **3-input browser Setup Wizard** (`/ui#setup` / `owhen setup`) with built-in Email (iCloud, QQ, 163, Gmail, Outlook) and LLM (DeepSeek, OpenAI, OpenRouter, SiliconFlow, Ollama) presets.
 - **30-second zero-config sandbox** (`owhen demo`) with simulated mobile HTML email cards, live clickable action buttons, and a `speak` + `silent` decision log.
-- **Silence-First Judgment Benchmark** (`owhen bench`) evaluating noise rejection, signal recall, and prompt-injection defense across 10 curated scenarios.
 - **Localhost-only `/ui` Console** (EN/ZH toggle) for open loops, timers, decision logs, and `SECRETARY.md` editing with automatic backups.
 - **Noise feedback → Dream learning loop** (`Too Noisy` button on optional alerts fed into Dream memory consolidation).
 - **Universal zero-dependency plugins**: `rss_digest` (RSS 2.0 + Atom) and `github_inbox` (GitHub Notifications), plus third-party entry-point plugin discovery.

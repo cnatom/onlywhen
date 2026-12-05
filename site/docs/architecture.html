@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture &amp; Protocols — OnlyWhen Docs</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+</head>
+<body>
+<nav aria-label="Primary">
+  <a class="brand" href="../index.html">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+    OnlyWhen
+  </a>
+  <div class="nav-links">
+    <a class="current" href="index.html">Docs</a>
+    <a href="../plugins.html">Plugins</a>
+    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
+    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
+    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</nav>
+
+<main class="docs-shell">
+  <aside class="docs-nav" aria-label="Documentation">
+    <div class="docs-group">Getting Started</div>
+    <a class="docs-link" href="index.html">Installation &amp; Quickstart</a>
+    <a class="docs-link active" href="architecture.html">Architecture &amp; Protocols</a>
+    <div class="docs-group">Reference</div>
+    <a class="docs-link" href="configuration.html">Configuration (TOML &amp; Env)</a>
+    <a class="docs-link" href="schema.html">SQLite Schema &amp; State</a>
+    <a class="docs-link" href="cli.html">CLI &amp; Services</a>
+    <div class="docs-group">Operations</div>
+    <a class="docs-link" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
+  </aside>
+
+  <article class="docs-article">
+    <div class="kicker">CORE CONCEPTS</div>
+    <h1>Architecture &amp; Protocols</h1>
+    <p>OnlyWhen uses strict unidirectional dependencies and explicit adapter seams (<code>ModelRunner</code>, <code>MailTransport</code>, <code>CalendarProvider</code>, <code>Notifier</code>, <code>CollectorPlugin</code>). No module holds mutable global singletons.</p>
+
+    <h2>1. Package Dependency Graph</h2>
+    <pre><code>cli.py
+  └── runtime/ (Orchestrator, Dispatcher)
+        ├── agent/      (Judge, DreamCycle, ConversationEngine, ModelRunner)
+        ├── scheduling/ (TimerService, ReminderService, CalDAVCalendarProvider)
+        ├── mail/       (render, ActionTokenService, action_server, SMTPTransport, watch, reply, guard)
+        ├── channels/   (TelegramNotifier, WeixinNotifier)
+        └── plugins/    (RssDigestPlugin, GitHubInboxPlugin, GitHubTrendingPlugin, ...)
+              └── core/ (Store, models, ProcessLock, StalePidLock)
+                    └── config.py</code></pre>
+
+    <h2>2. The <code>run_once()</code> Heartbeat</h2>
+    <ol>
+      <li><strong>Acquire <code>ProcessLock</code></strong> (<code>.state/run_once.lock</code>, non-blocking <code>fcntl</code> / <code>msvcrt</code>) so overlapping ticks exit cleanly.</li>
+      <li><strong><code>guard_tick()</code></strong> inspects heartbeat files for IMAP watch/reply daemons and tests local <code>action-server</code> TCP reachability.</li>
+      <li><strong><code>collect_due_gates()</code></strong> refreshes CalDAV snapshot (every <code>poll_sec</code>), enqueues <code>upcoming</code> reminders within per-event <code>lead_min</code>, and evaluates weekday <code>nap_time</code>, daily <code>nightly_time</code>, and <code>loop_slots</code>.</li>
+      <li><strong><code>timers.collect()</code></strong> atomically moves due active timers into <code>events</code> + <code>timer_runs</code>.</li>
+      <li><strong>Plugin collection</strong> runs <code>collect()</code> on every enabled built-in and entry-point plugin.</li>
+      <li><strong><code>dispatcher.dispatch_all()</code></strong> claims reports via <code>Store.next_report()</code>:
+        <ul>
+          <li>Events matching a plugin's <code>deterministic_kinds</code> skip the LLM and render HTML directly.</li>
+          <li>All other events enter <code>Judge.decide()</code>.</li>
+        </ul>
+      </li>
+      <li><strong>Button injection &amp; delivery</strong> strips <code>&lt;!--ACTIONS: [...] --&gt;</code>, sanitizes HTML, generates SHA-256 single-use tokens, sends via SMTP, and best-effort mirrors to Telegram/Weixin.</li>
+      <li><strong><code>converse.drain_replies()</code></strong> processes user email replies and sends threaded answers.</li>
+      <li><strong><code>dream.maybe_spawn()</code></strong> runs only when <code>delivered == 0 and replied == 0</code>, elapsed &ge; 6h, and new material meets thresholds.</li>
+      <li><strong><code>maybe_check_on_tick()</code></strong> checks GitHub upstream at most once per <code>check_interval_hours</code>.</li>
+    </ol>
+
+    <h2>3. Judgment Layer Protocol</h2>
+    <p><code>Judge</code> feeds the model a bounded situation packet (recent 48h interactions, top 30 open loops, active timers, last 5 decisions, and <code>guardrails.must_speak</code>). The model runs up to <strong>3 read-only tool rounds</strong>:</p>
+    <pre><code>// Read-only tool request (max 3 rounds)
+{"tool": "search_history", "args": {"query": "invoice", "days": 14, "limit": 15}}
+{"tool": "recent_outbound", "args": {"days": 3, "limit": 15}}
+{"tool": "timer_list", "args": {"status": "active"}}
+
+// Final decision envelope
+{
+  "decision": "speak" | "silent" | "act",
+  "reason": "One-sentence audit explanation",
+  "message": {"subject": "<=18 chars", "html": "&lt;div&gt;...&lt;/div&gt;"} | null,
+  "actions": [
+    {"tool": "loop_add|loop_close|loop_snooze|timer_create|timer_update|timer_cancel|reminder_create", "args": {...}}
+  ]
+}</code></pre>
+    <p>If <code>must_speak(events)</code> is true (incoming work <code>mail</code>, <code>nightly</code>, <code>nap</code>, <code>cert</code>, or a <code>Reminder:</code>/<code>提醒：</code> calendar event) and the model returns <code>silent</code> or empty HTML, <code>Judge</code> logs <code>decision="forced_speak"</code> and triggers deterministic/composer fallback so critical items are never dropped.</p>
+
+    <h2>4. Dream Cycle &amp; Safety Invariants</h2>
+    <ul>
+      <li>Spawns detached with a stale-aware PID lock (<code>.state/dream.lock</code>, 30m stale timeout).</li>
+      <li>Backs up existing <code>memories/SECRETARY.md</code> to <code>.state/secretary-backups/SECRETARY-YYYYMMDD-HHMMSS.md</code> before every write.</li>
+      <li>Receives <code>recent_feedback</code> (including <code>Too Noisy</code> clicks) to distill quieter preferences.</li>
+      <li><strong>Never</strong> mutates or closes rows in <code>open_loops</code>.</li>
+    </ul>
+  </article>
+</main>
+
+<footer>
+  <div class="foot-inner">
+    <div><a href="index.html">← Previous: Installation</a></div>
+    <div><a href="configuration.html">Next: Configuration Reference →</a></div>
+  </div>
+</footer>
+<script>
+function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
+function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
+syncTheme();
+</script>
+</body>
+</html>

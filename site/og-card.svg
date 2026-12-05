@@ -1,24 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-  <defs>
-    <radialGradient id="glow" cx="50%" cy="48%" r="48%">
-      <stop offset="0%" stop-color="#d4af63" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#050608" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="1200" height="630" fill="#050608"/>
-  <rect width="1200" height="630" fill="url(#glow)"/>
-  <g opacity="0.1" stroke="#f4f1ea" stroke-width="1">
-    <line x1="0" y1="157" x2="1200" y2="157"/>
-    <line x1="0" y1="315" x2="1200" y2="315"/>
-    <line x1="0" y1="472" x2="1200" y2="472"/>
-    <line x1="300" y1="0" x2="300" y2="630"/>
-    <line x1="600" y1="0" x2="600" y2="630"/>
-    <line x1="900" y1="0" x2="900" y2="630"/>
-  </g>
-  <circle cx="600" cy="315" r="210" fill="none" stroke="#d4af63" stroke-opacity="0.22" stroke-width="1.5"/>
-  <circle cx="600" cy="315" r="130" fill="none" stroke="#f4f1ea" stroke-opacity="0.1" stroke-width="1"/>
-  <text x="600" y="210" text-anchor="middle" fill="#d4af63" font-family="ui-monospace, monospace" font-size="18" letter-spacing="6">A PHILOSOPHY OF RESTRAINT</text>
-  <text x="600" y="320" text-anchor="middle" fill="#f4f1ea" font-family="Georgia, serif" font-size="112" font-weight="400" letter-spacing="-2">OnlyWhen</text>
-  <text x="600" y="388" text-anchor="middle" fill="#a1a6b0" font-family="-apple-system, sans-serif" font-size="28" font-weight="300">Silence, until it actually matters.</text>
-  <text x="600" y="535" text-anchor="middle" fill="#666c78" font-family="ui-monospace, monospace" font-size="17">95% SILENT · 0 CORE DEPS · ONE-CLICK CARDS · OPEN SOURCE MIT</text>
+  <rect width="1200" height="630" fill="#faf9f6"/>
+  <rect x="48" y="48" width="1104" height="534" fill="none" stroke="#e6e4de" stroke-width="2"/>
+  <circle cx="116" cy="116" r="18" fill="none" stroke="#111111" stroke-width="2.5"/>
+  <circle cx="116" cy="116" r="5" fill="#111111"/>
+  <text x="150" y="124" fill="#111111" font-family="Georgia, serif" font-size="30">OnlyWhen</text>
+  <text x="1080" y="124" text-anchor="end" fill="#555555" font-family="ui-monospace, monospace" font-size="18">MIT · PYTHON 3.12+ · SQLITE</text>
+  <text x="98" y="295" fill="#111111" font-family="Georgia, serif" font-size="68">An AI secretary that lives in</text>
+  <text x="98" y="375" fill="#111111" font-family="Georgia, serif" font-size="68">your inbox and calendar.</text>
+  <text x="98" y="455" fill="#555555" font-family="-apple-system, sans-serif" font-size="26">Reads IMAP, CalDAV, RSS &amp; GitHub. Decides when to speak and when to stay silent.</text>
+  <text x="98" y="535" fill="#111111" font-family="ui-monospace, monospace" font-size="22">$ curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</text>
 </svg>

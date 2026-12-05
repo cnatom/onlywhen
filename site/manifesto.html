@@ -3,113 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Silence Manifesto — OnlyWhen</title>
-<meta name="description" content="On the Gravity of Silence: why chatbots make terrible secretaries, and why software should interrupt you only when it actually matters.">
+<title>Design Notes — OnlyWhen</title>
+<meta name="description" content="Why OnlyWhen lives in your inbox, stores timers in SQLite instead of OS cron, and forbids Dream from closing open loops.">
 <meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
 <style>
-  .essay {
-    max-width: 720px; margin: 0 auto; padding: 132px clamp(20px, 6vw, 40px) 112px;
-  }
-  .essay h1 {
-    font-family: var(--serif); font-size: clamp(2.6rem, 6vw, 4.4rem); font-weight: 400;
-    line-height: 1.08; margin: 0 0 20px; letter-spacing: -0.02em;
-  }
-  .essay .lead {
-    font-family: var(--serif); font-style: italic; font-size: 24px; color: var(--gold);
-    line-height: 1.45; margin: 0 0 44px; padding-bottom: 32px; border-bottom: 1px solid var(--line);
-  }
-  .essay h2 {
-    font-family: var(--serif); font-size: 30px; font-weight: 500; margin: 48px 0 16px; color: var(--ivory);
-  }
-  .essay p { font-size: 16.5px; line-height: 1.85; color: #c7cbd4; margin: 0 0 22px; }
-  .essay blockquote {
-    margin: 34px 0; padding: 18px 24px; border-left: 2px solid var(--gold);
-    font-family: var(--serif); font-size: 23px; line-height: 1.5; color: var(--ivory);
-    background: rgba(212, 175, 99, 0.05); border-radius: 0 10px 10px 0;
-  }
-  .sig {
-    margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--line);
-    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
-  }
+  .essay { max-width: 700px; margin: 0 auto; padding: 64px clamp(20px, 5vw, 40px) 96px; }
+  .essay .lead { font-size: 18px; color: var(--muted); margin: 16px 0 36px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+  .essay h2 { font-size: 26px; margin: 40px 0 12px; }
+  .essay p { font-size: 15.5px; line-height: 1.8; color: var(--ink-2); margin: 0 0 18px; }
+  .sig { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 </style>
 </head>
 <body>
-<div class="bg-grid" aria-hidden="true"></div>
 
 <nav aria-label="Primary">
   <a class="brand" href="index.html">
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="#d4af63" stroke-width="1.4"/><circle cx="12" cy="12" r="3" fill="#f4f1ea"/></svg>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
     OnlyWhen
   </a>
   <div class="nav-links">
-    <a href="docs.html">Docs</a>
+    <a href="docs/index.html">Docs</a>
     <a href="plugins.html">Plugins</a>
-    <a class="current" href="manifesto.html">Manifesto</a>
+    <a class="current" href="manifesto.html">Design Notes</a>
+    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
     <button class="nav-btn" id="lang-btn" onclick="toggleLang()">中文</button>
     <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
   </div>
 </nav>
 
 <main class="essay">
-  <div class="chapter-num">THE MANIFESTO · 静默宣言</div>
-  <h1 id="m-title">On the Gravity of Silence</h1>
-  <p class="lead" id="m-lead">Why chatbots make terrible secretaries — and why the highest form of intelligence is knowing when not to speak.</p>
+  <div class="kicker">DESIGN NOTES</div>
+  <h1 id="m-title">Why OnlyWhen Lives in Your Inbox</h1>
+  <p class="lead" id="m-lead">Architectural trade-offs behind a self-hosted secretary that treats your attention as a hard budget.</p>
 
   <div id="essay-en">
-    <h2>I. The Debt of Every Interruption</h2>
-    <p>Every software product built in the last decade was optimized for engagement: more opens, more red badges, more time in app. When large language models arrived, we inherited the same reflex. We wrapped them in chat boxes and asked humans to carry one more conversation thread.</p>
-    <p>A great human chief of staff does the exact opposite. They do not tap your shoulder every five minutes to prove they are awake. They absorb the stream of incoming mail, shifting calendars, and half-finished promises — and step into the room <em>only when</em> a decision truly requires you.</p>
-    <blockquote>“Silence is not the absence of intelligence. It is the proof of it.”</blockquote>
+    <h2>1. Why email + calendar instead of another chat UI</h2>
+    <p>Every standalone assistant requires a new habit: open the app, read its feed, remember to check back. Most people abandon those tabs within two weeks. Email and calendar already sit on your phone lock screen and desktop dock. Delivering brief HTML cards there — and treating an email reply as a conversational turn — lets OnlyWhen fit into existing habits without asking for a new UI.</p>
 
-    <h2>II. Kairos Over Chronos</h2>
-    <p>The ancient Greeks had two words for time: <em>Chronos</em> (the mechanical tick of the clock) and <em>Kairos</em> (the right, decisive moment). Ordinary cron scripts live in Chronos. OnlyWhen is built for Kairos.</p>
-    <p>When an event arrives, OnlyWhen does not blindly forward it. Its Judgment Layer inspects your open loops, recent outbound messages, active timers, and distilled memory, then commits to one of three explicit verdicts: <code>speak</code>, <code>silent</code>, or <code>act</code> — leaving an auditable reason in SQLite every single time.</p>
+    <h2>2. Why an explicit Judgment Layer before sending</h2>
+    <p>Simple cron scripts forward everything that matches a regex. Within days, you mute the folder. In OnlyWhen, deterministic collectors only enqueue candidates; the Judgment Layer runs up to 3 read-only queries against <code>interactions</code>, <code>open_loops</code>, and active <code>timers</code>, then writes an explicit <code>speak</code> or <code>silent</code> decision row to SQLite. When something wakes you up, you can open <code>/ui</code> and read why. When something stays silent, that decision is also on the record.</p>
 
-    <h2>III. Memory That Learns to Be Quieter</h2>
-    <p>Most AI memory systems hoard everything until the context window drowns. OnlyWhen runs a detached <strong>Dream Cycle</strong> during idle gaps between conversations. It consolidates stable facts into a concise human-readable file (<code>SECRETARY.md</code>) and listens to a single humble signal: your tap on <em>Too Noisy</em>. Over weeks, the system does not grow louder. It grows calmer.</p>
+    <h2>3. Why timers live in SQLite instead of OS cron</h2>
+    <p>External emails and RSS items are untrusted text. If an agent can register OS scheduled tasks or write shell scripts to schedule follow-ups, a single prompt injection turns into persistent code execution. Keeping a single OS tick every 5 minutes and storing all agent-created timers in SQLite eliminates that entire attack class — and makes pausing, updating, or auditing follow-ups a single SQL query.</p>
 
-    <h2>IV. Trust Requires Architecture, Not Wishes</h2>
-    <p>Never trust a prompt alone to protect your machine. Emails and web feeds are untrusted data. OnlyWhen enforces restraint in code: the Judgment Layer has zero shell tools, agent timers live strictly as SQLite rows (never OS scheduled tasks), email action buttons are single-use SHA-256 tokens, and your local console refuses reverse-proxied traffic.</p>
+    <h2>4. Why Dream is forbidden from closing open loops</h2>
+    <p>During early production testing, an automated nightly memory consolidation pass misread a status note and closed an active coworker follow-up. Since that incident, Dream has zero write access to <code>open_loops</code>. It backs up <code>memories/SECRETARY.md</code>, distills recent interactions and <code>Too Noisy</code> clicks, and leaves commitment state strictly to explicit user button clicks or live judgment actions.</p>
+
+    <h2>5. Why core stays stdlib-only</h2>
+    <p>Background personal infrastructure should still boot cleanly three years from now without wrestling dependency trees. Core OnlyWhen runs on Python 3.12+ standard library modules and SQLite. CalDAV lives behind an optional extra (and can even run in a separate isolated venv if host <code>lxml</code> packages conflict).</p>
   </div>
 
   <div id="essay-zh" style="display:none;">
-    <h2>一、每一次打扰都是负债</h2>
-    <p>过去十年，几乎所有软件都在围绕「留存与打开率」设计：更多红点、更多推送、更多聊天窗口。大模型到来之后，我们下意识地延续了同样的惯性——把 AI 装进又一个对话框里，要求人类去主动打开它、喂给它上下文。</p>
-    <p>但一位真正顶级的私人秘书恰恰相反。她不会每隔五分钟敲门证明自己在工作；她默默接住涌来的邮件、变动中的日程和悬而未决的承诺，只在真正需要你拍板的那一刻，把一张清晰的卡片放到你桌上。</p>
-    <blockquote>「静默不是智慧的缺席，恰恰是智慧的证明。」</blockquote>
+    <h2>一、为什么住进邮箱和日历，而不是再造一个聊天框</h2>
+    <p>独立的 AI 应用要求用户养成一个新习惯：主动打开它、刷它的消息流。大多数人在两周后就会忘记点开那个标签页。邮箱和日历本来就在你的手机锁屏和电脑桌面里。把信息压成一张干净的 HTML 卡片发进收件箱、把回信直接当成多轮对话，不需要改变任何日常习惯。</p>
 
-    <h2>二、把握 Kairos，而非机械的 Chronos</h2>
-    <p>古希腊语里有两个表示时间的词：<em>Chronos</em> 是时钟机械流逝的刻度，<em>Kairos</em> 是恰如其分、应当行动的关键瞬间。普通定时脚本活在 Chronos 里，而 OnlyWhen 为 Kairos 而生。</p>
-    <p>当新事件到来时，OnlyWhen 绝不盲目转发。判断层先查阅你当前的未竟闭环、近期外发记录与长期记忆，再输出可审计的决策信封：<code>speak</code>、<code>silent</code> 或 <code>act</code>——每一次开口与每一回沉默，皆有据可查。</p>
+    <h2>二、为什么发信前必须经过一层可审计的判断层</h2>
+    <p>传统的定时脚本只要匹配到关键词就转发，几天之内收件箱就会被淹没。在 OnlyWhen 里，采集器只负责把候选事件放进队列；判断层先做最多 3 次只读 SQLite 查询（近期交互、外发记录、当前计时器），再输出明确的 <code>speak</code> 或 <code>silent</code> 决策并落库。随时打开本机 <code>/ui</code>，都能看清每一条提醒为什么发、为什么没发。</p>
 
-    <h2>三、越用越安静的记忆</h2>
-    <p>大多数 AI 记忆系统只是不断堆砌历史。OnlyWhen 在对话周期的空闲间隙运行独立的 <strong>Dream Cycle</strong>，将稳定事实凝练进人类可读的 <code>SECRETARY.md</code>，并认真倾听你点下的每一次「这次不用提醒」。随着时间推移，它不会越来越吵，而是越来越懂分寸。</p>
+    <h2>三、为什么计时器全落 SQLite，绝不建系统计划任务</h2>
+    <p>外部邮件和订阅内容都是不可信输入。如果允许 Agent 直接向系统注册计划任务或脚本，一次 Prompt Injection 就等于持久化代码执行。整个系统只保留一个每 5 分钟唤醒一次的外部心跳，所有动态定时全落进 SQLite 的 <code>timers</code> 表——既彻底隔离了注入风险，也让查询、修改、幂等去重变得极其简单。</p>
 
-    <h2>四、敬畏来自架构，而非祈祷</h2>
-    <p>永远不要只靠提示词来祈祷安全。所有邮件与外部消息都是不可信数据。OnlyWhen 用架构守住底线：判断层无 Shell 工具权限、计时器纯落 SQLite 永不建系统计划任务、一键按钮单次有效、本机控制台严格拒绝公网穿透。</p>
+    <h2>四、为什么禁止 Dream 在后台关闭闭环</h2>
+    <p>在真实线上运行早期，一次自动记忆整理曾误读上下文，提前关掉了一条同事还在等回复的跟进闭环。从那次之后，Dream 对 <code>open_loops</code> 表只有只读权限：它只负责先备份再重写 <code>memories/SECRETARY.md</code>，把历史摘要与用户的「太吵」反馈沉淀下来，闭环的开与关只留给用户手点按钮或实时判断层。</p>
+
+    <h2>五、为什么核心坚持只用 Python 标准库</h2>
+    <p>长期跑在后台的个人基础设施，最重要的品质是三年后依然能一键跑起来，不与依赖树搏斗。OnlyWhen 内核只依赖 Python 3.12+ 标准库与 SQLite；CalDAV 作为可选分组，甚至支持隔离到单独虚拟环境执行，避免宿主机包冲突。</p>
   </div>
 
   <div class="sig">
-    <span style="font-family:var(--mono);font-size:12px;color:var(--ash);">ONLYWHEN · MIT OPEN SOURCE</span>
-    <a class="nav-cta" href="index.html#install">Enter the Quiet →</a>
+    <span style="font-family:var(--mono);font-size:12px;color:var(--muted);">ONLYWHEN · MIT OPEN SOURCE</span>
+    <a class="btn-secondary" style="padding:7px 14px;font-size:12.5px;" href="docs/index.html">Read the Documentation →</a>
   </div>
 </main>
 
 <script>
+function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
+function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
+syncTheme();
+
 let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
 function sync() {
   document.getElementById('essay-en').style.display = lang === 'en' ? '' : 'none';
   document.getElementById('essay-zh').style.display = lang === 'zh' ? '' : 'none';
   document.getElementById('lang-btn').textContent = lang === 'zh' ? 'EN' : '中文';
-  document.getElementById('m-title').textContent = lang === 'zh' ? '论静默的引力' : 'On the Gravity of Silence';
+  document.getElementById('m-title').textContent = lang === 'zh' ? '为什么 OnlyWhen 住在你的邮箱里' : 'Why OnlyWhen Lives in Your Inbox';
   document.getElementById('m-lead').textContent = lang === 'zh'
-    ? '为什么聊天框做不好私人秘书——以及为什么最高级的智能，是懂得何时保持沉默。'
-    : 'Why chatbots make terrible secretaries — and why the highest form of intelligence is knowing when not to speak.';
+    ? '把用户注意力当作硬预算的几个核心工程取舍。'
+    : 'Architectural trade-offs behind a self-hosted secretary that treats your attention as a hard budget.';
 }
 function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; sync(); }
 sync();

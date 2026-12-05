@@ -14,12 +14,11 @@ Ready-to-publish launch copy for global & Chinese developer communities.
 >
 > I got tired of AI assistants that require opening yet another chat app — or worse, spam notifications all day. So I built **OnlyWhen**: a self-hosted, zero-dependency Python (stdlib + SQLite) secretary that lives inside the two tools I already check every day: **email and calendar**.
 >
-> Four design choices that made it actually stick for me:
+> Three design choices that made it actually stick for me:
 >
 > 1. **Silence-First Judgment Layer**: Every 5 minutes, deterministic collectors enqueue candidate events (IMAP mail, CalDAV, RSS, GitHub notifications, SQLite timers). Instead of blindly forwarding them, the Judgment Layer runs up to 3 read-only SQLite lookups (`search_history`, `recent_outbound`, `timer_list`) and outputs a validated JSON decision envelope: `speak`, `silent`, or `act` — logging the exact reason every time.
 > 2. **Actionable cards + `Too Noisy` feedback → Dream Cycle**: When it speaks, it sends a clean mobile HTML card with single-use hashed buttons (`Done`, `Snooze 24h`, `Open Source`, and a muted `Too Noisy` button on optional alerts). During idle gaps, a detached **Dream Cycle** consolidates recent interactions and `Too Noisy` votes into `memories/SECRETARY.md` (strictly read-only on open loops).
 > 3. **Prompt-injection isolation by architecture**: Untrusted mail/RSS text never gets shell/network tools, and agent-created timers live solely as SQLite rows — never OS cron jobs.
-> 4. **Built-in `owhen bench`**: A 10-case Silence-First benchmark so you can measure any local or cloud LLM's noise rejection rate, signal recall, and injection resistance.
 >
 > Try the whole loop in 30 seconds with zero API keys or email config:
 > `git clone https://github.com/cnatom/onlywhen.git && cd onlywhen && uv venv && uv pip install -e . && .venv/bin/owhen demo`
@@ -39,7 +38,7 @@ Ready-to-publish launch copy for global & Chinese developer communities.
 - Python 3.12+ stdlib + single SQLite file (or `docker compose up -d`).
 - One-line install opens a 3-input browser setup wizard with presets for Gmail/iCloud/Outlook/QQ/163 & DeepSeek/OpenAI/Ollama.
 - Localhost-only `/ui` dashboard (EN/ZH) to inspect open loops, timers, every `speak`/`silent` decision, and edit `SECRETARY.md`.
-- Includes `owhen bench` to benchmark any local LLM's noise rejection vs. signal recall, and `owhen demo` to try offline with zero credentials.
+- Includes `owhen demo` to try offline with zero credentials.
 
 ---
 
@@ -50,7 +49,7 @@ Ready-to-publish launch copy for global & Chinese developer communities.
    Open-sourced **OnlyWhen** today (MIT, zero-dep Python + SQLite): https://github.com/cnatom/onlywhen
 2. Every alert passes through a **Silence-First Judgment Layer**: 3 read-only history queries → JSON decision (`speak` / `silent` / `act`) → whitelisted actions. Every decision is auditable in the localhost `/ui` console.
 3. Click **"Too Noisy"** on any optional email → during idle gaps, the **Dream Cycle** distills your feedback into `SECRETARY.md` so it gets quieter and sharper over time.
-4. Try it in 30 seconds with zero API keys (`owhen demo`) or benchmark your local LLM (`owhen bench`).
+4. Try it in 30 seconds with zero API keys: `owhen demo`.
 
 ---
 
@@ -61,6 +60,6 @@ Ready-to-publish launch copy for global & Chinese developer communities.
 
 **正文要点**：
 - 为什么不做聊天框：主动式助手最怕太吵和不透明。
-- 四大核心设计：Silence-First 判断层（含 `owhen bench` 10 题降噪评测）、Dream 空闲记忆整理 + 邮件底部「这次不用提醒」降噪闭环、纯 Python 标准库 + 单 SQLite 文件（防 Prompt Injection 建系统任务）、1 条命令安装 + 浏览器 3 空预设向导。
+- 四大核心设计：Silence-First 判断层、Dream 空闲记忆整理 + 邮件底部「这次不用提醒」降噪闭环、纯 Python 标准库 + 单 SQLite 文件（防 Prompt Injection 建系统任务）、1 条命令安装 + 浏览器 3 空预设向导。
 - 30 秒零配置离线体验：`owhen demo` 直接打开本机 `/ui` 控制台，点手机卡片按钮实时体验闭环。
 - 开源地址：https://github.com/cnatom/onlywhen （MIT）
