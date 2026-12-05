@@ -63,7 +63,7 @@ class PersonaConfig:
 
 @dataclass(frozen=True)
 class ModelConfig:
-    backend: str = "openai"  # "openai" | "hermes"
+    backend: str = "openai"  # legacy: "openai" | "hermes" (prefer [harness] section)
     model: str = "gpt-4o-mini"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "TOMCAT_API_KEY"
@@ -78,6 +78,33 @@ class ModelConfig:
             or os.environ.get("TOMCAT_API_KEY", "")
             or os.environ.get("OPENAI_API_KEY", "")
         )
+
+
+@dataclass(frozen=True)
+class HarnessConfig:
+    """Connector settings for external agent harnesses (Codex, OpenCode, Hermes, Claude Code, Direct API)."""
+
+    provider: str = ""  # "" (legacy fallback) | "auto" | "codex" | "opencode" | "hermes" | "claude" | "direct-api"
+    judge_provider: str = ""
+    dream_provider: str = ""
+    model: str = ""
+    sandbox: str = "read-only"
+    codex_bin: str = "codex"
+    opencode_bin: str = "opencode"
+    opencode_server_url: str = ""
+    hermes_bin: str = "hermes"
+    claude_bin: str = "claude"
+
+
+@dataclass(frozen=True)
+class OutputToggleConfig:
+    """Independent configuration & switch for a single Output adapter."""
+
+    enabled: bool | None = None  # None = auto-infer from credentials (backward-compatible)
+    min_urgency: str = "normal"  # "all" | "normal" | "urgent"
+    url: str = ""
+    headers: dict[str, str] = field(default_factory=dict)
+    max_items: int = 200
 
 
 @dataclass(frozen=True)
@@ -191,11 +218,13 @@ class Config:
     paths: PathsConfig
     persona: PersonaConfig = field(default_factory=PersonaConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
+    harness: HarnessConfig = field(default_factory=HarnessConfig)
     mail: MailConfig = field(default_factory=MailConfig)
     calendar: CalendarConfig = field(default_factory=CalendarConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
     dream: DreamConfig = field(default_factory=DreamConfig)
     channels: ChannelsConfig = field(default_factory=ChannelsConfig)
+    outputs: dict[str, OutputToggleConfig] = field(default_factory=dict)
     update: UpdateConfig = field(default_factory=UpdateConfig)
     plugins: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -258,6 +287,7 @@ def load_config(config_path: str | Path | None = None, *, home: str | Path | Non
     paths = PathsConfig.from_home(resolved_home, raw.get("paths"))
     persona = PersonaConfig(**_filter_fields(PersonaConfig, raw.get("persona", {})))
     model = ModelConfig(**_filter_fields(ModelConfig, raw.get("model", {})))
+    harness = HarnessConfig(**_filter_fields(HarnessConfig, raw.get("harness", {})))
     mail = MailConfig(**_filter_fields(MailConfig, raw.get("mail", {})))
     calendar = CalendarConfig(**_filter_fields(CalendarConfig, raw.get("calendar", {})))
 
@@ -268,6 +298,10 @@ def load_config(config_path: str | Path | None = None, *, home: str | Path | Non
 
     dream = DreamConfig(**_filter_fields(DreamConfig, raw.get("dream", {})))
     channels = ChannelsConfig(**_filter_fields(ChannelsConfig, raw.get("channels", {})))
+    outputs: dict[str, OutputToggleConfig] = {}
+    for out_name, out_val in raw.get("outputs", {}).items():
+        if isinstance(out_val, dict):
+            outputs[out_name] = OutputToggleConfig(**_filter_fields(OutputToggleConfig, out_val))
     update = UpdateConfig(**_filter_fields(UpdateConfig, raw.get("update", {})))
     plugins = {k: dict(v) for k, v in raw.get("plugins", {}).items() if isinstance(v, dict)}
 
@@ -275,11 +309,13 @@ def load_config(config_path: str | Path | None = None, *, home: str | Path | Non
         paths=paths,
         persona=persona,
         model=model,
+        harness=harness,
         mail=mail,
         calendar=calendar,
         schedule=schedule,
         dream=dream,
         channels=channels,
+        outputs=outputs,
         update=update,
         plugins=plugins,
     )

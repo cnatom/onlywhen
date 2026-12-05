@@ -102,6 +102,9 @@ def make_handler(
     home: Path | None = None,
     tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
     demo_inbox: list[dict[str, Any]] | None = None,
+    switchboard: Any | None = None,
+    plugins: Any | None = None,
+    config: Any | None = None,
     logger: logging.Logger | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     timer_svc = timers or TimerService(store, tz)
@@ -143,6 +146,47 @@ def make_handler(
                     return
                 self._send(200, DASHBOARD_HTML.encode("utf-8"))
                 return
+            if path in ("/feed", "/feed/"):
+                if not self._require_local():
+                    return
+                from tomcat.outputs.html_feed import HtmlFeedOutput, render_feed_html
+
+                feed_dir = state_dir or (home / ".state" if home else Path.cwd() / ".state")
+                feed = HtmlFeedOutput(feed_dir, tz=tz)
+                self._send(200, render_feed_html(feed.load_items()).encode("utf-8"))
+                return
+            if path == "/api/harnesses":
+                if not self._require_local():
+                    return
+                from tomcat.config import load_config
+                from tomcat.harness.registry import summarize_harnesses
+
+                cfg_obj = config or load_config(home=home)
+                active_ov = store.get("harness_override")
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        **summarize_harnesses(
+                            cfg_obj,
+                            active_override=str(active_ov) if isinstance(active_ov, str) and active_ov else None,
+                        ),
+                    },
+                )
+                return
+            if path == "/api/outputs":
+                if not self._require_local():
+                    return
+                outs = switchboard.list_outputs() if switchboard is not None else []
+                in_ov = store.get("input_switches")
+                in_map = in_ov if isinstance(in_ov, dict) else {}
+                inputs = []
+                for p in (plugins or ()):
+                    p_cfg = config.plugins.get(p.name, {}) if config is not None else {}
+                    enabled = bool(in_map[p.name]) if p.name in in_map else p.is_enabled(p_cfg)
+                    inputs.append({"name": p.name, "enabled": enabled})
+                self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs})
+                return
             if path == "/api/setup/presets":
                 if not self._require_local():
                     return
@@ -168,6 +212,11 @@ def make_handler(
                     item = dict(row)
                     item["ts_iso"] = dt.datetime.fromtimestamp(float(row["ts"]), tz).isoformat(timespec="minutes")
                     decisions.append(item)
+                feed_items: list[dict[str, Any]] = []
+                if state_dir is not None:
+                    from tomcat.outputs.html_feed import HtmlFeedOutput
+
+                    feed_items = HtmlFeedOutput(state_dir, tz=tz).load_items()[:40]
                 self._send_json(
                     200,
                     {
@@ -177,6 +226,8 @@ def make_handler(
                         "decisions": decisions,
                         "memory": mem_text,
                         "demo_inbox": demo_inbox or [],
+                        "feed": feed_items,
+                        "outputs": switchboard.list_outputs() if switchboard is not None else [],
                     },
                 )
                 return
@@ -302,6 +353,63 @@ def make_handler(
                     res = send_welcome_email(cfg, SMTPTransport(cfg.mail, cfg.persona.bot_name), tokens)
                     self._send_json(200, res)
                     return
+                if path == "/api/harnesses/use":
+                    from tomcat.harness.registry import BUILT_IN_HARNESSES, normalize_harness_name
+
+                    norm = normalize_harness_name(str(body.get("provider") or ""))
+                    if norm != "auto" and norm not in BUILT_IN_HARNESSES:
+                        self._send_json(400, {"ok": False, "error": f"unknown harness: {norm}"})
+                        return
+                    store.put("harness_override", norm)
+                    self._send_json(200, {"ok": True, "active": norm})
+                    return
+                if path == "/api/outputs/toggle":
+                    if switchboard is None:
+                        self._send_json(400, {"ok": False, "error": "switchboard not configured"})
+                        return
+                    name = str(body.get("name") or "")
+                    enabled = bool(body.get("enabled", False))
+                    state = switchboard.set_enabled(name, enabled)
+                    self._send_json(200, {"ok": True, "output": state})
+                    return
+                if path == "/api/outputs/test":
+                    if switchboard is None:
+                        self._send_json(400, {"ok": False, "error": "switchboard not configured"})
+                        return
+                    from tomcat.outputs.base import OutputMessage
+
+                    name = str(body.get("name") or "")
+                    adapter = switchboard.adapters.get(name)
+                    if adapter is None:
+                        self._send_json(404, {"ok": False, "error": f"unknown output: {name}"})
+                        return
+                    if not adapter.is_configured():
+                        self._send_json(400, {"ok": False, "error": f"output {name!r} is not configured"})
+                        return
+                    now_ts = dt.datetime.now(tz).timestamp()
+                    msg = OutputMessage(
+                        report_id=f"test-{int(now_ts)}",
+                        subject="OnlyWhen Test Signal",
+                        body_markdown="This is a live test signal from OnlyWhen.",
+                        html_body="<p>This is a live test signal from <strong>OnlyWhen</strong>.</p>",
+                        text_body="This is a live test signal from OnlyWhen.",
+                        urgency="urgent",
+                        timestamp=now_ts,
+                    )
+                    receipt = adapter.send(msg)
+                    self._send_json(200, {"ok": True, "output": name, "receipt": receipt})
+                    return
+                if path == "/api/inputs/toggle":
+                    name = str(body.get("name") or "").strip()
+                    if not name:
+                        self._send_json(400, {"ok": False, "error": "name is required"})
+                        return
+                    cur = store.get("input_switches")
+                    in_map = dict(cur) if isinstance(cur, dict) else {}
+                    in_map[name] = bool(body.get("enabled", False))
+                    store.put("input_switches", in_map)
+                    self._send_json(200, {"ok": True, "name": name, "enabled": in_map[name]})
+                    return
                 if path == "/api/setup/install-service":
                     if home is None:
                         self._send_json(400, {"ok": False, "error": "home not configured"})
@@ -329,6 +437,9 @@ def serve_actions(
     home: Path | None = None,
     tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
     demo_inbox: list[dict[str, Any]] | None = None,
+    switchboard: Any | None = None,
+    plugins: Any | None = None,
+    config: Any | None = None,
     logger: logging.Logger | None = None,
 ) -> ThreadingHTTPServer:
     handler = make_handler(
@@ -341,6 +452,9 @@ def serve_actions(
         home=home,
         tz=tz,
         demo_inbox=demo_inbox,
+        switchboard=switchboard,
+        plugins=plugins,
+        config=config,
         logger=logger,
     )
     return ThreadingHTTPServer((host, port), handler)

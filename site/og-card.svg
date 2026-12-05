@@ -1,12 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-  <rect width="1200" height="630" fill="#faf9f6"/>
-  <rect x="48" y="48" width="1104" height="534" fill="none" stroke="#e6e4de" stroke-width="2"/>
-  <circle cx="116" cy="116" r="18" fill="none" stroke="#111111" stroke-width="2.5"/>
-  <circle cx="116" cy="116" r="5" fill="#111111"/>
-  <text x="150" y="124" fill="#111111" font-family="Georgia, serif" font-size="30">OnlyWhen</text>
-  <text x="1080" y="124" text-anchor="end" fill="#555555" font-family="ui-monospace, monospace" font-size="18">MIT · PYTHON 3.12+ · SQLITE</text>
-  <text x="98" y="295" fill="#111111" font-family="Georgia, serif" font-size="68">An AI secretary that lives in</text>
-  <text x="98" y="375" fill="#111111" font-family="Georgia, serif" font-size="68">your inbox and calendar.</text>
-  <text x="98" y="455" fill="#555555" font-family="-apple-system, sans-serif" font-size="26">Reads IMAP, CalDAV, RSS &amp; GitHub. Decides when to speak and when to stay silent.</text>
-  <text x="98" y="535" fill="#111111" font-family="ui-monospace, monospace" font-size="22">$ curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#8c1d14"/>
+  <rect x="72" y="64" width="1056" height="502" fill="none" stroke="rgba(244,241,234,0.28)" stroke-width="1"/>
+  <g stroke="rgba(244,241,234,0.24)" stroke-width="1">
+    <line x1="120" y1="220" x2="540" y2="315"/>
+    <line x1="120" y1="255" x2="540" y2="315"/>
+    <line x1="120" y1="290" x2="540" y2="315"/>
+    <line x1="120" y1="340" x2="540" y2="315"/>
+    <line x1="120" y1="375" x2="540" y2="315"/>
+    <line x1="120" y1="410" x2="540" y2="315"/>
+  </g>
+  <rect x="540" y="185" width="4" height="260" fill="#f4f1ea"/>
+  <line x1="544" y1="315" x2="1080" y2="315" stroke="#f4f1ea" stroke-width="2.5"/>
+  <text x="120" y="148" fill="#f4f1ea" font-family="Oswald, Impact, sans-serif" font-size="56" font-weight="600" letter-spacing="4">ONLYWHEN</text>
+  <text x="120" y="510" fill="rgba(244,241,234,0.86)" font-family="Georgia, serif" font-style="italic" font-size="34">The Quiet Between You and the World.</text>
 </svg>

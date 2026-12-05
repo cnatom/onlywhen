@@ -39,6 +39,12 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   .stat .num { font-size: 24px; font-weight: 600; color: var(--ink); }
   .stat .lbl { font-size: 12px; color: var(--muted); }
   .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .switch { position: relative; display: inline-block; width: 42px; height: 24px; vertical-align: middle; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; cursor: pointer; inset: 0; background: #d1d5db; border-radius: 999px; transition: .18s; }
+  .slider:before { position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .18s; }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider:before { transform: translateX(18px); }
   .tab {
     border: 1px solid var(--border); background: var(--card); color: var(--body);
     padding: 8px 16px; border-radius: 999px; cursor: pointer; font-size: 14px; font-weight: 500;
@@ -99,12 +105,38 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
   <div class="tabs">
     <button class="tab" id="tab-inbox" style="display:none" onclick="switchTab('inbox', this)">Demo Inbox</button>
+    <button class="tab" id="tab-feed" onclick="switchTab('feed', this)">HTML Feed</button>
+    <button class="tab" id="tab-switches" onclick="switchTab('switches', this)">Switches</button>
+    <button class="tab" id="tab-harness" onclick="switchTab('harness', this)">Harness</button>
     <button class="tab active" id="tab-loops" onclick="switchTab('loops', this)">Open Loops</button>
     <button class="tab" id="tab-timers" onclick="switchTab('timers', this)">Timers</button>
     <button class="tab" id="tab-decisions" onclick="switchTab('decisions', this)">Decisions</button>
     <button class="tab" id="tab-memory" onclick="switchTab('memory', this)">Memory</button>
     <button class="tab" id="tab-setup" onclick="switchTab('setup', this)">Quick Setup</button>
   </div>
+
+  <section id="p-feed" class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <span class="meta" id="feed-hint">Signals that crossed the threshold and arrived on your HTML Feed surface.</span>
+      <a class="btn" href="/feed" target="_blank" style="text-decoration:none;border:1px solid var(--border);padding:5px 10px;border-radius:8px;font-size:13px;color:var(--ink);">Open /feed</a>
+    </div>
+    <div id="list-feed"></div>
+  </section>
+
+  <section id="p-switches" class="panel">
+    <div class="title" style="margin-bottom:4px;" id="sw-out-title">Output Surfaces (Independent Switches)</div>
+    <div class="meta" style="margin-bottom:12px;" id="sw-out-sub">Every output has its own ON/OFF switch. Turn any surface on or off immediately.</div>
+    <div id="list-outputs" style="margin-bottom:22px;"></div>
+    <div class="title" style="margin-bottom:4px;" id="sw-in-title">Input Sources</div>
+    <div class="meta" style="margin-bottom:12px;" id="sw-in-sub">All enabled inputs are persisted for Dream memory, even when judged silent.</div>
+    <div id="list-inputs"></div>
+  </section>
+
+  <section id="p-harness" class="panel">
+    <div class="title" style="margin-bottom:4px;" id="har-title">Connected Agent Harness</div>
+    <div class="meta" style="margin-bottom:14px;" id="har-sub">OnlyWhen connects to your existing Codex, OpenCode, Hermes, or Claude Code installation — no duplicate API keys needed.</div>
+    <div id="list-harnesses"></div>
+  </section>
 
   <section id="p-inbox" class="panel">
     <div class="meta" style="margin-bottom:12px;" id="inbox-hint">
@@ -328,7 +360,84 @@ async function loadAll() {
         </div>
       </div>`;
     }).join('') : `<div class="empty">${t('emptyDec')}</div>`;
+
+    const feed = data.feed || [];
+    const fEl = document.getElementById('list-feed');
+    if (fEl) {
+      fEl.innerHTML = feed.length ? feed.map(item => `
+        <div class="row">
+          <div style="flex:1;">
+            <div class="title">${item.urgency === 'urgent' ? '<span class="badge b-warn">URGENT</span>' : ''}${esc(item.subject)}</div>
+            <div class="meta">${esc(item.ts_iso)}</div>
+            <div style="font-size:13px;margin-top:6px;white-space:pre-wrap;color:#374151;">${esc((item.text_body || '').slice(0, 400))}</div>
+          </div>
+        </div>`).join('') : '<div class="empty">Silence holds. No signals have crossed the threshold yet.</div>';
+    }
+    loadSwitches();
+    loadHarnesses();
   } catch (e) { toast('Error: ' + e.message); }
+}
+async function loadSwitches() {
+  try {
+    const data = await api('/api/outputs');
+    const oEl = document.getElementById('list-outputs');
+    oEl.innerHTML = (data.outputs || []).map(o => `
+      <div class="row">
+        <div>
+          <div class="title">${esc(o.label)} <span class="badge ${o.configured ? 'b-ok' : 'b-silent'}">${o.configured ? 'configured' : 'not configured'}</span><span class="badge b-silent">min: ${esc(o.min_urgency)}</span></div>
+          <div class="meta">id: ${esc(o.name)}</div>
+        </div>
+        <div class="btns" style="align-items:center;">
+          ${o.configured ? `<button class="btn" onclick="testOutput('${esc(o.name)}')">Test</button>` : ''}
+          <label class="switch">
+            <input type="checkbox" ${o.enabled ? 'checked' : ''} onchange="toggleOutput('${esc(o.name)}', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>`).join('') || '<div class="empty">No outputs registered</div>';
+    const iEl = document.getElementById('list-inputs');
+    iEl.innerHTML = (data.inputs || []).map(inp => `
+      <div class="row">
+        <div class="title">${esc(inp.name)}</div>
+        <label class="switch">
+          <input type="checkbox" ${inp.enabled ? 'checked' : ''} onchange="toggleInput('${esc(inp.name)}', this.checked)">
+          <span class="slider"></span>
+        </label>
+      </div>`).join('') || '<div class="empty">No input plugins discovered</div>';
+  } catch (_) {}
+}
+async function toggleOutput(name, enabled) {
+  try { await api('/api/outputs/toggle', { name, enabled }); toast(name + ': ' + (enabled ? 'ON' : 'OFF')); } catch (e) { toast(e.message); loadSwitches(); }
+}
+async function testOutput(name) {
+  try { const res = await api('/api/outputs/test', { name }); toast('Sent via ' + name + ' (' + res.receipt + ')'); loadAll(); } catch (e) { toast(e.message); }
+}
+async function toggleInput(name, enabled) {
+  try { await api('/api/inputs/toggle', { name, enabled }); toast(name + ': ' + (enabled ? 'ON' : 'OFF')); } catch (e) { toast(e.message); loadSwitches(); }
+}
+async function loadHarnesses() {
+  try {
+    const data = await api('/api/harnesses');
+    const hEl = document.getElementById('list-harnesses');
+    hEl.innerHTML = (data.harnesses || []).map(h => {
+      const isActive = h.name === data.active;
+      const badge = h.installed
+        ? (h.authenticated ? '<span class="badge b-ok">ready</span>' : '<span class="badge b-warn">needs login</span>')
+        : '<span class="badge b-silent">not installed</span>';
+      return `<div class="row">
+        <div>
+          <div class="title">${esc(h.label)} ${isActive ? '<span class="badge b-speak">ACTIVE</span>' : ''}${badge}</div>
+          <div class="meta">${esc(h.version || h.binary_path || '')} · ${esc(h.detail)}</div>
+        </div>
+        <div class="btns">
+          ${isActive ? '' : `<button class="btn primary" onclick="useHarness('${esc(h.name)}')">Use</button>`}
+        </div>
+      </div>`;
+    }).join('');
+  } catch (_) {}
+}
+async function useHarness(provider) {
+  try { await api('/api/harnesses/use', { provider }); toast('Switched harness to ' + provider); loadHarnesses(); } catch (e) { toast(e.message); }
 }
 async function addLoop(e) {
   e.preventDefault();

@@ -1,16 +1,28 @@
 <div align="center">
 
-![OnlyWhen Banner](assets/banner.svg)
+# OnlyWhen
 
-[**官方网站**](https://cnatom.github.io/onlywhen/) · [English](README.md) · [简体中文](README.zh-CN.md) · [架构设计](docs/ARCHITECTURE.md) · [插件开发](docs/PLUGINS.md) · [部署指南](docs/DEPLOY.md) · [更新日志](CHANGELOG.md)
+### 你与世界之间的留白。
+
+[![CI](https://github.com/cnatom/onlywhen/actions/workflows/ci.yml/badge.svg)](https://github.com/cnatom/onlywhen/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-111111.svg)](https://www.python.org/downloads/)
+[![Zero Core Deps](https://img.shields.io/badge/core%20deps-stdlib%20only-111111.svg)](#架构)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111111.svg)](LICENSE)
+
+[**官网**](https://cnatom.github.io/onlywhen/) · [文档](https://cnatom.github.io/onlywhen/docs/) · [插件市场](https://cnatom.github.io/onlywhen/plugins.html) · [English](README.md) · [更新日志](CHANGELOG.md)
 
 </div>
 
 ---
 
-## 一条命令安装（自动弹出浏览器 3 步配置页）
+数字世界里的一切都在不断涌来——即时消息、邮件、订阅源、日历、代码仓库与 Webhook。
+**OnlyWhen** 安静地站在「输入」与「你」之间。
 
-无需懂 `git`、`venv` 或查 SMTP/IMAP 端口：下拉选邮箱（**iCloud / QQ / 163 / Gmail / Outlook**）和模型（**DeepSeek / OpenAI / 硅基流动 / 本地 Ollama**），只填 **邮箱 + 授权码 + API Key** 三个空，点测试并一键开启后台常驻：
+它不重造 Agent，而是直接连接你本机已经装好并登录的 Harness（**Codex**、**OpenCode**、**Hermes**、**Claude Code**）；将所有输入——包括被静默的 95%——通过 **Dream** 机制沉淀为长期记忆；只在真正值得的时刻，通过**各自独立开关的输出面**（**HTML Feed**、**邮件**、**IM**、**日历**、**Webhook**）抵达你。
+
+---
+
+## 一键安装
 
 ```bash
 # macOS / Linux
@@ -22,20 +34,36 @@ curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | s
 irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex
 ```
 
-## 30 秒零配置体验（无需邮箱、无需 API Key）
+---
+
+## 核心理念
+
+1. **Listen — 汇聚一切信号**：IM 桥接、邮箱、RSS/Atom、GitHub、日历与 Webhook，每个输入源独立开关。
+2. **Judge — 默认归于静默**：当输入发生变动时，通过你已有的 Codex / OpenCode / Hermes / Claude Code 权衡轻重；绝大多数噪音在此止步。
+3. **Dream — 安静沉淀记忆**：即便是被静默的消息也从未丢弃，它们在空闲时段通过 Dream 沉淀为长期记忆（`SECRETARY.md`），让下一次判断更懂你的全局。
+4. **Surface — 独立开关的输出面**：HTML Feed、邮件、Telegram、微信、Webhook，每个输出都有独立的 `ON / OFF` 开关与紧急度门槛。内置 HTML Feed 零配置开箱即用。
+5. **Bridge — 连接你自己的 Harness**：不绑架模型，不重复填 Key，直接复用本机已登录的 Codex、OpenCode、Hermes 或 Claude Code（同时保留 Direct API 兜底）。
+6. **Own — 本地与开源**：Python 3.12+ 零外部依赖核心，单文件 SQLite，MIT 开源，数据永远留在你的机器上。
+
+---
+
+## 常用命令（`owhen` / `onlywhen`）
 
 ```bash
-git clone https://github.com/cnatom/onlywhen.git && cd onlywhen
-uv venv && uv pip install -e .
-.venv/bin/owhen demo
+owhen harness list                      # 自动探测本机 Codex / OpenCode / Hermes / Claude
+owhen harness use codex                 # 一键切换到已登录的 Codex（无需再填 API Key）
+owhen output list                       # 查看所有输出面及其独立开关状态
+owhen output enable html                # 开启 HTML Feed 输出（默认开启）
+owhen output disable email              # 独立关闭邮件输出
+owhen output test html                  # 向指定输出面发送一条实时测试信号
+owhen ui                                # 打开本地控制台（Feed / 开关面板 / Harness / 记忆）
+owhen run                               # 执行一次加锁判断周期
+owhen dream run                         # 手动触发一次 Dream 记忆沉淀
+owhen plugin list | install <pkg>       # 查看或安装第三方插件
 ```
 
-自动启动离线沙盒与本机 `/ui` 控制台（支持中英切换），内置模拟手机卡片邮件、一键闭环按钮、判断层 `speak`/`silent` 决策日志与秘书记忆编辑，点开即体验。
+---
 
-## 核心亮点
+## 开源协议
 
-- **Silence-First 判断层**：3 轮只读工具循环 + JSON 决策信封 + 白名单动作执行 + `must_speak` 强约束兜底；每一次开口或静默都留有可审计理由。
-- **Dream 空闲记忆整理 + 降噪反馈闭环**：非必说邮件附带「这次不用提醒」按钮，用户反馈由 Dream 提炼为长期偏好写入 `memories/SECRETARY.md`。
-- **SQLite 计时器 + 双通道提醒**：所有细粒度定时落在 SQLite（永不建系统计划任务）；「提醒我」写入 CalDAV 日历并由日历门控同步发邮件。
-- **本机可视化控制台（`/ui`）**：严格仅限 `127.0.0.1` 访问，实时管理待办闭环、计时器、决策日志与秘书记忆。
-- **零重依赖纯 Python 内核**：核心仅依赖 Python 3.12+ 标准库，支持 `owhen setup`、`owhen doctor --verify --send-welcome`、`owhen service install`、`owhen update` 与 Docker 一键部署。
+MIT — 详见 [LICENSE](LICENSE)。

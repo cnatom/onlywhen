@@ -1,102 +1,68 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CLI &amp; Services Reference — OnlyWhen Docs</title>
-<link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CLI Reference — OnlyWhen Docs</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
 </head>
-<body>
-<nav aria-label="Primary">
-  <a class="brand" href="../index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a class="current" href="index.html">Docs</a>
-    <a href="../plugins.html">Plugins</a>
-    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="../">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="./">Docs</a>
+        <a href="../plugins.html">Plugins</a>
+        <a href="../manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="../#install">Install</a>
+      </div>
+    </div>
+  </nav>
 
-<main class="docs-shell">
-  <aside class="docs-nav" aria-label="Documentation">
-    <div class="docs-group">Getting Started</div>
-    <a class="docs-link" href="index.html">Installation &amp; Quickstart</a>
-    <a class="docs-link" href="architecture.html">Architecture &amp; Protocols</a>
-    <div class="docs-group">Reference</div>
-    <a class="docs-link" href="configuration.html">Configuration (TOML &amp; Env)</a>
-    <a class="docs-link" href="schema.html">SQLite Schema &amp; State</a>
-    <a class="docs-link active" href="cli.html">CLI &amp; Services</a>
-    <div class="docs-group">Operations</div>
-    <a class="docs-link" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
-  </aside>
+  <main class="wrap docs-layout">
+    <aside class="docs-side">
+      <h4>Guide</h4>
+      <a href="./">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="configuration.html">Configuration</a>
+      <a class="active" href="cli.html">CLI Reference</a>
+      <a href="schema.html">SQLite Schema</a>
+      <a href="troubleshooting.html">Troubleshooting</a>
+    </aside>
+    <article class="prose">
+      <h1>CLI Reference</h1>
+      <p>The primary command is <code>owhen</code> (aliases: <code>onlywhen</code>, <code>tomcat</code>).</p>
 
-  <article class="docs-article">
-    <div class="kicker">REFERENCE</div>
-    <h1>CLI &amp; Services Reference</h1>
-    <p>Global flags: <code>--config &lt;path&gt;</code> and <code>--home &lt;dir&gt;</code>. Available entrypoints: <code>owhen</code>, <code>onlywhen</code>, and legacy alias <code>tomcat</code>.</p>
+      <h2>Harness Connector</h2>
+      <pre><code>owhen harness list                      # Detect Codex, OpenCode, Hermes, Claude Code, Direct API
+owhen harness use codex                 # Switch active harness (auto | codex | opencode | hermes | claude | direct-api)</code></pre>
 
-    <h2>1. Core &amp; Onboarding Commands</h2>
-    <table class="spec">
-      <thead><tr><th>Command</th><th>Behavior</th></tr></thead>
-      <tbody>
-        <tr><td><code>owhen demo [--port 8799] [--no-browser]</code></td><td>Launches zero-config sandbox + opens <code>/ui</code> Demo Inbox</td></tr>
-        <tr><td><code>owhen setup [--no-browser]</code></td><td>Starts local server and opens 3-input browser wizard at <code>/ui#setup</code></td></tr>
-        <tr><td><code>owhen init [--non-interactive] [--force]</code></td><td>Terminal onboarding wizard writing <code>config.toml</code> and <code>.env</code></td></tr>
-        <tr><td><code>owhen doctor [--verify] [--send-welcome]</code></td><td>Inspects config/health; <code>--verify</code> probes Model/SMTP/IMAP/CalDAV live</td></tr>
-        <tr><td><code>owhen run</code></td><td>Executes one locked 10-step heartbeat cycle</td></tr>
-        <tr><td><code>owhen watch [--once] [--interval 30]</code></td><td>Runs IMAP inbox + reply dual sentinel (<code>--only-inbox</code> / <code>--only-reply</code>)</td></tr>
-        <tr><td><code>owhen action-server</code></td><td>Serves <code>/a/&lt;token&gt;</code> button callbacks and localhost-only <code>/ui</code></td></tr>
-      </tbody>
-    </table>
+      <h2>Output Switchboard</h2>
+      <pre><code>owhen output list                       # Show every output surface and its independent ON/OFF state
+owhen output enable html                # Turn an output ON immediately
+owhen output disable email              # Turn an output OFF immediately
+owhen output test html                  # Send a live test signal to a specific output</code></pre>
 
-    <h2>2. Timers, Reminders, Dream &amp; Plugins</h2>
-    <pre><code># SQLite Timers (supported rules: once | daily HH:MM | weekdays HH:MM | weekly mon HH:MM | every 30m)
-owhen timer list [--status active]
-owhen timer add --at "2026-12-06 10:00" --repeat once --intent "Follow up on contract"
-owhen timer update timer:abcd1234 --at "2026-12-06 15:00"
-owhen timer cancel timer:abcd1234
-
-# Dual-Channel Reminders (CalDAV VEVENT + synced email alert)
-owhen remind add --at "2026-12-06 18:00" --title "Bring passport" --note "Terminal 2" --lead 15
-owhen remind cancel --uid remind-... --date 2026-12-06
-
-# Dream Memory Consolidation &amp; Dry-Run Preview
-owhen dream status
-owhen dream run [--force]
-owhen judge-preview events.json
-
-# Plugin Marketplace &amp; GitHub Self-Updater
-owhen plugin list
-owhen plugin install &lt;pypi-package-or-git-url&gt;
-owhen update [--check] [--no-reinstall]</code></pre>
-
-    <h2>3. Native OS Services (<code>owhen service</code>)</h2>
-    <pre><code>owhen service install [--dry-run]   # Registers 3 native services using exact venv paths
-owhen service status                # Queries Task Scheduler / launchctl / systemctl
-owhen service uninstall             # Removes registered services cleanly</code></pre>
-    <p>On Windows, <code>owhen service install</code> registers <code>TomCat-Run</code> (5-minute interval), <code>TomCat-Watch</code>, and <code>TomCat-ActionServer</code> using <code>pythonw.exe</code> so background runs never flash a console window.</p>
-  </article>
-</main>
-
-<footer>
-  <div class="foot-inner">
-    <div><a href="schema.html">← Previous: SQLite Schema</a></div>
-    <div><a href="troubleshooting.html">Next: Troubleshooting &amp; Plugin SDK →</a></div>
-  </div>
-</footer>
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-</script>
+      <h2>Console, Runtime &amp; Memory</h2>
+      <pre><code>owhen ui                                # Open local console (Feed, Switches, Harness, Loops, Memory)
+owhen setup                             # Open browser setup wizard at /ui#setup
+owhen demo                              # Zero-config 30-second interactive sandbox
+owhen run                               # Execute one locked judgment tick
+owhen watch                             # Run IMAP inbox + reply sentinel
+owhen dream status | run [--force]      # Inspect or run Dream memory consolidation
+owhen timer list | add | cancel         # Manage SQLite timers
+owhen plugin list | install &lt;pkg&gt;       # Manage built-in and third-party input plugins
+owhen doctor --verify                   # Run diagnostics and connectivity checks
+owhen service install | status          # Register OS background service
+owhen update [--check]                  # Safe git --ff-only self-update</code></pre>
+    </article>
+  </main>
 </body>
 </html>

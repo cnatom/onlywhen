@@ -1,105 +1,68 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Installation &amp; Quickstart — OnlyWhen Docs</title>
-<link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation — OnlyWhen</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
 </head>
-<body>
-<nav aria-label="Primary">
-  <a class="brand" href="../index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a class="current" href="index.html">Docs</a>
-    <a href="../plugins.html">Plugins</a>
-    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
-
-<main class="docs-shell">
-  <aside class="docs-nav" aria-label="Documentation">
-    <div class="docs-group">Getting Started</div>
-    <a class="docs-link active" href="index.html">Installation &amp; Quickstart</a>
-    <a class="docs-link" href="architecture.html">Architecture &amp; Protocols</a>
-    <div class="docs-group">Reference</div>
-    <a class="docs-link" href="configuration.html">Configuration (TOML &amp; Env)</a>
-    <a class="docs-link" href="schema.html">SQLite Schema &amp; State</a>
-    <a class="docs-link" href="cli.html">CLI &amp; Services</a>
-    <div class="docs-group">Operations</div>
-    <a class="docs-link" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
-  </aside>
-
-  <article class="docs-article">
-    <div class="kicker">GETTING STARTED</div>
-    <h1>Installation &amp; Quickstart</h1>
-    <p>OnlyWhen requires <strong>Python 3.12+</strong> and has zero mandatory third-party core dependencies. Optional CalDAV calendar support is packaged under the <code>[caldav]</code> extra.</p>
-
-    <h2>1. Platform Matrix</h2>
-    <table class="spec">
-      <thead><tr><th>Platform</th><th>Recommended Install</th><th>Background Runner</th></tr></thead>
-      <tbody>
-        <tr><td>macOS (arm64 / x86_64)</td><td><code>curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</code></td><td><code>launchd</code> (LaunchAgents)</td></tr>
-        <tr><td>Linux (Ubuntu / Debian / Arch)</td><td><code>curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</code></td><td><code>systemd --user</code> timer</td></tr>
-        <tr><td>Windows 10 / 11</td><td><code>irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex</code></td><td>Task Scheduler (<code>pythonw.exe</code>)</td></tr>
-        <tr><td>Docker</td><td><code>docker compose up -d</code></td><td>Container loop + <code>action-server</code></td></tr>
-      </tbody>
-    </table>
-
-    <h2>2. Try the 30-Second Offline Sandbox</h2>
-    <p>Before configuring any email password or LLM API key, run the sandbox. It uses an isolated temporary directory, seeds sample work emails and group-chat noise, runs one full cycle, and opens the local <code>/ui</code> console.</p>
-    <pre><code>git clone https://github.com/cnatom/onlywhen.git
-cd onlywhen
-uv venv --python 3.13
-uv pip install --python .venv/bin/python -e .
-.venv/bin/owhen demo</code></pre>
-
-    <h2>3. Production Setup (Browser Wizard)</h2>
-    <p>The one-line installers launch <code>owhen setup</code> automatically, opening <code>http://127.0.0.1:18790/ui#setup</code>.</p>
-    <ol>
-      <li>Select your <strong>Email Provider</strong> preset (<code>iCloud</code>, <code>QQ</code>, <code>163</code>, <code>Gmail</code>, <code>Outlook</code>, or custom SMTP/IMAP).</li>
-      <li>Select your <strong>LLM Provider</strong> preset (<code>DeepSeek</code>, <code>OpenAI</code>, <code>OpenRouter</code>, <code>SiliconFlow</code>, <code>Ollama</code>, or custom).</li>
-      <li>Enter 3 credentials: Email address, App-Specific Password / Auth Code, and LLM API Key.</li>
-      <li>Click <strong>Save Config</strong> → <strong>Test Connections</strong> → <strong>Send Welcome Card</strong> → <strong>Install Background Service</strong>.</li>
-    </ol>
-
-    <div class="note-box">
-      <strong>Headless servers / SSH:</strong> Use <code>owhen init</code> for interactive terminal prompts, or <code>owhen init --non-interactive</code> to scaffold default files and edit <code>config/config.toml</code> + <code>.env</code> manually.
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="../">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="./">Docs</a>
+        <a href="../plugins.html">Plugins</a>
+        <a href="../manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="../#install">Install</a>
+      </div>
     </div>
+  </nav>
 
-    <h2>4. Verify Live Connectivity via CLI</h2>
-    <pre><code># Probe Model API, SMTP, IMAP, and CalDAV; send a test card with a live button
-owhen doctor --verify --send-welcome
+  <main class="wrap docs-layout">
+    <aside class="docs-side">
+      <h4>Guide</h4>
+      <a class="active" href="./">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="configuration.html">Configuration</a>
+      <a href="cli.html">CLI Reference</a>
+      <a href="schema.html">SQLite Schema</a>
+      <a href="troubleshooting.html">Troubleshooting</a>
+    </aside>
+    <article class="prose">
+      <h1>Quickstart</h1>
+      <p>OnlyWhen connects to an agent harness already installed on your machine (<strong>Codex</strong>, <strong>OpenCode</strong>, <strong>Hermes</strong>, or <strong>Claude Code</strong>) and routes approved signals to independently switchable outputs.</p>
 
-# Register native OS background services (5-minute heartbeat + watchers + /ui server)
-owhen service install
-owhen service status</code></pre>
+      <h2>1. Install</h2>
+      <pre><code># macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh
 
-    <h2>5. Keep Up to Date with GitHub</h2>
-    <pre><code>owhen update --check   # fetch remote refs and list new commits
-owhen update           # verifies clean working tree, pulls --ff-only, reinstalls if pyproject.toml changed</code></pre>
-  </article>
-</main>
+# Windows PowerShell
+irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex</code></pre>
 
-<footer>
-  <div class="foot-inner">
-    <div><strong style="color:var(--ink);font-family:var(--serif);">OnlyWhen</strong> · MIT License</div>
-    <div><a href="architecture.html">Next: Architecture &amp; Protocols →</a></div>
-  </div>
-</footer>
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-</script>
+      <h2>2. Connect Your Harness (Zero API Key)</h2>
+      <p>Detect which harnesses are already installed and authenticated on your machine, then select one:</p>
+      <pre><code>owhen harness list
+owhen harness use codex     # or: opencode | hermes | claude | direct-api | auto</code></pre>
+
+      <h2>3. Toggle Your Outputs</h2>
+      <p>The built-in <strong>HTML Feed</strong> output is enabled by default with zero configuration. Every output has its own independent switch:</p>
+      <pre><code>owhen output list
+owhen output enable html
+owhen output disable email
+owhen output test html</code></pre>
+
+      <h2>4. Open the Local Console</h2>
+      <pre><code>owhen ui</code></pre>
+      <p>Opens <code>http://127.0.0.1:18790/ui</code> (localhost-only) where you can read your HTML Feed, flip any Input or Output switch, hot-swap harnesses, inspect decisions, and edit Dream memory.</p>
+    </article>
+  </main>
 </body>
 </html>

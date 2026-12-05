@@ -1,172 +1,71 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plugin Marketplace — OnlyWhen</title>
-<meta name="description" content="Official and third-party community plugins for OnlyWhen — cleanly separated by compliance boundary.">
-<meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
-<style>
-  .market-wrap { max-width: 1040px; margin: 0 auto; padding: 56px clamp(20px, 5vw, 56px) 96px; }
-  .lead { color: var(--muted); max-width: 640px; font-size: 16px; margin: 14px 0 24px; }
-  .boundary-box {
-    border: 1px solid var(--line-strong); border-left: 3px solid var(--ink);
-    background: var(--surface-subtle); border-radius: 6px;
-    padding: 14px 18px; margin-bottom: 24px; font-size: 13.5px; color: var(--ink-2);
-  }
-  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 22px; }
-  .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
-  .pill {
-    border: 1px solid var(--line-strong); background: transparent; color: var(--muted);
-    padding: 6px 13px; border-radius: 999px; font-family: var(--mono); font-size: 12px; cursor: pointer;
-  }
-  .pill.active { border-color: var(--btn-bg); background: var(--btn-bg); color: var(--btn-ink); }
-  .search-input {
-    min-width: 220px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line-strong);
-    background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 12px;
-  }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(305px, 1fr)); gap: 16px; }
-  .card {
-    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
-    padding: 20px; display: flex; flex-direction: column; gap: 10px;
-  }
-  .card:hover { border-color: var(--line-strong); }
-  .card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .tier {
-    font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em;
-    padding: 2px 8px; border-radius: 4px; border: 1px solid var(--line-strong);
-  }
-  .tier-official { background: var(--ok-bg); color: var(--ok); }
-  .tier-community { background: var(--warn-bg); color: var(--warn); }
-  .cat { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-  .card h3 { font-size: 20px; margin: 0; }
-  .card p { margin: 0; font-size: 13.5px; color: var(--muted); flex: 1; }
-  .disc {
-    font-size: 12px; color: var(--warn); background: var(--warn-bg);
-    border: 1px solid var(--line-strong); border-radius: 6px; padding: 8px 10px;
-  }
-  .cmd-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
-    font-family: var(--mono); font-size: 11.5px; color: var(--ink); overflow-x: auto;
-  }
-  .cmd-copy {
-    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
-    padding: 3px 8px; border-radius: 5px; font-family: var(--mono); font-size: 11px; cursor: pointer; flex-shrink: 0;
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plugins — OnlyWhen</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
-
-<nav aria-label="Primary">
-  <a class="brand" href="index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a href="docs/index.html">Docs</a>
-    <a class="current" href="plugins.html">Plugins</a>
-    <a class="hide-sm" href="manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
-
-<main class="market-wrap">
-  <div class="kicker">PLUGIN MARKETPLACE</div>
-  <h1>Plugins &amp; Community Registry</h1>
-  <p class="lead">
-    Every collector implements the <code>CollectorPlugin</code> protocol and registers via Python entry points (<code>tomcat.plugins</code>).
-    Install community packages cleanly with <code>owhen plugin install &lt;pkg&gt;</code>.
-  </p>
-
-  <div class="boundary-box">
-    <strong>Trust &amp; Compliance Boundary:</strong>
-    Official Core plugins use only open protocols (IMAP, CalDAV, RSS/Atom, official REST APIs).
-    Adapters for proprietary local chat clients or database exports live strictly in <strong>independent third-party repositories</strong> outside OnlyWhen core and are installed explicitly by the user.
-  </div>
-
-  <div class="controls">
-    <div class="filter-pills">
-      <button class="pill active" onclick="setTier('all', this)">All</button>
-      <button class="pill" onclick="setTier('official', this)">Official Core</button>
-      <button class="pill" onclick="setTier('community', this)">Third-Party Community</button>
-    </div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-      <input class="search-input" id="plg-search" placeholder="Filter plugins..." oninput="render()">
-      <a class="btn-secondary" style="padding:6px 14px;font-size:12px;" href="docs/troubleshooting.html">Authoring Guide →</a>
-    </div>
-  </div>
-
-  <div id="plg-grid" class="grid"></div>
-</main>
-
-<footer>
-  <div class="foot-inner">
-    <div><strong style="color:var(--ink);font-family:var(--serif);">OnlyWhen</strong> · Registry: <code>site/registry/plugins.json</code></div>
-    <div style="display:flex;gap:20px;">
-      <a href="index.html">Home</a>
-      <a href="docs/index.html">Docs</a>
-      <a href="manifesto.html">Design Notes</a>
-    </div>
-  </div>
-</footer>
-
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-
-let allPlugins = [];
-let activeTier = 'all';
-
-function esc(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-function setTier(t, btn) {
-  activeTier = t;
-  document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  render();
-}
-async function copyText(text, btn) {
-  try { await navigator.clipboard.writeText(text); } catch (_) {}
-  btn.textContent = 'Copied';
-  setTimeout(() => btn.textContent = 'Copy', 1500);
-}
-function render() {
-  const q = (document.getElementById('plg-search').value || '').trim().toLowerCase();
-  const list = allPlugins.filter(p => {
-    if (activeTier !== 'all' && p.tier !== activeTier) return false;
-    if (q && !(p.name + ' ' + p.description + ' ' + p.category + ' ' + p.id).toLowerCase().includes(q)) return false;
-    return true;
-  });
-  document.getElementById('plg-grid').innerHTML = list.map(p => `
-    <article class="card">
-      <div class="card-top">
-        <span class="tier ${p.tier === 'official' ? 'tier-official' : 'tier-community'}">${p.tier === 'official' ? 'Official Core' : 'Third-Party'}</span>
-        <span class="cat">${esc(p.category)}</span>
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="./">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="docs/">Docs</a>
+        <a href="plugins.html">Plugins</a>
+        <a href="manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
       </div>
-      <h3>${esc(p.name)}</h3>
-      <p>${esc(p.description)}</p>
-      ${p.disclaimer ? `<div class="disc">${esc(p.disclaimer)}</div>` : ''}
-      <div class="cmd-row">
-        <span>${esc(p.install)}</span>
-        <button class="cmd-copy" onclick="copyText('${esc(p.install).replace(/'/g, "\\'")}', this)">Copy</button>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="./#install">Install</a>
       </div>
-    </article>`).join('');
-}
+    </div>
+  </nav>
 
-fetch('registry/plugins.json')
-  .then(r => r.json())
-  .then(d => { allPlugins = d.plugins || []; render(); })
-  .catch(() => { document.getElementById('plg-grid').innerHTML = '<p style="color:var(--muted)">Failed to load registry.</p>'; });
-</script>
+  <main class="wrap" style="padding-top: 64px; padding-bottom: 96px;">
+    <div class="prose">
+      <div class="eyebrow" style="color: var(--field);">PLUGIN REGISTRY</div>
+      <h1>Inputs &amp; Extensions</h1>
+      <p>Official core plugins use open protocols only (IMAP, CalDAV, RSS/Atom, GitHub REST, Webhooks). Third-party adapters — including local desktop IM bridges — live in independent repositories and install via Python entry points (<code>tomcat.plugins</code>).</p>
+
+      <pre><code>owhen plugin list
+owhen plugin install &lt;package-or-git-url&gt;</code></pre>
+
+      <h2>Discovered Registry</h2>
+      <div id="plugin-table">Loading registry…</div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-meta">
+        <span>OnlyWhen — Silence Is the Default.</span>
+        <div class="footer-links">
+          <a href="./">Home</a>
+          <a href="docs/">Docs</a>
+          <a href="manifesto.html">Manifesto</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    fetch('registry/plugins.json')
+      .then(r => r.json())
+      .then(data => {
+        const items = data.plugins || [];
+        document.getElementById('plugin-table').innerHTML =
+          '<table><thead><tr><th>Plugin</th><th>Tier</th><th>Protocol</th><th>Description</th><th>Install</th></tr></thead><tbody>' +
+          items.map(p =>
+            `<tr><td><strong>${p.name}</strong></td><td>${p.tier || 'core'}</td><td>${p.protocol || 'open'}</td><td>${p.description || ''}</td><td><code>${p.install || 'built-in'}</code></td></tr>`
+          ).join('') +
+          '</tbody></table>';
+      })
+      .catch(() => { document.getElementById('plugin-table').textContent = 'Registry unavailable.'; });
+  </script>
 </body>
 </html>

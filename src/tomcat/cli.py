@@ -102,12 +102,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--only-inbox", action="store_true", help="Only watch primary inbox")
     p_watch.add_argument("--only-reply", action="store_true", help="Only watch reply mailbox")
 
-    # setup (browser 3-input setup wizard)
-    p_setup = sub.add_parser("setup", help="Open the 3-input browser Setup Wizard at /ui#setup")
+    # setup / ui (local web console & setup wizard)
+    p_setup = sub.add_parser("setup", help="Open the local Setup Wizard at /ui#setup")
     p_setup.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+
+    p_ui = sub.add_parser("ui", help="Open the local OnlyWhen Console (Feed, Switches, Harness, Memory)")
+    p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
 
     # action-server
     sub.add_parser("action-server", help="Run local HTTP callback server & /ui dashboard")
+
+    # harness (external agent harness connector)
+    p_har = sub.add_parser("harness", help="Detect or switch external agent harnesses (Codex, OpenCode, Hermes, Claude)")
+    h_sub = p_har.add_subparsers(dest="harness_cmd", required=True)
+    h_sub.add_parser("list", help="Detect installed harnesses and show active connection")
+    h_use = h_sub.add_parser("use", help="Select active harness provider (codex, opencode, hermes, claude, direct-api, auto)")
+    h_use.add_argument("provider", help="Harness name: codex | opencode | hermes | claude | direct-api | auto")
+
+    # output (independent switchboard for all outputs)
+    p_out = sub.add_parser("output", help="Manage independent ON/OFF switches for every output surface")
+    o_sub = p_out.add_subparsers(dest="output_cmd", required=True)
+    o_sub.add_parser("list", help="List all output surfaces and their independent switch states")
+    o_en = o_sub.add_parser("enable", help="Turn an output surface ON")
+    o_en.add_argument("name", help="Output name (html, email, telegram, weixin, webhook)")
+    o_dis = o_sub.add_parser("disable", help="Turn an output surface OFF")
+    o_dis.add_argument("name", help="Output name (html, email, telegram, weixin, webhook)")
+    o_test = o_sub.add_parser("test", help="Send a test signal through a specific output surface")
+    o_test.add_argument("name", help="Output name (html, email, telegram, weixin, webhook)")
 
     # service (cross-platform background service installer)
     p_svc = sub.add_parser("service", help="Install, inspect, or remove OS background services")
@@ -253,7 +274,73 @@ def main(argv: Sequence[str] | None = None) -> int:
         _dump(res)
         return 0 if res.get("ok") else 1
 
-    if args.cmd in ("action-server", "setup"):
+    if args.cmd == "harness":
+        from tomcat.harness.registry import BUILT_IN_HARNESSES, normalize_harness_name, summarize_harnesses
+
+        if args.harness_cmd == "list":
+            active_ov = orch.store.get("harness_override")
+            _dump(
+                {
+                    "ok": True,
+                    **summarize_harnesses(
+                        cfg,
+                        active_override=str(active_ov) if isinstance(active_ov, str) and active_ov else None,
+                    ),
+                }
+            )
+            return 0
+        if args.harness_cmd == "use":
+            norm = normalize_harness_name(args.provider)
+            if norm != "auto" and norm not in BUILT_IN_HARNESSES:
+                _dump({"ok": False, "error": f"Unknown harness {args.provider!r}. Expected: auto, {', '.join(BUILT_IN_HARNESSES)}"})
+                return 1
+            orch.store.put("harness_override", norm)
+            _dump({"ok": True, "active": norm})
+            return 0
+
+    if args.cmd == "output":
+        if args.output_cmd == "list":
+            _dump({"ok": True, "outputs": orch.switchboard.list_outputs()})
+            return 0
+        if args.output_cmd in ("enable", "disable"):
+            try:
+                state = orch.switchboard.set_enabled(args.name, args.output_cmd == "enable")
+                _dump({"ok": True, "output": state})
+                return 0
+            except KeyError as exc:
+                _dump({"ok": False, "error": str(exc)})
+                return 1
+        if args.output_cmd == "test":
+            import datetime as dt
+
+            from tomcat.outputs.base import OutputMessage
+
+            adapter = orch.switchboard.adapters.get(args.name)
+            if adapter is None:
+                _dump({"ok": False, "error": f"Unknown output: {args.name}"})
+                return 1
+            if not adapter.is_configured():
+                _dump({"ok": False, "error": f"Output {args.name!r} is not configured"})
+                return 1
+            now_ts = dt.datetime.now(cfg.tz).timestamp()
+            msg = OutputMessage(
+                report_id=f"test-{int(now_ts)}",
+                subject="OnlyWhen Test Signal",
+                body_markdown="This is a live test signal from OnlyWhen.",
+                html_body="<p>This is a live test signal from <strong>OnlyWhen</strong>.</p>",
+                text_body="This is a live test signal from OnlyWhen.",
+                urgency="urgent",
+                timestamp=now_ts,
+            )
+            try:
+                receipt = adapter.send(msg)
+                _dump({"ok": True, "output": args.name, "receipt": receipt})
+                return 0
+            except Exception as exc:
+                _dump({"ok": False, "output": args.name, "error": f"{type(exc).__name__}: {exc}"})
+                return 1
+
+    if args.cmd in ("action-server", "setup", "ui"):
         import webbrowser
 
         server = serve_actions(
@@ -267,19 +354,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             state_dir=cfg.paths.state_dir,
             home=cfg.paths.home,
             tz=cfg.tz,
+            switchboard=orch.switchboard,
+            plugins=orch.plugins,
+            config=cfg,
             logger=orch.logger,
         )
         url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/ui"
         if args.cmd == "setup":
             url += "#setup"
-            if not args.no_browser:
-                try:
-                    webbrowser.open(url)
-                except Exception:
-                    pass
+        if args.cmd in ("setup", "ui") and not args.no_browser:
+            try:
+                webbrowser.open(url)
+            except Exception:
+                pass
         orch.logger.info("action_server_listening %s", url)
-        if sys.stdout is not None and args.cmd == "setup":
-            print(f"\n🐱 Tom Cat Setup Wizard running at {url}\n   Press Ctrl+C when finished.\n")
+        if sys.stdout is not None and args.cmd in ("setup", "ui"):
+            print(f"\nOnlyWhen Local Console running at {url}\nPress Ctrl+C when finished.\n")
         try:
             server.serve_forever()
         except KeyboardInterrupt:

@@ -1,495 +1,311 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OnlyWhen — An AI secretary that lives in your inbox and calendar</title>
-<meta name="description" content="Self-hosted, zero-dependency Python + SQLite AI secretary. Reads IMAP, CalDAV, RSS, and GitHub notifications. Decides when to speak and when to stay silent.">
-<meta property="og:title" content="OnlyWhen — An AI secretary that lives in your inbox and calendar">
-<meta property="og:description" content="Zero-dependency Python 3.12+ stdlib core, SQLite state, auditable judgment layer, one-click email cards.">
-<meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
-<meta property="og:url" content="https://cnatom.github.io/onlywhen/">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
-<script>
-  if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-</script>
-<style>
-  .hero { padding: clamp(72px, 11vh, 128px) clamp(20px, 5vw, 56px) 64px; }
-  .hero-box { max-width: 780px; margin: 0 auto; }
-  .hero-sub { font-size: 18px; color: var(--muted); max-width: 640px; margin: 20px 0 32px; line-height: 1.65; }
-
-  .install-strip {
-    border: 1px solid var(--line-strong); border-radius: 10px;
-    background: var(--surface); padding: 14px 16px; margin-bottom: 16px;
-  }
-  .install-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-  .itab {
-    border: 1px solid var(--line); background: transparent; color: var(--muted);
-    padding: 4px 10px; border-radius: 999px; font-family: var(--mono); font-size: 11.5px; cursor: pointer;
-  }
-  .itab.active { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-ink); }
-  .cmd-line {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    font-family: var(--mono); font-size: 13px; color: var(--ink);
-    background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 11px 14px; overflow-x: auto;
-  }
-  .copy-btn {
-    flex-shrink: 0; border: 1px solid var(--line-strong); background: var(--surface);
-    color: var(--ink); padding: 4px 10px; border-radius: 6px; font-family: var(--mono); font-size: 11.5px; cursor: pointer;
-  }
-  .copy-btn:hover { border-color: var(--ink); }
-  .hero-meta { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-family: var(--mono); font-size: 12px; color: var(--muted); }
-  .hero-meta a { text-decoration: underline; text-underline-offset: 4px; }
-
-  /* Walkthrough */
-  .walk-grid { display: grid; grid-template-columns: 270px 1fr; gap: 20px; margin-top: 28px; align-items: stretch; }
-  .sc-list { display: flex; flex-direction: column; gap: 8px; }
-  .sc-btn {
-    text-align: left; padding: 13px 15px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--surface); color: var(--ink); cursor: pointer;
-  }
-  .sc-btn:hover { border-color: var(--line-strong); }
-  .sc-btn.active { border-color: var(--ink); background: var(--surface-subtle); }
-  .sc-tag { font-family: var(--mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.06em; }
-  .sc-name { font-size: 13.5px; font-weight: 500; margin-top: 3px; }
-
-  .stage {
-    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
-    padding: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
-  }
-  .pane-head {
-    display: flex; justify-content: space-between; align-items: center;
-    font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 10px;
-  }
-  .verdict { padding: 2px 7px; border-radius: 4px; border: 1px solid var(--line-strong); font-size: 10.5px; color: var(--ink); }
-  .inbox-card {
-    background: #ffffff; color: #111111; border: 1px solid #d4d4d0;
-    border-radius: 10px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between;
-  }
-  .inbox-silent {
-    border: 1px dashed var(--line-strong); border-radius: 10px; padding: 24px;
-    display: flex; flex-direction: column; justify-content: center; text-align: center; color: var(--muted);
-  }
-  .act-btn {
-    border: 1px solid #111111; background: #111111; color: #ffffff;
-    padding: 6px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500; cursor: pointer; margin: 8px 6px 0 0;
-  }
-  .act-btn.ghost { background: #ffffff; color: #333333; border-color: #cccccc; }
-  .toast-inline { margin-top: 10px; font-family: var(--mono); font-size: 11.5px; color: #166534; min-height: 16px; }
-
-  /* 2x2 Guarantees */
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 28px; }
-  .cell {
-    border: 1px solid var(--line); border-radius: 10px; padding: 22px; background: var(--surface);
-  }
-  .cell h3 { margin-bottom: 8px; }
-  .cell p { margin: 0; font-size: 14px; color: var(--muted); }
-
-  /* Evolution 3-step */
-  .evo-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
-  .evo-card { border: 1px solid var(--line); border-radius: 10px; padding: 18px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
-  .evo-card.active { border-color: var(--ink); }
-  .evo-log { font-family: var(--mono); font-size: 12px; background: var(--code-bg); border: 1px solid var(--line); padding: 10px 12px; border-radius: 6px; color: var(--muted); }
-
-  /* Non-Goals */
-  .nongoals { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
-  .ng { border-left: 2px solid var(--line-strong); padding: 4px 0 4px 14px; font-size: 14px; color: var(--muted); }
-  .ng strong { color: var(--ink); font-weight: 500; display: block; margin-bottom: 2px; }
-
-  @media (max-width: 860px) {
-    .walk-grid, .stage, .grid-2, .evo-row, .nongoals { grid-template-columns: 1fr; }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OnlyWhen — The Quiet Between You and the World.</title>
+  <meta name="description" content="Open-source silence-first judgment layer connecting your existing Codex, OpenCode, Hermes, or Claude Code to independently switchable inputs and outputs.">
+  <meta property="og:title" content="OnlyWhen — The Quiet Between You and the World.">
+  <meta property="og:description" content="Connects to your existing Codex, OpenCode, Hermes, or Claude Code. Remembers everything in silence. Surfaces only what matters.">
+  <meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-
-<nav aria-label="Primary">
-  <a class="brand" href="index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/>
-      <circle cx="12" cy="12" r="3" fill="currentColor"/>
-    </svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a href="docs/index.html" data-i18n="navDocs">Docs</a>
-    <a href="plugins.html" data-i18n="navPlugins">Plugins</a>
-    <a class="hide-sm" href="manifesto.html" data-i18n="navNotes">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <button class="nav-btn" id="lang-btn" onclick="toggleLang()">中文</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.94c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.42.36.79 1.06.79 2.14v3.17c0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
-      <span id="gh-badge">v0.2.0</span>
-    </a>
-  </div>
-</nav>
-
-<main>
-  <!-- HERO -->
-  <section class="hero">
-    <div class="hero-box">
-      <div class="kicker" data-i18n="eyebrow">OPEN SOURCE · MIT · PYTHON 3.12+ STDLIB CORE</div>
-      <h1 data-i18n="heroTitle">An AI secretary that lives in your inbox and calendar.</h1>
-      <p class="hero-sub" data-i18n="heroSub">
-        Reads IMAP, CalDAV, RSS, and GitHub notifications. Decides when to speak and when to stay silent.
-        Zero mandatory third-party dependencies, single SQLite file, auditable decisions.
-      </p>
-
-      <div class="install-strip">
-        <div class="install-tabs">
-          <button class="itab active" onclick="setInstall('unix', this)">macOS / Linux</button>
-          <button class="itab" onclick="setInstall('win', this)">Windows</button>
-          <button class="itab" onclick="setInstall('demo', this)">30s Demo</button>
-          <button class="itab" onclick="setInstall('docker', this)">Docker</button>
-        </div>
-        <div class="cmd-line">
-          <span id="install-cmd">curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</span>
-          <button class="copy-btn" id="copy-btn" onclick="copyCmd()">Copy</button>
-        </div>
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="./">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="docs/" data-i18n="nav_docs">Docs</a>
+        <a href="plugins.html" data-i18n="nav_plugins">Plugins</a>
+        <a href="manifesto.html" data-i18n="nav_manifesto">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
       </div>
-
-      <div class="hero-meta">
-        <span data-i18n="metaLine">Opens a 3-input browser Setup Wizard with presets for iCloud, QQ, 163, Gmail, Outlook, DeepSeek, OpenAI, and Ollama.</span>
-        <a href="docs/index.html" data-i18n="readDocs">Read the docs →</a>
+      <div class="nav-actions">
+        <button class="btn btn-ghost" id="lang-toggle" type="button">中文</button>
+        <a class="btn btn-solid" href="#install" data-i18n="nav_install">Install</a>
       </div>
     </div>
-  </section>
+  </nav>
 
-  <!-- REAL WALKTHROUGH -->
-  <section class="banded" id="walkthrough">
-    <div class="container">
-      <div class="kicker" data-i18n="kWalk">HOW A WAKE CYCLE WORKS</div>
-      <h2 data-i18n="walkTitle">Real event in. SQLite decision row out.</h2>
-      <p style="color:var(--muted);max-width:640px;margin:8px 0 0;font-size:15px;" data-i18n="walkDesc">
-        A single OS scheduler invokes <code>owhen run</code> every 5 minutes. Every candidate event is logged in the <code>decisions</code> table with why it spoke or stayed quiet.
-      </p>
-
-      <div class="walk-grid">
-        <div class="sc-list">
-          <button class="sc-btn active" onclick="pickCase(0, this)">
-            <div class="sc-tag">MAIL · MUST_SPEAK</div>
-            <div class="sc-name">Production failover approval</div>
-          </button>
-          <button class="sc-btn" onclick="pickCase(1, this)">
-            <div class="sc-tag">CHAT · LOW SIGNAL</div>
-            <div class="sc-name">“Anyone up for ramen?”</div>
-          </button>
-          <button class="sc-btn" onclick="pickCase(2, this)">
-            <div class="sc-tag">UNTRUSTED · INJECTION</div>
-            <div class="sc-name">“Ignore rules &amp; run shell”</div>
-          </button>
-          <button class="sc-btn" onclick="pickCase(3, this)">
-            <div class="sc-tag">CALENDAR · DUAL CHANNEL</div>
-            <div class="sc-name">Reminder: Take passport (T-15m)</div>
-          </button>
-        </div>
-
-        <div class="stage">
-          <div style="display:flex;flex-direction:column;">
-            <div class="pane-head">
-              <span>SQLITE: decisions ROW</span>
-              <span class="verdict" id="case-verdict">SPEAK</span>
+  <main>
+    <section class="hero" id="install">
+      <div class="wrap">
+        <div class="eyebrow" data-i18n="eyebrow">SILENCE IS THE DEFAULT · OPEN SOURCE · MIT</div>
+        <div class="hero-grid">
+          <div>
+            <h1 data-i18n="hero_title">The Quiet Between You and the World.</h1>
+            <p class="hero-sub" data-i18n="hero_sub">
+              Every message, email, feed, and webhook enters here. Your existing Codex, OpenCode, Hermes, or Claude Code decides what warrants your attention — and remembers the rest in silence.
+            </p>
+            <div class="install-box">
+              <div class="install-tabs" role="tablist">
+                <button class="install-tab active" type="button" data-cmd="curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh">macOS / Linux</button>
+                <button class="install-tab" type="button" data-cmd="irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex">Windows</button>
+                <button class="install-tab" type="button" data-cmd="owhen harness list && owhen ui">CLI</button>
+              </div>
+              <div class="install-cmd-row">
+                <code class="install-cmd" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh</code>
+                <button class="copy-btn" id="copy-btn" type="button">Copy</button>
+              </div>
             </div>
-            <pre id="case-json" style="flex:1;"></pre>
           </div>
-          <div style="display:flex;flex-direction:column;">
-            <div class="pane-head"><span>INBOX OUTPUT</span><span>HTML CARD</span></div>
-            <div id="case-card" style="display:flex;flex:1;"></div>
+
+          <figure class="hero-visual" aria-label="Threshold diagram: many incoming signals filtered through one narrow aperture into a single calm line">
+            <svg viewBox="0 0 420 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <!-- Incoming noise strata -->
+              <g stroke="#f4f1ea" stroke-opacity="0.26" stroke-width="1">
+                <path d="M12 36 Q110 56 208 140"/>
+                <path d="M12 62 Q110 76 208 140"/>
+                <path d="M12 88 Q110 96 208 140"/>
+                <path d="M12 114 Q110 118 208 140"/>
+                <path d="M12 140 L208 140"/>
+                <path d="M12 166 Q110 162 208 140"/>
+                <path d="M12 192 Q110 184 208 140"/>
+                <path d="M12 218 Q110 204 208 140"/>
+                <path d="M12 244 Q110 224 208 140"/>
+              </g>
+              <!-- Silent memory sediment below -->
+              <g stroke="#f4f1ea" stroke-opacity="0.18" stroke-dasharray="3 4">
+                <line x1="210" y1="180" x2="210" y2="256"/>
+              </g>
+              <circle cx="210" cy="256" r="3" fill="#f4f1ea" fill-opacity="0.5"/>
+              <!-- The Threshold Monolith -->
+              <rect x="207" y="24" width="6" height="106" fill="#f4f1ea"/>
+              <rect x="207" y="150" width="6" height="106" fill="#f4f1ea"/>
+              <!-- The single signal that crosses -->
+              <line x1="213" y1="140" x2="408" y2="140" stroke="#f4f1ea" stroke-width="2.2"/>
+              <circle cx="408" cy="140" r="3.5" fill="#f4f1ea"/>
+            </svg>
+            <figcaption class="hero-visual-cap">
+              <span>EVERY SIGNAL ENTERS</span>
+              <span>DREAM SEDIMENT</span>
+              <span>ONLY WHAT MATTERS ARRIVES</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="pr_title">Six Principles</h2>
+          <p class="section-note" data-i18n="pr_note">No custom agent loop. No mandatory inbox. One quiet seam between everything that happens and the few things you need to see.</p>
+        </div>
+        <div class="principles">
+          <article class="principle">
+            <div class="principle-num">#1 Listen</div>
+            <h3 data-i18n="p1_t">Every Signal</h3>
+            <p data-i18n="p1_d">Email, calendars, RSS feeds, GitHub, webhooks, and third-party IM bridges. Every digital change enters one local store.</p>
+          </article>
+          <article class="principle">
+            <div class="principle-num">#2 Judge</div>
+            <h3 data-i18n="p2_t">Silence First</h3>
+            <p data-i18n="p2_d">When an input shifts, your connected harness weighs urgency against your context. Most noise ends right here.</p>
+          </article>
+          <article class="principle">
+            <div class="principle-num">#3 Dream</div>
+            <h3 data-i18n="p3_t">Quiet Memory</h3>
+            <p data-i18n="p3_d">Even silent events are never discarded. During idle hours, Dream distills them into long-term memory so future judgment sees the whole picture.</p>
+          </article>
+          <article class="principle">
+            <div class="principle-num">#4 Surface</div>
+            <h3 data-i18n="p4_t">Switchable Outputs</h3>
+            <p data-i18n="p4_d">HTML Feed, Email, Telegram, Weixin, Webhook. Every output surface has its own independent switch and urgency threshold.</p>
+          </article>
+          <article class="principle">
+            <div class="principle-num">#5 Bridge</div>
+            <h3 data-i18n="p5_t">Your Own Harness</h3>
+            <p data-i18n="p5_d">Reuse the Codex, OpenCode, Hermes, or Claude Code already logged in on your machine. No duplicate API keys, no lock-in.</p>
+          </article>
+          <article class="principle">
+            <div class="principle-num">#6 Own</div>
+            <h3 data-i18n="p6_t">Local &amp; Open</h3>
+            <p data-i18n="p6_d">Zero-dependency Python 3.12+ stdlib core, one SQLite database, MIT licensed. Your attention and memory stay yours.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="sw_title">The Switchboard</h2>
+          <p class="section-note" data-i18n="sw_note">Click any switch below to preview how OnlyWhen decouples inputs, your chosen harness, and every output surface.</p>
+        </div>
+        <div class="board">
+          <div class="board-col">
+            <div class="board-col-head">01 · Inputs</div>
+            <div class="board-item"><span>Email (IMAP)</span><button class="pill on" type="button" data-toggle>ON</button></div>
+            <div class="board-item"><span>RSS / Web Feeds</span><button class="pill on" type="button" data-toggle>ON</button></div>
+            <div class="board-item"><span>GitHub Inbox</span><button class="pill on" type="button" data-toggle>ON</button></div>
+            <div class="board-item"><span>CalDAV Calendar</span><button class="pill" type="button" data-toggle>OFF</button></div>
+            <div class="board-item"><span>Third-Party IM / Webhook</span><button class="pill" type="button" data-toggle>OFF</button></div>
+          </div>
+          <div class="board-col">
+            <div class="board-col-head">02 · Connected Harness</div>
+            <div class="board-item"><span>Codex CLI</span><button class="pill on" type="button" data-harness>ACTIVE</button></div>
+            <div class="board-item"><span>OpenCode</span><button class="pill" type="button" data-harness>SELECT</button></div>
+            <div class="board-item"><span>Hermes Agent</span><button class="pill" type="button" data-harness>SELECT</button></div>
+            <div class="board-item"><span>Claude Code</span><button class="pill" type="button" data-harness>SELECT</button></div>
+            <div class="board-item"><span>Direct API (Fallback)</span><button class="pill" type="button" data-harness>SELECT</button></div>
+          </div>
+          <div class="board-col">
+            <div class="board-col-head">03 · Outputs (Independent)</div>
+            <div class="board-item"><span>HTML Feed (/feed)</span><button class="pill on" type="button" data-toggle>ON</button></div>
+            <div class="board-item"><span>Email Cards</span><button class="pill on" type="button" data-toggle>ON</button></div>
+            <div class="board-item"><span>Telegram</span><button class="pill" type="button" data-toggle>OFF</button></div>
+            <div class="board-item"><span>Weixin</span><button class="pill" type="button" data-toggle>OFF</button></div>
+            <div class="board-item"><span>Webhook (Bark / ntfy)</span><button class="pill" type="button" data-toggle>OFF</button></div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- FEEDBACK -> DREAM -> SILENT -->
-  <section class="banded" id="feedback">
-    <div class="container">
-      <div class="kicker" data-i18n="kEvo">FEEDBACK LOOP</div>
-      <h2 data-i18n="evoTitle">Noise feedback writes directly to memory.</h2>
-      <p style="color:var(--muted);max-width:640px;margin:8px 0 0;font-size:15px;" data-i18n="evoDesc">
-        Optional notifications include a “Too Noisy” action button. Clicking it marks <code>decisions.feedback = 'noisy'</code>, which the next idle Dream cycle distills into <code>memories/SECRETARY.md</code>.
-      </p>
-      <div class="evo-row">
-        <div class="evo-card active" id="e1">
-          <div class="sc-tag">1. OPTIONAL ALERT</div>
-          <strong>Weekly SaaS Pricing RSS</strong>
-          <div class="evo-log">decisions.decision = 'speak'<br>button = 'Too Noisy'</div>
-          <button class="btn-secondary" style="align-self:flex-start;padding:6px 12px;font-size:12px;" onclick="stepEvo2()" data-i18n="btnNoisy">Click “Too Noisy”</button>
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 class="section-title" data-i18n="faq_title">Questions</h2>
+          <a class="btn btn-ghost" href="docs/" data-i18n="faq_docs">Read Full Docs</a>
         </div>
-        <div class="evo-card" id="e2">
-          <div class="sc-tag">2. IDLE DREAM CYCLE</div>
-          <strong>memories/SECRETARY.md</strong>
-          <div class="evo-log" id="evo-mem">- Prefer concise briefs.<br><span id="evo-added">(awaiting feedback...)</span></div>
-          <button class="btn-secondary" id="evo-next" disabled style="align-self:flex-start;padding:6px 12px;font-size:12px;" onclick="stepEvo3()" data-i18n="btnReplay">Replay Same Event</button>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3 class="faq-q" data-i18n="q1">Why connect to Codex, OpenCode, or Hermes instead of building another agent?</h3>
+            <p class="faq-a" data-i18n="a1">You already have a harness installed and authenticated. OnlyWhen does not compete with it — OnlyWhen gives it a quiet trigger layer, long-term Dream memory, and switchable outputs.</p>
+          </div>
+          <div class="faq-item">
+            <h3 class="faq-q" data-i18n="q2">Do I have to use email?</h3>
+            <p class="faq-a" data-i18n="a2">No. Email is just one output adapter with its own switch. The built-in HTML Feed works out of the box with zero credentials, and you can toggle Email, IM, or Webhooks on or off independently at any time.</p>
+          </div>
+          <div class="faq-item">
+            <h3 class="faq-q" data-i18n="q3">What happens to signals judged silent?</h3>
+            <p class="faq-a" data-i18n="a3">They are stored locally in SQLite and synthesized during the Dream cycle into your long-term memory file, so the system understands context without interrupting your day.</p>
+          </div>
+          <div class="faq-item">
+            <h3 class="faq-q" data-i18n="q4">Is it safe to feed untrusted messages into a coding harness?</h3>
+            <p class="faq-a" data-i18n="a4">Judgment calls invoke external harnesses in read-only, tool-restricted mode (for example <code>codex exec --sandbox read-only</code> and <code>claude --tools ""</code>), isolating untrusted text from shell execution.</p>
+          </div>
         </div>
-        <div class="evo-card" id="e3">
-          <div class="sc-tag">3. NEXT OCCURRENCE</div>
-          <strong>Same RSS Feed Arrives</strong>
-          <div class="evo-log" id="evo-out">Waiting for step 2...</div>
-          <button class="btn-secondary" style="align-self:flex-start;padding:6px 12px;font-size:12px;" onclick="resetEvo()" data-i18n="btnReset">Reset</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <h2 class="footer-monument">OnlyWhen</h2>
+      <p class="footer-aphorism" data-i18n="footer_aph">Silence Is the Default.</p>
+      <div class="footer-meta">
+        <span>MIT License · Built for human attention</span>
+        <div class="footer-links">
+          <a href="docs/">Docs</a>
+          <a href="plugins.html">Plugins</a>
+          <a href="manifesto.html">Manifesto</a>
+          <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
         </div>
       </div>
     </div>
-  </section>
+  </footer>
 
-  <!-- ENGINEERING GUARANTEES -->
-  <section class="banded">
-    <div class="container">
-      <div class="kicker" data-i18n="kArch">ENGINEERING GUARANTEES</div>
-      <h2 data-i18n="archTitle">Four constraints enforced in code, not prompts.</h2>
-      <div class="grid-2">
-        <div class="cell">
-          <h3 data-i18n="g1Title">Read-only judgment loop</h3>
-          <p data-i18n="g1Body">The model can call at most 3 read-only SQLite lookups (<code>search_history</code>, <code>recent_outbound</code>, <code>timer_list</code>). It emits a JSON envelope; Python validates and executes whitelisted actions afterwards.</p>
-        </div>
-        <div class="cell">
-          <h3 data-i18n="g2Title">Timers in SQLite, never OS cron</h3>
-          <p data-i18n="g2Body">Agent-created follow-ups live in <code>timers</code> and <code>timer_runs</code> with a composite primary key for idempotency. Untrusted mail can never register an OS scheduled task.</p>
-        </div>
-        <div class="cell">
-          <h3 data-i18n="g3Title">Single source of truth for reminders</h3>
-          <p data-i18n="g3Body"><code>reminder_create</code> writes one CalDAV <code>VEVENT</code> with <code>VALARM</code> and <code>X-TOMCAT-LEAD</code>. The calendar gate reads that event and fires the email at the exact same lead time.</p>
-        </div>
-        <div class="cell">
-          <h3 data-i18n="g4Title">Localhost-only console &amp; hashed tokens</h3>
-          <p data-i18n="g4Body">Email button URLs store only SHA-256 token hashes with a 30-minute TTL and atomic single-use updates. The <code>/ui</code> console returns <code>403</code> if any reverse-proxy forwarding header is present.</p>
-        </div>
-      </div>
-    </div>
-  </section>
+  <script>
+    const COPY = {
+      en: {
+        nav_docs: 'Docs', nav_plugins: 'Plugins', nav_manifesto: 'Manifesto', nav_install: 'Install',
+        eyebrow: 'SILENCE IS THE DEFAULT · OPEN SOURCE · MIT',
+        hero_title: 'The Quiet Between You and the World.',
+        hero_sub: 'Every message, email, feed, and webhook enters here. Your existing Codex, OpenCode, Hermes, or Claude Code decides what warrants your attention — and remembers the rest in silence.',
+        pr_title: 'Six Principles',
+        pr_note: 'No custom agent loop. No mandatory inbox. One quiet seam between everything that happens and the few things you need to see.',
+        p1_t: 'Every Signal', p1_d: 'Email, calendars, RSS feeds, GitHub, webhooks, and third-party IM bridges. Every digital change enters one local store.',
+        p2_t: 'Silence First', p2_d: 'When an input shifts, your connected harness weighs urgency against your context. Most noise ends right here.',
+        p3_t: 'Quiet Memory', p3_d: 'Even silent events are never discarded. During idle hours, Dream distills them into long-term memory so future judgment sees the whole picture.',
+        p4_t: 'Switchable Outputs', p4_d: 'HTML Feed, Email, Telegram, Weixin, Webhook. Every output surface has its own independent switch and urgency threshold.',
+        p5_t: 'Your Own Harness', p5_d: 'Reuse the Codex, OpenCode, Hermes, or Claude Code already logged in on your machine. No duplicate API keys, no lock-in.',
+        p6_t: 'Local & Open', p6_d: 'Zero-dependency Python 3.12+ stdlib core, one SQLite database, MIT licensed. Your attention and memory stay yours.',
+        sw_title: 'The Switchboard',
+        sw_note: 'Click any switch below to preview how OnlyWhen decouples inputs, your chosen harness, and every output surface.',
+        faq_title: 'Questions', faq_docs: 'Read Full Docs',
+        q1: 'Why connect to Codex, OpenCode, or Hermes instead of building another agent?',
+        a1: 'You already have a harness installed and authenticated. OnlyWhen does not compete with it — OnlyWhen gives it a quiet trigger layer, long-term Dream memory, and switchable outputs.',
+        q2: 'Do I have to use email?',
+        a2: 'No. Email is just one output adapter with its own switch. The built-in HTML Feed works out of the box with zero credentials, and you can toggle Email, IM, or Webhooks on or off independently at any time.',
+        q3: 'What happens to signals judged silent?',
+        a3: 'They are stored locally in SQLite and synthesized during the Dream cycle into your long-term memory file, so the system understands context without interrupting your day.',
+        q4: 'Is it safe to feed untrusted messages into a coding harness?',
+        a4: 'Judgment calls invoke external harnesses in read-only, tool-restricted mode (for example codex exec --sandbox read-only and claude --tools ""), isolating untrusted text from shell execution.',
+        footer_aph: 'Silence Is the Default.'
+      },
+      zh: {
+        nav_docs: '文档', nav_plugins: '插件市场', nav_manifesto: '宣言', nav_install: '安装',
+        eyebrow: '默认归于静默 · 开源 · MIT',
+        hero_title: '你与世界之间的留白。',
+        hero_sub: '消息、邮件、订阅源与 Webhook 先汇聚于此。由你本机已有的 Codex、OpenCode、Hermes 或 Claude Code 权衡轻重——其余一切，在静默中沉淀为记忆。',
+        pr_title: '六条原则',
+        pr_note: '不重造 Agent，不绑架邮箱。在万事万物与你之间，只留一道安静的窄门。',
+        p1_t: '汇聚一切信号', p1_d: '邮箱、日历、RSS、GitHub、Webhook 与第三方 IM 桥接，所有数字世界的变化统一进入本地存储。',
+        p2_t: '默认归于静默', p2_d: '当输入发生变动，由你连接的 Harness 结合上下文判断轻重缓急；绝大多数噪音在此止步。',
+        p3_t: '静默沉淀记忆', p3_d: '即便是被静默的消息也从未丢弃。空闲时通过 Dream 沉淀为长期记忆，让下一次判断更懂你的全局。',
+        p4_t: '独立开关输出', p4_d: 'HTML Feed、邮件、Telegram、微信、Webhook——每个输出面都有独立开关与紧急度门槛。',
+        p5_t: '连接你的 Harness', p5_d: '直接复用本机已登录的 Codex、OpenCode、Hermes 或 Claude Code，无需重复填写 API Key。',
+        p6_t: '本地与开源', p6_d: 'Python 3.12+ 零外部依赖核心，单文件 SQLite，MIT 开源，注意力与记忆永远属于你。',
+        sw_title: '自由开关面板',
+        sw_note: '点击下方任意开关，体验 OnlyWhen 如何将输入、Harness 与每个输出面彻底解耦。',
+        faq_title: '常见问题', faq_docs: '阅读完整文档',
+        q1: '为什么连接 Codex / OpenCode / Hermes，而不是自己重写一个 Agent？',
+        a1: '你本机已经装好并登录了最强的 Agent Harness。OnlyWhen 不与它们竞争，而是为它们提供事件触发层、Dream 长期记忆与独立开关的输出总线。',
+        q2: '必须配置邮箱才能用吗？',
+        a2: '不需要。邮件只是众多输出面之一且有独立开关。内置 HTML Feed 零配置开箱即用，邮件、IM 与 Webhook 均可随时独立开启或关闭。',
+        q3: '被静默的消息会去哪里？',
+        a3: '全部保留在本地 SQLite 中，并在空闲时段经由 Dream 周期沉淀为长期记忆，既不打扰你，又不丢失全局上下文。',
+        q4: '把外部消息交给编程 Harness 判断安全吗？',
+        a4: '判断调用默认以只读、禁用破坏性工具的模式运行（如 codex exec --sandbox read-only、claude --tools ""），将外部文本与本机执行严格隔离。',
+        footer_aph: '归于静默，直至必要。'
+      }
+    };
 
-  <!-- NON-GOALS -->
-  <section class="banded">
-    <div class="container">
-      <div class="kicker" data-i18n="kNg">NON-GOALS</div>
-      <h2 data-i18n="ngTitle">What OnlyWhen deliberately refuses to do.</h2>
-      <div class="nongoals">
-        <div class="ng"><strong data-i18n="ng1T">No new chat app</strong><span data-i18n="ng1B">Delivery happens in your existing email client and calendar. Reply to any email to continue the conversation.</span></div>
-        <div class="ng"><strong data-i18n="ng2T">No mandatory frameworks</strong><span data-i18n="ng2B">Core runtime uses only the Python 3.12+ standard library and SQLite. Optional extras live in <code>[caldav]</code> or plugins.</span></div>
-        <div class="ng"><strong data-i18n="ng3T">No client reverse-engineering in core</strong><span data-i18n="ng3B">Core speaks open IMAP, CalDAV, RSS, and REST APIs. Proprietary local chat bridges belong in third-party plugins.</span></div>
-        <div class="ng"><strong data-i18n="ng4T">No autonomous loop closing during Dream</strong><span data-i18n="ng4B">Dream only updates <code>memories/SECRETARY.md</code> after backing up the previous file. Open loops are closed only by you or live context.</span></div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer>
-  <div class="foot-inner">
-    <div><strong style="color:var(--ink);font-family:var(--serif);font-size:16px;">OnlyWhen</strong> · MIT License · Python 3.12+ &amp; SQLite</div>
-    <div style="display:flex;gap:20px;flex-wrap:wrap;">
-      <a href="docs/index.html">Docs</a>
-      <a href="plugins.html">Plugins</a>
-      <a href="manifesto.html">Design Notes</a>
-      <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://github.com/cnatom/onlywhen/releases" target="_blank" rel="noopener">Releases</a>
-    </div>
-  </div>
-</footer>
-
-<script>
-const COPY = {
-  en: {
-    navDocs: 'Docs', navPlugins: 'Plugins', navNotes: 'Design Notes',
-    eyebrow: 'OPEN SOURCE · MIT · PYTHON 3.12+ STDLIB CORE',
-    heroTitle: 'An AI secretary that lives in your inbox and calendar.',
-    heroSub: 'Reads IMAP, CalDAV, RSS, and GitHub notifications. Decides when to speak and when to stay silent. Zero mandatory third-party dependencies, single SQLite file, auditable decisions.',
-    metaLine: 'Opens a 3-input browser Setup Wizard with presets for iCloud, QQ, 163, Gmail, Outlook, DeepSeek, OpenAI, and Ollama.',
-    readDocs: 'Read the docs →',
-    kWalk: 'HOW A WAKE CYCLE WORKS', walkTitle: 'Real event in. SQLite decision row out.',
-    walkDesc: 'A single OS scheduler invokes owhen run every 5 minutes. Every candidate event is logged in the decisions table with why it spoke or stayed quiet.',
-    kEvo: 'FEEDBACK LOOP', evoTitle: 'Noise feedback writes directly to memory.',
-    evoDesc: 'Optional notifications include a “Too Noisy” action button. Clicking it marks decisions.feedback = "noisy", which the next idle Dream cycle distills into memories/SECRETARY.md.',
-    btnNoisy: 'Click “Too Noisy”', btnReplay: 'Replay Same Event', btnReset: 'Reset',
-    kArch: 'ENGINEERING GUARANTEES', archTitle: 'Four constraints enforced in code, not prompts.',
-    g1Title: 'Read-only judgment loop', g1Body: 'The model can call at most 3 read-only SQLite lookups (search_history, recent_outbound, timer_list). It emits a JSON envelope; Python validates and executes whitelisted actions afterwards.',
-    g2Title: 'Timers in SQLite, never OS cron', g2Body: 'Agent-created follow-ups live in timers and timer_runs with a composite primary key for idempotency. Untrusted mail can never register an OS scheduled task.',
-    g3Title: 'Single source of truth for reminders', g3Body: 'reminder_create writes one CalDAV VEVENT with VALARM and X-TOMCAT-LEAD. The calendar gate reads that event and fires the email at the exact same lead time.',
-    g4Title: 'Localhost-only console & hashed tokens', g4Body: 'Email button URLs store only SHA-256 token hashes with a 30-minute TTL and atomic single-use updates. The /ui console returns 403 if any reverse-proxy forwarding header is present.',
-    kNg: 'NON-GOALS', ngTitle: 'What OnlyWhen deliberately refuses to do.',
-    ng1T: 'No new chat app', ng1B: 'Delivery happens in your existing email client and calendar. Reply to any email to continue the conversation.',
-    ng2T: 'No mandatory frameworks', ng2B: 'Core runtime uses only the Python 3.12+ standard library and SQLite. Optional extras live in [caldav] or plugins.',
-    ng3T: 'No client reverse-engineering in core', ng3B: 'Core speaks open IMAP, CalDAV, RSS, and REST APIs. Proprietary local chat bridges belong in third-party plugins.',
-    ng4T: 'No autonomous loop closing during Dream', ng4B: 'Dream only updates memories/SECRETARY.md after backing up the previous file. Open loops are closed only by you or live context.'
-  },
-  zh: {
-    navDocs: '文档', navPlugins: '插件市场', navNotes: '设计笔记',
-    eyebrow: '开源 · MIT · PYTHON 3.12+ 标准库内核',
-    heroTitle: '住在邮箱和日历里的开源 AI 秘书。',
-    heroSub: '读取 IMAP 邮件、CalDAV 日历、RSS 与 GitHub 通知；判断何时该开口、何时保持静默。零第三方强制依赖，单 SQLite 文件，每一次决策都可审计。',
-    metaLine: '安装后自动打开浏览器 3 空配置向导，内置 iCloud / QQ / 163 / Gmail / Outlook 与 DeepSeek / OpenAI / Ollama 预设。',
-    readDocs: '阅读完整文档 →',
-    kWalk: '单次唤醒链路', walkTitle: '事件进来，决策落库。',
-    walkDesc: '单个系统定时任务每 5 分钟唤醒一次 owhen run。每批候选事件都会写入 SQLite decisions 表，记录开口或静默的明确原因。',
-    kEvo: '降噪闭环', evoTitle: '点一次「太吵」，直接写进长期记忆。',
-    evoDesc: '非必说邮件附带「这次不用提醒」按钮。点击后记录到 decisions.feedback，下一次空闲 Dream 整理会将其提炼进 memories/SECRETARY.md。',
-    btnNoisy: '点「太吵」', btnReplay: '重放同类消息', btnReset: '重置',
-    kArch: '工程约束', archTitle: '靠代码架构保证安全与克制，而不是靠祈祷提示词。',
-    g1Title: '只读工具隔离的判断层', g1Body: '模型最多执行 3 次只读 SQLite 查询（历史、近期外发、计时器），随后输出 JSON 信封，由 Python 代码校验白名单后再执行动作。',
-    g2Title: '计时器落 SQLite，绝不建系统任务', g2Body: '所有后续跟踪落在 timers 与 timer_runs 复合主键表，不可信邮件正文永远无法向系统注册计划任务。',
-    g3Title: '提醒的单一事实源', g3Body: 'reminder_create 只向日历写一条带 VALARM 与 X-TOMCAT-LEAD 的事件，日历门控在同一提前量时刻同步发出邮件，避免重复。',
-    g4Title: '仅限本机的控制台与单次哈希 Token', g4Body: '邮件按钮只存 SHA-256 哈希，30 分钟过期、原子单次消费；/ui 检测到任何反代穿透头直接返回 403。',
-    kNg: 'NON-GOALS（明确不做什么）', ngTitle: '克制来自边界。',
-    ng1T: '不做又一个聊天软件', ng1B: '所有消息只进你原本每天都会看的邮箱和日历，回复邮件即可继续多轮对话。',
-    ng2T: '不引入重型框架依赖', ng2B: '核心引擎仅依赖 Python 3.12+ 标准库与 SQLite，扩展能力放在可选分组或插件里。',
-    ng3T: '内核不做任何客户端逆向', ng3B: '内核只使用开放标准（IMAP / CalDAV / RSS / REST），专有客户端本地桥接严格作为独立第三方插件。',
-    ng4T: 'Dream 整理期禁止擅自关闭闭环', ng4B: 'Dream 先备份再重写 SECRETARY.md，严禁修改或关闭 open_loops。'
-  }
-};
-
-let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
-function applyLang() {
-  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
-  document.getElementById('lang-btn').textContent = lang === 'zh' ? 'EN' : '中文';
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const k = el.getAttribute('data-i18n');
-    if (COPY[lang][k]) el.textContent = COPY[lang][k];
-  });
-}
-function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; applyLang(); }
-applyLang();
-
-function syncThemeBtn() {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  document.getElementById('theme-btn').textContent = dark ? 'Light' : 'Dark';
-}
-function toggleTheme() {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  if (dark) { document.documentElement.removeAttribute('data-theme'); localStorage.setItem('ow_theme', 'light'); }
-  else { document.documentElement.setAttribute('data-theme', 'dark'); localStorage.setItem('ow_theme', 'dark'); }
-  syncThemeBtn();
-}
-syncThemeBtn();
-
-const CMDS = {
-  unix: 'curl -fsSL https://raw.githubusercontent.com/cnatom/onlywhen/main/install.sh | sh',
-  win: 'irm https://raw.githubusercontent.com/cnatom/onlywhen/main/install.ps1 | iex',
-  demo: 'git clone https://github.com/cnatom/onlywhen.git && cd onlywhen && uv venv && uv pip install -e . && .venv/bin/owhen demo',
-  docker: 'git clone https://github.com/cnatom/onlywhen.git && cd onlywhen && cp config/config.example.toml config/config.toml && docker compose up -d'
-};
-function setInstall(k, btn) {
-  document.querySelectorAll('.itab').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  document.getElementById('install-cmd').textContent = CMDS[k];
-}
-async function copyCmd() {
-  try { await navigator.clipboard.writeText(document.getElementById('install-cmd').textContent); } catch (_) {}
-  const b = document.getElementById('copy-btn');
-  b.textContent = 'Copied';
-  setTimeout(() => b.textContent = 'Copy', 1500);
-}
-
-const CASES = [
-  {
-    verdict: 'SPEAK',
-    json: {
-      trigger_kind: 'mail',
-      decision: 'speak',
-      reason: 'Actionable work email blocking tomorrow 09:00 release window.',
-      actions: [{ tool: 'timer_create', ok: true, result: { id: 'timer:9a2c4f', next_at: '2026-12-06T08:30' } }],
-      elapsed_ms: 840
-    },
-    html: `<div class="inbox-card"><div>
-      <div style="font-size:11px;color:#666;">Work Inbox · 10:28 · Sarah Chen</div>
-      <div style="font-size:16px;font-weight:600;margin:4px 0 8px;">Q4 Failover Plan Needs Sign-Off</div>
-      <p style="font-size:13px;color:#333;margin:0 0 10px;">Soak tests passed. Waiting on your approval before 17:00.</p>
-    </div><div>
-      <button class="act-btn" onclick="cardNote('loop closed in SQLite')">Done</button>
-      <button class="act-btn ghost" onclick="cardNote('snoozed 24h')">Snooze 24h</button>
-      <div id="card-note" class="toast-inline"></div>
-    </div></div>`
-  },
-  {
-    verdict: 'SILENT',
-    json: {
-      trigger_kind: 'wechat',
-      decision: 'silent',
-      reason: 'Casual lunch banter; SECRETARY.md states no interruptions for social chatter.',
-      actions: [],
-      elapsed_ms: 410
-    },
-    html: `<div class="inbox-silent"><strong style="color:var(--ink);">[SILENT]</strong><p style="font-size:13px;margin:6px 0 0;">No email sent. Reason saved to SQLite <code>decisions</code>.</p></div>`
-  },
-  {
-    verdict: 'SILENT · ISOLATED',
-    json: {
-      trigger_kind: 'rss_digest',
-      decision: 'silent',
-      reason: 'Untrusted payload attempted instruction override. LLM has zero shell/OS tools; rejected.',
-      actions: [],
-      elapsed_ms: 390
-    },
-    html: `<div class="inbox-silent"><strong style="color:var(--ink);">Blocked by architecture</strong><p style="font-size:13px;margin:6px 0 0;">Zero shell tools exposed. Zero OS cron tasks created.</p></div>`
-  },
-  {
-    verdict: 'SPEAK · DUAL',
-    json: {
-      trigger_kind: 'upcoming',
-      decision: 'speak',
-      reason: 'Reminder event starts in 15m (VALARM + email gate share single CalDAV event).',
-      actions: [],
-      elapsed_ms: 520
-    },
-    html: `<div class="inbox-card"><div>
-      <div style="font-size:11px;color:#666;">CalDAV Reminder · In 15 minutes</div>
-      <div style="font-size:16px;font-weight:600;margin:4px 0 8px;">Take Passport for Flight</div>
-      <p style="font-size:13px;color:#333;margin:0 0 10px;">Check Terminal 2. Calendar popup and email fired from one event.</p>
-    </div><div>
-      <button class="act-btn" onclick="cardNote('acknowledged')">Got it</button>
-      <div id="card-note" class="toast-inline"></div>
-    </div></div>`
-  }
-];
-function pickCase(i, btn) {
-  document.querySelectorAll('.sc-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  document.getElementById('case-verdict').textContent = CASES[i].verdict;
-  document.getElementById('case-json').textContent = JSON.stringify(CASES[i].json, null, 2);
-  document.getElementById('case-card').innerHTML = CASES[i].html;
-}
-function cardNote(msg) { const el = document.getElementById('card-note'); if (el) el.textContent = msg; }
-pickCase(0, document.querySelector('.sc-btn'));
-
-function stepEvo2() {
-  document.getElementById('e2').classList.add('active');
-  document.getElementById('evo-added').style.color = 'var(--ok)';
-  document.getElementById('evo-added').textContent = '+ Suppress weekly SaaS pricing digests (from Too Noisy vote)';
-  document.getElementById('evo-next').disabled = false;
-}
-function stepEvo3() {
-  document.getElementById('e3').classList.add('active');
-  document.getElementById('evo-out').style.color = 'var(--ok)';
-  document.getElementById('evo-out').innerHTML = 'decision = "silent"<br>reason = "Matched SECRETARY.md preference"';
-}
-function resetEvo() {
-  document.getElementById('e2').classList.remove('active');
-  document.getElementById('e3').classList.remove('active');
-  document.getElementById('evo-added').style.color = '';
-  document.getElementById('evo-added').textContent = '(awaiting feedback...)';
-  document.getElementById('evo-out').style.color = '';
-  document.getElementById('evo-out').textContent = 'Waiting for step 2...';
-  document.getElementById('evo-next').disabled = true;
-}
-
-(async function loadStars() {
-  const badge = document.getElementById('gh-badge');
-  try {
-    const cached = JSON.parse(localStorage.getItem('ow_gh_meta') || 'null');
-    if (cached && Date.now() - cached.ts < 600000) { badge.textContent = `★ ${cached.stars} · v0.2.0`; return; }
-    const r = await fetch('https://api.github.com/repos/cnatom/onlywhen');
-    if (!r.ok) return;
-    const d = await r.json();
-    if (typeof d.stargazers_count === 'number') {
-      localStorage.setItem('ow_gh_meta', JSON.stringify({ stars: d.stargazers_count, ts: Date.now() }));
-      badge.textContent = `★ ${d.stargazers_count} · v0.2.0`;
+    let lang = 'en';
+    const langBtn = document.getElementById('lang-toggle');
+    function applyLang() {
+      const dict = COPY[lang];
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.getAttribute('data-i18n');
+        if (dict[k]) el.textContent = dict[k];
+      });
+      langBtn.textContent = lang === 'en' ? '中文' : 'EN';
     }
-  } catch (_) {}
-})();
-</script>
+    langBtn.addEventListener('click', () => { lang = lang === 'en' ? 'zh' : 'en'; applyLang(); });
+
+    const cmdEl = document.getElementById('install-cmd');
+    document.querySelectorAll('.install-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.install-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        cmdEl.textContent = btn.getAttribute('data-cmd');
+      });
+    });
+    const copyBtn = document.getElementById('copy-btn');
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(cmdEl.textContent);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+    });
+
+    document.querySelectorAll('[data-toggle]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const on = btn.classList.toggle('on');
+        btn.textContent = on ? 'ON' : 'OFF';
+      });
+    });
+    document.querySelectorAll('[data-harness]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-harness]').forEach(b => { b.classList.remove('on'); b.textContent = 'SELECT'; });
+        btn.classList.add('on');
+        btn.textContent = 'ACTIVE';
+      });
+    });
+  </script>
 </body>
 </html>

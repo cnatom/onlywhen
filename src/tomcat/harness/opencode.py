@@ -1,0 +1,148 @@
+"""OpenCode CLI harness adapter (``opencode run --format json`` + optional ``--attach``)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from tomcat.harness.base import (
+    HarnessError,
+    HarnessInfo,
+    combine_prompt,
+    probe_version,
+    subprocess_hidden_kwargs,
+)
+
+
+def _extract_opencode_text(stdout: str) -> str:
+    """Extract assistant text from ``opencode run --format json`` JSONL events."""
+    chunks: list[str] = []
+    plain_lines: list[str] = []
+    for raw in stdout.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            plain_lines.append(line)
+            continue
+        if not isinstance(ev, dict):
+            continue
+        ev_type = str(ev.get("type") or "")
+        part = ev.get("part")
+        if isinstance(part, dict):
+            if str(part.get("type") or "") == "text" and part.get("text"):
+                chunks.append(str(part["text"]))
+                continue
+        if ev_type == "text" and ev.get("text"):
+            chunks.append(str(ev["text"]))
+        elif isinstance(ev.get("content"), str) and ev_type in ("message", "assistant", "result"):
+            chunks.append(ev["content"])
+        elif isinstance(ev.get("result"), str):
+            chunks.append(ev["result"])
+
+    if chunks:
+        return "".join(chunks).strip()
+    return "\n".join(plain_lines).strip()
+
+
+class OpenCodeHarness:
+    """Connects OnlyWhen to an existing local OpenCode CLI or ``opencode serve`` instance."""
+
+    name = "opencode"
+    label = "OpenCode"
+
+    def __init__(
+        self,
+        *,
+        binary: str = "opencode",
+        model: str = "",
+        server_url: str = "",
+        extra_args: list[str] | None = None,
+    ) -> None:
+        self.binary = binary or "opencode"
+        self.model = model
+        self.server_url = server_url
+        self.extra_args = list(extra_args or [])
+
+    def detect(self) -> HarnessInfo:
+        path = shutil.which(self.binary)
+        if not path:
+            return HarnessInfo(
+                name=self.name,
+                label=self.label,
+                installed=False,
+                authenticated=False,
+                detail="Not found on PATH (see https://opencode.ai)",
+            )
+        version = probe_version(path)
+        auth_candidates = [
+            Path.home() / ".local" / "share" / "opencode" / "auth.json",
+            Path.home() / ".config" / "opencode" / "opencode.json",
+            Path.home() / ".opencode" / "config.json",
+        ]
+        has_cfg = any(p.is_file() for p in auth_candidates) or bool(
+            os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
+        )
+        detail = (
+            f"Attached to {self.server_url}"
+            if self.server_url
+            else ("Configured locally" if has_cfg else "Installed (run `opencode` once to authenticate)")
+        )
+        return HarnessInfo(
+            name=self.name,
+            label=self.label,
+            installed=True,
+            authenticated=has_cfg or bool(self.server_url),
+            binary_path=path,
+            version=version,
+            detail=detail,
+        )
+
+    def run(
+        self,
+        system_prompt: str,
+        user_text: str,
+        *,
+        budget: int = 60,
+        model: str | None = None,
+    ) -> str:
+        path = shutil.which(self.binary)
+        if not path:
+            raise HarnessError("OpenCode CLI not found on PATH")
+        cmd: list[str] = [path, "run", "--format", "json"]
+        if self.server_url:
+            cmd.extend(["--attach", self.server_url])
+        target_model = model or self.model
+        if target_model:
+            cmd.extend(["-m", target_model])
+        cmd.extend(self.extra_args)
+
+        prompt = combine_prompt(system_prompt, user_text)
+        try:
+            proc = subprocess.run(
+                cmd,
+                input=prompt,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max(15, int(budget)),
+                **subprocess_hidden_kwargs(),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise HarnessError(f"OpenCode timed out after {budget}s") from exc
+        except Exception as exc:
+            raise HarnessError(f"OpenCode invocation failed: {exc}") from exc
+
+        text = _extract_opencode_text(proc.stdout or "")
+        if proc.returncode != 0 and not text:
+            err = (proc.stderr or proc.stdout or "").strip()[:300]
+            raise HarnessError(f"OpenCode exited with {proc.returncode}: {err}")
+        if not text:
+            raise HarnessError("OpenCode returned empty response")
+        return text

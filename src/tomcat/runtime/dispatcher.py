@@ -1,4 +1,4 @@
-"""Report dispatcher: deterministic plugin rendering vs. Judge, email buttons, delivery & mirrors."""
+"""Report dispatcher: deterministic rendering vs. Judge, action buttons, and Output Switchboard delivery."""
 
 from __future__ import annotations
 
@@ -13,11 +13,61 @@ from tomcat.config import Config
 from tomcat.core.store import Store
 from tomcat.mail.actions import ActionTokenService, inject_buttons, parse_actions
 from tomcat.mail.render import email_html, html_to_text, split_subject
-from tomcat.mail.transport import DeliveryUnknown, MailTransport
+from tomcat.mail.transport import MailTransport
+from tomcat.outputs.base import OutputAdapter, OutputMessage
+from tomcat.outputs.channels_out import NotifierOutput
+from tomcat.outputs.email_out import EmailOutput
+from tomcat.outputs.html_feed import HtmlFeedOutput
+from tomcat.outputs.switchboard import OutputSwitchboard
+from tomcat.outputs.webhook import WebhookOutput
 from tomcat.plugins.base import CollectorPlugin
 
 AMBIGUOUS_PARK_SEC = 7 * 86400
 RETRY_BACKOFF_SEC = 300
+
+
+def build_default_switchboard(
+    config: Config,
+    store: Store,
+    mail: MailTransport,
+    *,
+    notifiers: Sequence[Notifier] = (),
+    logger: logging.Logger | None = None,
+) -> OutputSwitchboard:
+    """Assemble the default set of independently switchable OutputAdapters."""
+    html_cfg = config.outputs.get("html")
+    email_cfg = config.outputs.get("email")
+    wh_cfg = config.outputs.get("webhook")
+
+    adapters: list[OutputAdapter] = [
+        HtmlFeedOutput(
+            config.paths.state_dir,
+            tz=config.tz,
+            min_urgency=html_cfg.min_urgency if html_cfg else "all",
+            max_items=html_cfg.max_items if html_cfg else 200,
+        ),
+        EmailOutput(
+            mail,
+            config.mail,
+            min_urgency=email_cfg.min_urgency if email_cfg else "normal",
+        ),
+    ]
+    for notifier in notifiers:
+        n_cfg = config.outputs.get(notifier.name)
+        adapters.append(
+            NotifierOutput(
+                notifier,
+                min_urgency=n_cfg.min_urgency if n_cfg else "normal",
+            )
+        )
+    adapters.append(
+        WebhookOutput(
+            url=wh_cfg.url if wh_cfg else "",
+            headers=wh_cfg.headers if wh_cfg else None,
+            min_urgency=wh_cfg.min_urgency if wh_cfg else "normal",
+        )
+    )
+    return OutputSwitchboard(config, store, adapters, logger=logger)
 
 
 class Dispatcher:
@@ -31,6 +81,7 @@ class Dispatcher:
         *,
         notifiers: Sequence[Notifier] = (),
         plugins: Sequence[CollectorPlugin] = (),
+        switchboard: OutputSwitchboard | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         self.config = config
@@ -41,6 +92,9 @@ class Dispatcher:
         self.notifiers = list(notifiers)
         self.plugins = list(plugins)
         self.logger = logger
+        self.switchboard = switchboard or build_default_switchboard(
+            config, store, mail, notifiers=self.notifiers, logger=logger
+        )
 
     def _try_deterministic(self, events: list[dict[str, Any]]) -> tuple[str, str] | None:
         kinds = {e["kind"] for e in events}
@@ -93,55 +147,78 @@ class Dispatcher:
         final_html = inject_buttons(doc_html, btn_html)
         plain_text = html_to_text(doc_html) + (f"\n\n{btn_plain}" if btn_plain else "")
 
-        receipt = report.get("email_receipt")
-        if not receipt:
-            try:
-                receipt = self.mail.send(subject=subject, html_body=final_html, text_body=plain_text)
-                self.store.update_report(rep_id, email_receipt=receipt)
-            except DeliveryUnknown as exc:
-                if self.logger:
-                    self.logger.error("delivery_unknown report=%s err=%s", rep_id, exc)
-                self.store.update_report(
-                    rep_id,
-                    attempts=int(report.get("attempts") or 0) + 1,
-                    retry_at=ts + AMBIGUOUS_PARK_SEC,
-                )
-                return True, False
-            except Exception as exc:
-                attempts = int(report.get("attempts") or 0) + 1
-                if self.logger:
-                    self.logger.warning("mail_send_failed report=%s attempt=%d err=%s", rep_id, attempts, exc)
-                self.store.update_report(
-                    rep_id,
-                    attempts=attempts,
-                    retry_at=ts + RETRY_BACKOFF_SEC * min(attempts, 6),
-                )
-                return True, False
+        urgency = "urgent" if must_speak(events) else "normal"
+        msg = OutputMessage(
+            report_id=rep_id,
+            subject=subject,
+            body_markdown=clean_body,
+            html_body=final_html,
+            text_body=plain_text,
+            urgency=urgency,
+            timestamp=ts,
+            events=events,
+            actions=actions,
+        )
 
-        # Mirror to secondary channels (best-effort)
-        for notifier in self.notifiers:
-            if not notifier.is_configured():
-                continue
-            field = f"{notifier.name}_receipt"
-            if field in ("telegram_receipt", "weixin_receipt") and not report.get(field):
-                try:
-                    n_receipt = notifier.send(subject, plain_text)
-                    self.store.update_report(rep_id, **{field: n_receipt})
-                except Exception as exc:
-                    if self.logger:
-                        self.logger.warning("mirror_failed channel=%s err=%s", notifier.name, exc)
+        already_sent: set[str] = set()
+        if report.get("email_receipt"):
+            already_sent.add("email")
+        if report.get("telegram_receipt"):
+            already_sent.add("telegram")
+        if report.get("weixin_receipt"):
+            already_sent.add("weixin")
+
+        deliveries = self.switchboard.dispatch(msg, already_sent=already_sent)
+
+        # Persist receipts & preserve exact email retry / DeliveryUnknown semantics
+        email_ambiguous = False
+        email_failed = False
+        delivered_outputs: list[tuple[str, str]] = []
+        for res in deliveries:
+            if res.delivered and res.receipt:
+                delivered_outputs.append((res.output_name, res.receipt))
+                if res.output_name == "email":
+                    self.store.update_report(rep_id, email_receipt=res.receipt)
+                elif res.output_name == "telegram":
+                    self.store.update_report(rep_id, telegram_receipt=res.receipt)
+                elif res.output_name == "weixin":
+                    self.store.update_report(rep_id, weixin_receipt=res.receipt)
+            elif not res.delivered and res.output_name == "email" and res.error:
+                if res.ambiguous:
+                    email_ambiguous = True
+                else:
+                    email_failed = True
+
+        if email_ambiguous:
+            self.store.update_report(
+                rep_id,
+                attempts=int(report.get("attempts") or 0) + 1,
+                retry_at=ts + AMBIGUOUS_PARK_SEC,
+            )
+            return True, False
+
+        if email_failed:
+            attempts = int(report.get("attempts") or 0) + 1
+            self.store.update_report(
+                rep_id,
+                attempts=attempts,
+                retry_at=ts + RETRY_BACKOFF_SEC * min(attempts, 6),
+            )
+            return True, False
 
         self.store.update_report(rep_id, done=1)
+        primary_channel = delivered_outputs[0][0] if delivered_outputs else "none"
+        primary_receipt = delivered_outputs[0][1] if delivered_outputs else ""
         self.store.add_interaction(
             f"out:{rep_id}",
-            "email",
+            primary_channel,
             "out",
             ts,
             subject=subject,
             summary=plain_text[:500],
-            thread_key=str(receipt),
+            thread_key=str(primary_receipt),
         )
-        return True, True
+        return True, bool(delivered_outputs)
 
     def dispatch_all(self, *, max_reports: int = 10, now: dt.datetime | None = None) -> int:
         delivered = 0

@@ -10,20 +10,22 @@ from typing import Any
 from tomcat.agent.converse import ConversationEngine
 from tomcat.agent.dream import DreamCycle
 from tomcat.agent.judge import Judge
-from tomcat.agent.runner import ModelRunner, build_runner
+from tomcat.agent.runner import ModelRunner
 from tomcat.channels.base import Notifier
 from tomcat.channels.telegram import TelegramNotifier
 from tomcat.channels.weixin import WeixinNotifier
 from tomcat.config import Config
 from tomcat.core.lock import ProcessLock
 from tomcat.core.store import Store
+from tomcat.harness.registry import resolve_harness
 from tomcat.logging import get_logger
 from tomcat.mail.actions import ActionTokenService
 from tomcat.mail.guard import guard_tick
 from tomcat.mail.transport import MailTransport, SMTPTransport
+from tomcat.outputs.switchboard import OutputSwitchboard
 from tomcat.plugins import discover_plugins
 from tomcat.plugins.base import CollectorPlugin
-from tomcat.runtime.dispatcher import Dispatcher
+from tomcat.runtime.dispatcher import Dispatcher, build_default_switchboard
 from tomcat.scheduling.calendar_caldav import CalDAVCalendarProvider, CalendarProvider, is_reminder_event
 from tomcat.scheduling.reminders import ReminderService
 from tomcat.scheduling.timers import TimerService
@@ -125,7 +127,10 @@ class Orchestrator:
         self.config = config
         self.logger = logger or get_logger("tomcat", config.paths.log_file)
         self.store = store or Store(config.paths.db_path)
-        self.runner = runner or build_runner(config.model)
+        runtime_harness = self.store.get("harness_override")
+        override_str = str(runtime_harness) if isinstance(runtime_harness, str) and runtime_harness else None
+        self.runner = runner or resolve_harness(config, role="judge", override_provider=override_str)
+        self.dream_runner = runner or resolve_harness(config, role="dream", override_provider=override_str)
         self.mail = mail or SMTPTransport(config.mail, config.persona.bot_name)
         self.calendar = calendar or (
             CalDAVCalendarProvider(config.calendar, config.tz, home=config.paths.home)
@@ -145,6 +150,9 @@ class Orchestrator:
             if notifiers is None
             else notifiers
         )
+        self.switchboard: OutputSwitchboard = build_default_switchboard(
+            config, self.store, self.mail, notifiers=self.notifiers, logger=self.logger
+        )
         self.judge = Judge(
             config, self.store, self.runner, self.timers, self.reminders, logger=self.logger
         )
@@ -156,6 +164,7 @@ class Orchestrator:
             self.tokens,
             notifiers=self.notifiers,
             plugins=self.plugins,
+            switchboard=self.switchboard,
             logger=self.logger,
         )
         self.converse = ConversationEngine(
@@ -165,7 +174,7 @@ class Orchestrator:
             send_reply=self._send_reply_email,
             logger=self.logger,
         )
-        self.dream = DreamCycle(config, self.store, self.runner, logger=self.logger)
+        self.dream = DreamCycle(config, self.store, self.dream_runner, logger=self.logger)
         self.lock = ProcessLock(config.paths.state_dir / "run_once.lock")
 
     def _send_reply_email(self, reply_data: dict[str, Any], body: str) -> str:
@@ -199,9 +208,14 @@ class Orchestrator:
             timer_added = self.timers.collect(now=ref.timestamp())
 
             plugin_added = 0
+            input_overrides = self.store.get("input_switches")
+            input_map = input_overrides if isinstance(input_overrides, dict) else {}
             for plugin in self.plugins:
                 p_cfg = self.config.plugins.get(plugin.name, {})
-                if not plugin.is_enabled(p_cfg):
+                if plugin.name in input_map:
+                    if not bool(input_map[plugin.name]):
+                        continue
+                elif not plugin.is_enabled(p_cfg):
                     continue
                 try:
                     plugin_added += plugin.collect(self.store, ref, p_cfg)

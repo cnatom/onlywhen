@@ -1,104 +1,63 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Design Notes — OnlyWhen</title>
-<meta name="description" content="Why OnlyWhen lives in your inbox, stores timers in SQLite instead of OS cron, and forbids Dream from closing open loops.">
-<meta property="og:image" content="https://cnatom.github.io/onlywhen/og-card.svg">
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
-<style>
-  .essay { max-width: 700px; margin: 0 auto; padding: 64px clamp(20px, 5vw, 40px) 96px; }
-  .essay .lead { font-size: 18px; color: var(--muted); margin: 16px 0 36px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
-  .essay h2 { font-size: 26px; margin: 40px 0 12px; }
-  .essay p { font-size: 15.5px; line-height: 1.8; color: var(--ink-2); margin: 0 0 18px; }
-  .sig { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manifesto — OnlyWhen</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="./">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="docs/">Docs</a>
+        <a href="plugins.html">Plugins</a>
+        <a href="manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="./#install">Install</a>
+      </div>
+    </div>
+  </nav>
 
-<nav aria-label="Primary">
-  <a class="brand" href="index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a href="docs/index.html">Docs</a>
-    <a href="plugins.html">Plugins</a>
-    <a class="current" href="manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <button class="nav-btn" id="lang-btn" onclick="toggleLang()">中文</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+  <main class="wrap" style="max-width: 780px; padding-top: 72px; padding-bottom: 96px;">
+    <article class="prose">
+      <div class="eyebrow" style="color: var(--field);">MANIFESTO</div>
+      <h1>The Discipline of Not Interrupting.</h1>
+      <p>Every tool built in the last twenty years assumed that if something changed on the internet, you should be notified immediately. A red badge for every mention, a push alert for every thread, a banner for every commit.</p>
+      <p>Then AI arrived — and most AI tools simply added one more chat window demanding your prompt.</p>
 
-<main class="essay">
-  <div class="kicker">DESIGN NOTES</div>
-  <h1 id="m-title">Why OnlyWhen Lives in Your Inbox</h1>
-  <p class="lead" id="m-lead">Architectural trade-offs behind a self-hosted secretary that treats your attention as a hard budget.</p>
+      <h2>I. Silence Is the Default</h2>
+      <p>Interruption should require a reason. When an email arrives, a feed updates, or a message lands, the default answer is silence. Only when an event crosses your threshold of consequence should it reach your surface.</p>
 
-  <div id="essay-en">
-    <h2>1. Why email + calendar instead of another chat UI</h2>
-    <p>Every standalone assistant requires a new habit: open the app, read its feed, remember to check back. Most people abandon those tabs within two weeks. Email and calendar already sit on your phone lock screen and desktop dock. Delivering brief HTML cards there — and treating an email reply as a conversational turn — lets OnlyWhen fit into existing habits without asking for a new UI.</p>
+      <h2>II. Silent Does Not Mean Forgotten</h2>
+      <p>Filtering without memory is brittle. OnlyWhen keeps every signal locally — including the ninety-five percent it never showed you — and distills them during quiet hours through its Dream cycle. Over weeks, it understands the shape of your commitments without ever stealing your morning.</p>
 
-    <h2>2. Why an explicit Judgment Layer before sending</h2>
-    <p>Simple cron scripts forward everything that matches a regex. Within days, you mute the folder. In OnlyWhen, deterministic collectors only enqueue candidates; the Judgment Layer runs up to 3 read-only queries against <code>interactions</code>, <code>open_loops</code>, and active <code>timers</code>, then writes an explicit <code>speak</code> or <code>silent</code> decision row to SQLite. When something wakes you up, you can open <code>/ui</code> and read why. When something stays silent, that decision is also on the record.</p>
+      <h2>III. Do Not Reinvent the Harness</h2>
+      <p>You already have Codex, OpenCode, Hermes, or Claude Code installed and authenticated on your machine. Software should compose, not trap you inside yet another model wrapper. OnlyWhen connects to the harness you trust and isolates untrusted inputs into read-only judgment.</p>
 
-    <h2>3. Why timers live in SQLite instead of OS cron</h2>
-    <p>External emails and RSS items are untrusted text. If an agent can register OS scheduled tasks or write shell scripts to schedule follow-ups, a single prompt injection turns into persistent code execution. Keeping a single OS tick every 5 minutes and storing all agent-created timers in SQLite eliminates that entire attack class — and makes pausing, updating, or auditing follow-ups a single SQL query.</p>
+      <h2>IV. Every Output Is Yours to Switch</h2>
+      <p>No single medium owns your attention. An HTML feed, an email card, an instant message, a calendar event, a webhook — each is an independent surface with its own switch. Turn any of them on or off at will.</p>
+    </article>
+  </main>
 
-    <h2>4. Why Dream is forbidden from closing open loops</h2>
-    <p>During early production testing, an automated nightly memory consolidation pass misread a status note and closed an active coworker follow-up. Since that incident, Dream has zero write access to <code>open_loops</code>. It backs up <code>memories/SECRETARY.md</code>, distills recent interactions and <code>Too Noisy</code> clicks, and leaves commitment state strictly to explicit user button clicks or live judgment actions.</p>
-
-    <h2>5. Why core stays stdlib-only</h2>
-    <p>Background personal infrastructure should still boot cleanly three years from now without wrestling dependency trees. Core OnlyWhen runs on Python 3.12+ standard library modules and SQLite. CalDAV lives behind an optional extra (and can even run in a separate isolated venv if host <code>lxml</code> packages conflict).</p>
-  </div>
-
-  <div id="essay-zh" style="display:none;">
-    <h2>一、为什么住进邮箱和日历，而不是再造一个聊天框</h2>
-    <p>独立的 AI 应用要求用户养成一个新习惯：主动打开它、刷它的消息流。大多数人在两周后就会忘记点开那个标签页。邮箱和日历本来就在你的手机锁屏和电脑桌面里。把信息压成一张干净的 HTML 卡片发进收件箱、把回信直接当成多轮对话，不需要改变任何日常习惯。</p>
-
-    <h2>二、为什么发信前必须经过一层可审计的判断层</h2>
-    <p>传统的定时脚本只要匹配到关键词就转发，几天之内收件箱就会被淹没。在 OnlyWhen 里，采集器只负责把候选事件放进队列；判断层先做最多 3 次只读 SQLite 查询（近期交互、外发记录、当前计时器），再输出明确的 <code>speak</code> 或 <code>silent</code> 决策并落库。随时打开本机 <code>/ui</code>，都能看清每一条提醒为什么发、为什么没发。</p>
-
-    <h2>三、为什么计时器全落 SQLite，绝不建系统计划任务</h2>
-    <p>外部邮件和订阅内容都是不可信输入。如果允许 Agent 直接向系统注册计划任务或脚本，一次 Prompt Injection 就等于持久化代码执行。整个系统只保留一个每 5 分钟唤醒一次的外部心跳，所有动态定时全落进 SQLite 的 <code>timers</code> 表——既彻底隔离了注入风险，也让查询、修改、幂等去重变得极其简单。</p>
-
-    <h2>四、为什么禁止 Dream 在后台关闭闭环</h2>
-    <p>在真实线上运行早期，一次自动记忆整理曾误读上下文，提前关掉了一条同事还在等回复的跟进闭环。从那次之后，Dream 对 <code>open_loops</code> 表只有只读权限：它只负责先备份再重写 <code>memories/SECRETARY.md</code>，把历史摘要与用户的「太吵」反馈沉淀下来，闭环的开与关只留给用户手点按钮或实时判断层。</p>
-
-    <h2>五、为什么核心坚持只用 Python 标准库</h2>
-    <p>长期跑在后台的个人基础设施，最重要的品质是三年后依然能一键跑起来，不与依赖树搏斗。OnlyWhen 内核只依赖 Python 3.12+ 标准库与 SQLite；CalDAV 作为可选分组，甚至支持隔离到单独虚拟环境执行，避免宿主机包冲突。</p>
-  </div>
-
-  <div class="sig">
-    <span style="font-family:var(--mono);font-size:12px;color:var(--muted);">ONLYWHEN · MIT OPEN SOURCE</span>
-    <a class="btn-secondary" style="padding:7px 14px;font-size:12.5px;" href="docs/index.html">Read the Documentation →</a>
-  </div>
-</main>
-
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-
-let lang = (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
-function sync() {
-  document.getElementById('essay-en').style.display = lang === 'en' ? '' : 'none';
-  document.getElementById('essay-zh').style.display = lang === 'zh' ? '' : 'none';
-  document.getElementById('lang-btn').textContent = lang === 'zh' ? 'EN' : '中文';
-  document.getElementById('m-title').textContent = lang === 'zh' ? '为什么 OnlyWhen 住在你的邮箱里' : 'Why OnlyWhen Lives in Your Inbox';
-  document.getElementById('m-lead').textContent = lang === 'zh'
-    ? '把用户注意力当作硬预算的几个核心工程取舍。'
-    : 'Architectural trade-offs behind a self-hosted secretary that treats your attention as a hard budget.';
-}
-function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; sync(); }
-sync();
-</script>
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-meta">
+        <span>OnlyWhen — Silence Is the Default.</span>
+        <div class="footer-links">
+          <a href="./">Home</a>
+          <a href="docs/">Docs</a>
+          <a href="plugins.html">Plugins</a>
+        </div>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

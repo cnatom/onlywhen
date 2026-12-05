@@ -1,117 +1,68 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Architecture &amp; Protocols — OnlyWhen Docs</title>
-<link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — OnlyWhen Docs</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
 </head>
-<body>
-<nav aria-label="Primary">
-  <a class="brand" href="../index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a class="current" href="index.html">Docs</a>
-    <a href="../plugins.html">Plugins</a>
-    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="../">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="./">Docs</a>
+        <a href="../plugins.html">Plugins</a>
+        <a href="../manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="../#install">Install</a>
+      </div>
+    </div>
+  </nav>
 
-<main class="docs-shell">
-  <aside class="docs-nav" aria-label="Documentation">
-    <div class="docs-group">Getting Started</div>
-    <a class="docs-link" href="index.html">Installation &amp; Quickstart</a>
-    <a class="docs-link active" href="architecture.html">Architecture &amp; Protocols</a>
-    <div class="docs-group">Reference</div>
-    <a class="docs-link" href="configuration.html">Configuration (TOML &amp; Env)</a>
-    <a class="docs-link" href="schema.html">SQLite Schema &amp; State</a>
-    <a class="docs-link" href="cli.html">CLI &amp; Services</a>
-    <div class="docs-group">Operations</div>
-    <a class="docs-link" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
-  </aside>
+  <main class="wrap docs-layout">
+    <aside class="docs-side">
+      <h4>Guide</h4>
+      <a href="./">Quickstart</a>
+      <a class="active" href="architecture.html">Architecture</a>
+      <a href="configuration.html">Configuration</a>
+      <a href="cli.html">CLI Reference</a>
+      <a href="schema.html">SQLite Schema</a>
+      <a href="troubleshooting.html">Troubleshooting</a>
+    </aside>
+    <article class="prose">
+      <h1>Architecture</h1>
+      <p>OnlyWhen is organized as three decoupled layers: <strong>Inputs</strong>, the <strong>Harness Connector + Dream Core</strong>, and the <strong>Independent-Toggle Output Switchboard</strong>.</p>
 
-  <article class="docs-article">
-    <div class="kicker">CORE CONCEPTS</div>
-    <h1>Architecture &amp; Protocols</h1>
-    <p>OnlyWhen uses strict unidirectional dependencies and explicit adapter seams (<code>ModelRunner</code>, <code>MailTransport</code>, <code>CalendarProvider</code>, <code>Notifier</code>, <code>CollectorPlugin</code>). No module holds mutable global singletons.</p>
+      <h2>1. Inputs (Event Ingestion)</h2>
+      <p>Every digital source — IMAP mail, CalDAV calendars, RSS/Atom feeds, GitHub notifications, timers, webhooks, and third-party IM plugins — emits normalized events into a single local SQLite store with idempotent deduplication. Every input can be toggled independently.</p>
 
-    <h2>1. Package Dependency Graph</h2>
-    <pre><code>cli.py
-  └── runtime/ (Orchestrator, Dispatcher)
-        ├── agent/      (Judge, DreamCycle, ConversationEngine, ModelRunner)
-        ├── scheduling/ (TimerService, ReminderService, CalDAVCalendarProvider)
-        ├── mail/       (render, ActionTokenService, action_server, SMTPTransport, watch, reply, guard)
-        ├── channels/   (TelegramNotifier, WeixinNotifier)
-        └── plugins/    (RssDigestPlugin, GitHubInboxPlugin, GitHubTrendingPlugin, ...)
-              └── core/ (Store, models, ProcessLock, StalePidLock)
-                    └── config.py</code></pre>
+      <h2>2. Harness Connector Layer</h2>
+      <p>Instead of building a custom agent harness, OnlyWhen defines a thin <code>HarnessAdapter</code> protocol and bridges directly to the official headless CLI protocols of harnesses already authenticated on your machine:</p>
+      <table>
+        <thead><tr><th>Harness</th><th>Headless Protocol</th><th>Safety Isolation</th></tr></thead>
+        <tbody>
+          <tr><td><code>codex</code></td><td><code>codex exec --json -</code></td><td><code>--sandbox read-only</code></td></tr>
+          <tr><td><code>opencode</code></td><td><code>opencode run --format json</code> (+ optional <code>--attach</code>)</td><td>Non-interactive prompt contract</td></tr>
+          <tr><td><code>hermes</code></td><td><code>hermes chat -q ... --format stream-json</code> (or in-process)</td><td>Tool-free ephemeral judgment</td></tr>
+          <tr><td><code>claude</code></td><td><code>claude -p --output-format stream-json</code></td><td><code>--tools ""</code></td></tr>
+          <tr><td><code>direct-api</code></td><td>OpenAI-compatible <code>/chat/completions</code></td><td>Zero-tool HTTP fallback</td></tr>
+        </tbody>
+      </table>
+      <p>You can assign separate harnesses to <code>judge</code> (fast, frequent) and <code>dream</code> (deep, periodic consolidation).</p>
 
-    <h2>2. The <code>run_once()</code> Heartbeat</h2>
-    <ol>
-      <li><strong>Acquire <code>ProcessLock</code></strong> (<code>.state/run_once.lock</code>, non-blocking <code>fcntl</code> / <code>msvcrt</code>) so overlapping ticks exit cleanly.</li>
-      <li><strong><code>guard_tick()</code></strong> inspects heartbeat files for IMAP watch/reply daemons and tests local <code>action-server</code> TCP reachability.</li>
-      <li><strong><code>collect_due_gates()</code></strong> refreshes CalDAV snapshot (every <code>poll_sec</code>), enqueues <code>upcoming</code> reminders within per-event <code>lead_min</code>, and evaluates weekday <code>nap_time</code>, daily <code>nightly_time</code>, and <code>loop_slots</code>.</li>
-      <li><strong><code>timers.collect()</code></strong> atomically moves due active timers into <code>events</code> + <code>timer_runs</code>.</li>
-      <li><strong>Plugin collection</strong> runs <code>collect()</code> on every enabled built-in and entry-point plugin.</li>
-      <li><strong><code>dispatcher.dispatch_all()</code></strong> claims reports via <code>Store.next_report()</code>:
-        <ul>
-          <li>Events matching a plugin's <code>deterministic_kinds</code> skip the LLM and render HTML directly.</li>
-          <li>All other events enter <code>Judge.decide()</code>.</li>
-        </ul>
-      </li>
-      <li><strong>Button injection &amp; delivery</strong> strips <code>&lt;!--ACTIONS: [...] --&gt;</code>, sanitizes HTML, generates SHA-256 single-use tokens, sends via SMTP, and best-effort mirrors to Telegram/Weixin.</li>
-      <li><strong><code>converse.drain_replies()</code></strong> processes user email replies and sends threaded answers.</li>
-      <li><strong><code>dream.maybe_spawn()</code></strong> runs only when <code>delivered == 0 and replied == 0</code>, elapsed &ge; 6h, and new material meets thresholds.</li>
-      <li><strong><code>maybe_check_on_tick()</code></strong> checks GitHub upstream at most once per <code>check_interval_hours</code>.</li>
-    </ol>
+      <h2>3. Dream Cycle (Long-Term Memory)</h2>
+      <p>Every incoming event — including events judged <code>[SILENT]</code> — stays in SQLite. During idle windows, the Dream cycle distills recent interactions, open loops, and user noise feedback into <code>memories/SECRETARY.md</code> (with automatic timestamped backups).</p>
 
-    <h2>3. Judgment Layer Protocol</h2>
-    <p><code>Judge</code> feeds the model a bounded situation packet (recent 48h interactions, top 30 open loops, active timers, last 5 decisions, and <code>guardrails.must_speak</code>). The model runs up to <strong>3 read-only tool rounds</strong>:</p>
-    <pre><code>// Read-only tool request (max 3 rounds)
-{"tool": "search_history", "args": {"query": "invoice", "days": 14, "limit": 15}}
-{"tool": "recent_outbound", "args": {"days": 3, "limit": 15}}
-{"tool": "timer_list", "args": {"status": "active"}}
-
-// Final decision envelope
-{
-  "decision": "speak" | "silent" | "act",
-  "reason": "One-sentence audit explanation",
-  "message": {"subject": "<=18 chars", "html": "&lt;div&gt;...&lt;/div&gt;"} | null,
-  "actions": [
-    {"tool": "loop_add|loop_close|loop_snooze|timer_create|timer_update|timer_cancel|reminder_create", "args": {...}}
-  ]
-}</code></pre>
-    <p>If <code>must_speak(events)</code> is true (incoming work <code>mail</code>, <code>nightly</code>, <code>nap</code>, <code>cert</code>, or a <code>Reminder:</code>/<code>提醒：</code> calendar event) and the model returns <code>silent</code> or empty HTML, <code>Judge</code> logs <code>decision="forced_speak"</code> and triggers deterministic/composer fallback so critical items are never dropped.</p>
-
-    <h2>4. Dream Cycle &amp; Safety Invariants</h2>
-    <ul>
-      <li>Spawns detached with a stale-aware PID lock (<code>.state/dream.lock</code>, 30m stale timeout).</li>
-      <li>Backs up existing <code>memories/SECRETARY.md</code> to <code>.state/secretary-backups/SECRETARY-YYYYMMDD-HHMMSS.md</code> before every write.</li>
-      <li>Receives <code>recent_feedback</code> (including <code>Too Noisy</code> clicks) to distill quieter preferences.</li>
-      <li><strong>Never</strong> mutates or closes rows in <code>open_loops</code>.</li>
-    </ul>
-  </article>
-</main>
-
-<footer>
-  <div class="foot-inner">
-    <div><a href="index.html">← Previous: Installation</a></div>
-    <div><a href="configuration.html">Next: Configuration Reference →</a></div>
-  </div>
-</footer>
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-</script>
+      <h2>4. Output Switchboard</h2>
+      <p>When a signal crosses the threshold, <code>OutputSwitchboard</code> fans out to every enabled and configured <code>OutputAdapter</code> independently (<code>html</code>, <code>email</code>, <code>telegram</code>, <code>weixin</code>, <code>webhook</code>). Each surface respects its own <code>ON/OFF</code> switch and <code>min_urgency</code> threshold.</p>
+    </article>
+  </main>
 </body>
 </html>

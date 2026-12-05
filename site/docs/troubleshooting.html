@@ -1,109 +1,56 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Troubleshooting &amp; Plugin SDK — OnlyWhen Docs</title>
-<link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troubleshooting — OnlyWhen Docs</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
 </head>
-<body>
-<nav aria-label="Primary">
-  <a class="brand" href="../index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a class="current" href="index.html">Docs</a>
-    <a href="../plugins.html">Plugins</a>
-    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
-
-<main class="docs-shell">
-  <aside class="docs-nav" aria-label="Documentation">
-    <div class="docs-group">Getting Started</div>
-    <a class="docs-link" href="index.html">Installation &amp; Quickstart</a>
-    <a class="docs-link" href="architecture.html">Architecture &amp; Protocols</a>
-    <div class="docs-group">Reference</div>
-    <a class="docs-link" href="configuration.html">Configuration (TOML &amp; Env)</a>
-    <a class="docs-link" href="schema.html">SQLite Schema &amp; State</a>
-    <a class="docs-link" href="cli.html">CLI &amp; Services</a>
-    <div class="docs-group">Operations</div>
-    <a class="docs-link active" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
-  </aside>
-
-  <article class="docs-article">
-    <div class="kicker">OPERATIONS</div>
-    <h1>Troubleshooting &amp; Plugin SDK</h1>
-
-    <h2>1. Common Edge Cases &amp; Fixes</h2>
-    <table class="spec">
-      <thead><tr><th>Symptom</th><th>Cause &amp; Resolution</th></tr></thead>
-      <tbody>
-        <tr><td>iCloud CalDAV hangs or times out</td><td>iCloud IPv6 stalls on some networks. <code>CalDAVCalendarProvider</code> forces IPv4 automatically. If host <code>lxml</code> has ABI conflicts, install <code>onlywhen[caldav]</code> in a separate venv and set <code>[calendar].caldav_python</code>.</td></tr>
-        <tr><td><code>403 Forbidden</code> on <code>/ui</code></td><td>Intentional security boundary. <code>/ui</code> rejects non-loopback IPs and any request carrying proxy headers (<code>X-Forwarded-For</code>, <code>CF-Connecting-IP</code>). Open <code>http://127.0.0.1:&lt;port&gt;/ui</code> directly on the host.</td></tr>
-        <tr><td>Windows flashes terminal windows every 5m</td><td>Run <code>owhen service install</code> (uses <code>pythonw.exe</code>). All subprocess calls pass <code>CREATE_NO_WINDOW</code>.</td></tr>
-        <tr><td>Dream output overwrote useful notes</td><td>Restore any prior snapshot from <code>.state/secretary-backups/SECRETARY-*.md</code> or edit directly in <code>/ui</code> → Memory.</td></tr>
-        <tr><td><code>owhen update</code> reports dirty tree</td><td><code>apply_update()</code> refuses to pull over uncommitted local changes. Commit or stash edits, then re-run.</td></tr>
-        <tr><td>SMTP fails on port 465 vs 587</td><td>Port 465 requires <code>smtp_ssl = true</code>; port 587 (iCloud/Gmail/Outlook) requires <code>smtp_ssl = false</code> (STARTTLS).</td></tr>
-      </tbody>
-    </table>
-
-    <h2>2. Authoring a Third-Party Plugin</h2>
-    <p>Implement <code>CollectorPlugin</code> and expose it via <code>pyproject.toml</code> entry points. Any third-party package installed into the same venv is auto-discovered by <code>discover_plugins()</code>.</p>
-    <pre><code># my_plugin.py
-from __future__ import annotations
-import datetime as dt
-from typing import Any
-from tomcat.core.store import Store
-
-class HackerNewsPlugin:
-    name = "hn_top"
-    # Return event kind names here to bypass the LLM and call render() directly,
-    # or return frozenset() to route events through the Judgment Layer.
-    deterministic_kinds: frozenset[str] = frozenset()
-
-    def is_enabled(self, plugin_cfg: dict[str, Any]) -> bool:
-        return bool(plugin_cfg.get("enabled", False))
-
-    def collect(self, store: Store, now: dt.datetime, plugin_cfg: dict[str, Any]) -> int:
-        added = store.enqueue(f"hn:{now:%Y%m%d%H}", "hn_top", {"items": [...]}, now=now.timestamp())
-        return 1 if added else 0
-
-    def render(self, events: list[dict[str, Any]]) -> tuple[str, str] | None:
-        return None</code></pre>
-
-    <pre><code># pyproject.toml of your plugin package
-[project]
-name = "onlywhen-plugin-hn"
-version = "0.1.0"
-
-[project.entry-points."tomcat.plugins"]
-hn_top = "my_plugin:HackerNewsPlugin"</code></pre>
-
-    <div class="note-box">
-      <strong>Risk &amp; Compliance Policy:</strong> Official core plugins only use open protocols (IMAP, CalDAV, RSS/Atom, official REST APIs). Bridges to proprietary local chat databases must live in independent third-party packages and are never shipped inside OnlyWhen core.
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="../">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="./">Docs</a>
+        <a href="../plugins.html">Plugins</a>
+        <a href="../manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="../#install">Install</a>
+      </div>
     </div>
-  </article>
-</main>
+  </nav>
 
-<footer>
-  <div class="foot-inner">
-    <div><a href="cli.html">← Previous: CLI &amp; Services</a></div>
-    <div><a href="../plugins.html">Explore Plugin Marketplace →</a></div>
-  </div>
-</footer>
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-</script>
+  <main class="wrap docs-layout">
+    <aside class="docs-side">
+      <h4>Guide</h4>
+      <a href="./">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="configuration.html">Configuration</a>
+      <a href="cli.html">CLI Reference</a>
+      <a href="schema.html">SQLite Schema</a>
+      <a class="active" href="troubleshooting.html">Troubleshooting</a>
+    </aside>
+    <article class="prose">
+      <h1>Troubleshooting</h1>
+
+      <h2>Harness Not Detected</h2>
+      <p>Run <code>owhen harness list</code> to inspect which binaries were found on <code>PATH</code> and whether they are authenticated. If a CLI lives outside your service <code>PATH</code>, set <code>codex_bin</code>, <code>opencode_bin</code>, <code>hermes_bin</code>, or <code>claude_bin</code> under <code>[harness]</code> in <code>config/config.toml</code>.</p>
+
+      <h2>Output Did Not Fire</h2>
+      <p>Run <code>owhen output list</code> to verify three conditions for that surface: <code>enabled: true</code>, <code>configured: true</code>, and that the event urgency meets <code>min_urgency</code>. Use <code>owhen output test &lt;name&gt;</code> to isolate transport issues.</p>
+
+      <h2>Writing a Third-Party Input Plugin</h2>
+      <p>Expose a class implementing <code>CollectorPlugin</code> under the <code>tomcat.plugins</code> entry point group in your <code>pyproject.toml</code>:</p>
+      <pre><code>[project.entry-points."tomcat.plugins"]
+my_source = "my_pkg.plugin:MySourcePlugin"</code></pre>
+      <p>Install it with <code>owhen plugin install my-pkg</code> and toggle it in <code>/ui</code>.</p>
+    </article>
+  </main>
 </body>
 </html>

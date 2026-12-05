@@ -1,112 +1,58 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SQLite Schema &amp; State Machine — OnlyWhen Docs</title>
-<link rel="icon" type="image/svg+xml" href="../favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Noto+Serif+SC:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css">
-<script>if (localStorage.getItem('ow_theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQLite Schema — OnlyWhen Docs</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
 </head>
-<body>
-<nav aria-label="Primary">
-  <a class="brand" href="../index.html">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-    OnlyWhen
-  </a>
-  <div class="nav-links">
-    <a class="current" href="index.html">Docs</a>
-    <a href="../plugins.html">Plugins</a>
-    <a class="hide-sm" href="../manifesto.html">Design Notes</a>
-    <button class="nav-btn" id="theme-btn" onclick="toggleTheme()">Dark</button>
-    <a class="nav-cta" href="https://github.com/cnatom/onlywhen" target="_blank" rel="noopener">GitHub</a>
-  </div>
-</nav>
+<body class="paper-mode">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="nav-brand" href="../">
+        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        OnlyWhen
+      </a>
+      <div class="nav-links">
+        <a href="./">Docs</a>
+        <a href="../plugins.html">Plugins</a>
+        <a href="../manifesto.html">Manifesto</a>
+        <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-solid" href="../#install">Install</a>
+      </div>
+    </div>
+  </nav>
 
-<main class="docs-shell">
-  <aside class="docs-nav" aria-label="Documentation">
-    <div class="docs-group">Getting Started</div>
-    <a class="docs-link" href="index.html">Installation &amp; Quickstart</a>
-    <a class="docs-link" href="architecture.html">Architecture &amp; Protocols</a>
-    <div class="docs-group">Reference</div>
-    <a class="docs-link" href="configuration.html">Configuration (TOML &amp; Env)</a>
-    <a class="docs-link active" href="schema.html">SQLite Schema &amp; State</a>
-    <a class="docs-link" href="cli.html">CLI &amp; Services</a>
-    <div class="docs-group">Operations</div>
-    <a class="docs-link" href="troubleshooting.html">Troubleshooting &amp; Plugin SDK</a>
-  </aside>
-
-  <article class="docs-article">
-    <div class="kicker">REFERENCE</div>
-    <h1>SQLite Schema &amp; State Machine</h1>
-    <p>All runtime state lives inside a single SQLite file (default: <code>.state/tomcat.sqlite3</code>), automatically initialized and forward-migrated by <code>Store</code> in <code>src/tomcat/core/store.py</code>.</p>
-
-    <h2>1. Full DDL (9 Tables)</h2>
-    <pre><code>CREATE TABLE IF NOT EXISTS events (
-    id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL,
-    created REAL NOT NULL, report_id TEXT
-);
-CREATE TABLE IF NOT EXISTS reports (
-    id TEXT PRIMARY KEY, body TEXT, subject TEXT,
-    email_receipt TEXT, telegram_receipt TEXT, weixin_receipt TEXT,
-    done INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
-    retry_at REAL NOT NULL DEFAULT 0, created REAL NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS interactions (
-    id TEXT PRIMARY KEY, channel TEXT NOT NULL, direction TEXT NOT NULL,
-    ts REAL NOT NULL, subject TEXT, summary TEXT, thread_key TEXT, meta TEXT
-);
-CREATE TABLE IF NOT EXISTS open_loops (
-    id TEXT PRIMARY KEY, owner TEXT NOT NULL, who TEXT, what TEXT NOT NULL,
-    due TEXT, source TEXT, status TEXT NOT NULL DEFAULT 'open',
-    created REAL NOT NULL, updated REAL NOT NULL, closed_at REAL, snooze_until REAL
-);
-CREATE TABLE IF NOT EXISTS decisions (
-    id TEXT PRIMARY KEY, ts REAL NOT NULL, trigger_kind TEXT, event_ids TEXT,
-    report_id TEXT, decision TEXT, reason TEXT, actions TEXT,
-    message_subject TEXT, model TEXT, elapsed_ms INTEGER, error TEXT, feedback TEXT
-);
-CREATE TABLE IF NOT EXISTS timers (
-    id TEXT PRIMARY KEY, created REAL NOT NULL, updated REAL NOT NULL,
-    next_at REAL NOT NULL, repeat_rule TEXT NOT NULL DEFAULT 'once',
-    action TEXT NOT NULL DEFAULT 'agent_turn', payload TEXT NOT NULL,
-    reason TEXT, created_by TEXT, status TEXT NOT NULL DEFAULT 'active',
-    last_fired REAL NOT NULL DEFAULT 0, fires INTEGER NOT NULL DEFAULT 0,
-    max_fires INTEGER, grace_sec INTEGER NOT NULL DEFAULT 7200
-);
-CREATE TABLE IF NOT EXISTS timer_runs (
-    timer_id TEXT NOT NULL, scheduled_at REAL NOT NULL, fired_at REAL,
-    status TEXT, event_id TEXT, error TEXT, PRIMARY KEY(timer_id, scheduled_at)
-);
-CREATE TABLE IF NOT EXISTS mail_actions (
-    token TEXT PRIMARY KEY, action TEXT NOT NULL, payload TEXT NOT NULL,
-    created REAL NOT NULL, expires REAL NOT NULL, used_at REAL
-);</code></pre>
-
-    <h2>2. State Machine Invariants</h2>
-    <ul>
-      <li><strong>Singleton vs. Batched Reports</strong>: <code>mail</code>, <code>wangda</code>, <code>github_trending</code>, <code>wechat</code>, <code>weekly</code>, and <code>timer</code> events are always dispatched one per report so important emails are never merged into a vague summary.</li>
-      <li><strong><code>DeliveryUnknown</code> Parking</strong>: If SMTP disconnects ambiguously after <code>DATA</code>, <code>retry_at</code> is parked 7 days ahead so automatic retries never double-send, and <code>DreamCycle</code> ignores future-parked reports when checking idleness.</li>
-      <li><strong>Timer Idempotency</strong>: <code>timer_runs</code> uses <code>(timer_id, scheduled_at)</code> as primary key. If a recurring timer is missed beyond <code>grace_sec</code> (default 7200s), it records <code>status='missed'</code> and advances to the next slot rather than waking late at night.</li>
-      <li><strong>Sent-Followup Isolation</strong>: Commitments extracted from the Sent mailbox carry <code>source='sent_followup'</code> and are filtered out of generic <code>open_loops</code> queries unless explicitly requested.</li>
-    </ul>
-  </article>
-</main>
-
-<footer>
-  <div class="foot-inner">
-    <div><a href="configuration.html">← Previous: Configuration</a></div>
-    <div><a href="cli.html">Next: CLI &amp; Services →</a></div>
-  </div>
-</footer>
-<script>
-function syncTheme(){document.getElementById('theme-btn').textContent=document.documentElement.getAttribute('data-theme')==='dark'?'Light':'Dark';}
-function toggleTheme(){const d=document.documentElement.getAttribute('data-theme')==='dark';if(d){document.documentElement.removeAttribute('data-theme');localStorage.setItem('ow_theme','light');}else{document.documentElement.setAttribute('data-theme','dark');localStorage.setItem('ow_theme','dark');}syncTheme();}
-syncTheme();
-</script>
+  <main class="wrap docs-layout">
+    <aside class="docs-side">
+      <h4>Guide</h4>
+      <a href="./">Quickstart</a>
+      <a href="architecture.html">Architecture</a>
+      <a href="configuration.html">Configuration</a>
+      <a href="cli.html">CLI Reference</a>
+      <a class="active" href="schema.html">SQLite Schema</a>
+      <a href="troubleshooting.html">Troubleshooting</a>
+    </aside>
+    <article class="prose">
+      <h1>SQLite Schema</h1>
+      <p>All runtime state lives in one local SQLite file (<code>.state/tomcat.sqlite3</code>) in WAL mode — zero external databases or brokers required.</p>
+      <table>
+        <thead><tr><th>Table</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>events</code></td><td>Idempotent event queue keyed by <code>ev_key</code>. All inputs land here before judgment.</td></tr>
+          <tr><td><code>reports</code></td><td>Batched dispatch records with per-output receipts (<code>email_receipt</code>, <code>telegram_receipt</code>, <code>weixin_receipt</code>) and backoff retry state.</td></tr>
+          <tr><td><code>decisions</code></td><td>Full audit log of every <code>speak</code> / <code>silent</code> verdict, reason, latency, and user noise feedback.</td></tr>
+          <tr><td><code>loops</code></td><td>Tracked open commitments (who, what, due date, snooze timestamp, close source).</td></tr>
+          <tr><td><code>timers</code></td><td>SQLite-only scheduled triggers (<code>once</code>, <code>daily HH:MM</code>, <code>every Nm</code>) — never writes OS cron jobs.</td></tr>
+          <tr><td><code>interactions</code></td><td>All incoming &amp; outgoing signals retained for Dream memory consolidation.</td></tr>
+          <tr><td><code>action_tokens</code></td><td>HMAC-signed, single-use, expiring callback tokens for interactive buttons.</td></tr>
+          <tr><td><code>meta</code></td><td>Key-value store for runtime switches (<code>output_switches</code>, <code>input_switches</code>, <code>harness_override</code>) and Dream watermarks.</td></tr>
+        </tbody>
+      </table>
+    </article>
+  </main>
 </body>
 </html>
