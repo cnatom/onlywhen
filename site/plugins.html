@@ -6,14 +6,25 @@
   <title>Plugins — OnlyWhen</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <style>
+    .plg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin: 28px 0 40px; }
+    .plg-card { border: 1px solid var(--paper-rule); background: var(--paper-elev); padding: 24px; }
+    .plg-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .plg-name { font-family: var(--font-mono); font-size: 20px; font-weight: 500; color: var(--paper-ink); }
+    .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.08em; padding: 3px 8px; border: 1px solid var(--paper-rule); color: var(--paper-soft); text-transform: uppercase; }
+    .tag.in { border-color: rgba(20, 18, 16, 0.35); color: var(--paper-ink); }
+    .tag.out { border-color: var(--seal); color: var(--seal); }
+    .tag.third { background: rgba(20, 18, 16, 0.06); }
+    .plg-row { font-size: 14px; color: var(--paper-soft); margin: 8px 0; line-height: 1.65; }
+    .plg-row strong { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--paper-ink); margin-right: 6px; }
+    .plg-foot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--paper-rule); font-family: var(--font-mono); font-size: 12px; color: var(--paper-muted); }
+  </style>
 </head>
 <body class="paper-mode">
   <nav class="nav">
     <div class="nav-inner">
-      <a class="nav-brand" href="./">
-        <span class="seal-dot" aria-hidden="true"></span>
-        OnlyWhen
-      </a>
+      <a class="nav-brand" href="./"><span class="seal-dot" aria-hidden="true"></span>OnlyWhen</a>
       <div class="nav-links">
         <a href="docs/">Docs</a>
         <a href="plugins.html">Plugins</a>
@@ -28,22 +39,23 @@
 
   <main class="wrap" style="padding-top: 64px; padding-bottom: 96px;">
     <div class="prose">
-      <div class="eyebrow" style="color: var(--seal);">PLUGIN REGISTRY</div>
-      <h1>Inputs &amp; Extensions</h1>
-      <p>Official core plugins use open protocols only (IMAP, CalDAV, RSS/Atom, GitHub REST, Webhooks). Third-party adapters — including local desktop IM bridges — live in independent repositories and install via Python entry points (<code>tomcat.plugins</code>).</p>
+      <div class="eyebrow" style="color: var(--seal); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.14em;">PLUGINS</div>
+      <h1>Simple, Switchable Surfaces.</h1>
+      <p>Every plugin declares whether it serves as an <code>INPUT</code>, an <code>OUTPUT</code>, or both — and each direction has its own independent <code>ON / OFF</code> switch. OnlyWhen ships with built-in local HTML Feed (<code>/feed</code>) and keeps the plugin catalog strictly to real, connected adapters.</p>
 
+      <div id="plugin-cards" class="plg-grid">Loading…</div>
+
+      <h2>Install a Third-Party Plugin</h2>
+      <p>Any external package exposing a <code>tomcat.plugins</code> Python entry point can be installed directly:</p>
       <pre><code>owhen plugin list
 owhen plugin install &lt;package-or-git-url&gt;</code></pre>
-
-      <h2>Discovered Registry</h2>
-      <div id="plugin-table">Loading registry…</div>
     </div>
   </main>
 
   <footer class="colophon">
     <div class="wrap">
       <div class="colophon-grid">
-        <span>OnlyWhen — Silence Is the Default.</span>
+        <span>OnlyWhen — Silence is the default.</span>
         <div class="colophon-links">
           <a href="./">Home</a>
           <a href="docs/">Docs</a>
@@ -58,14 +70,24 @@ owhen plugin install &lt;package-or-git-url&gt;</code></pre>
       .then(r => r.json())
       .then(data => {
         const items = data.plugins || [];
-        document.getElementById('plugin-table').innerHTML =
-          '<table><thead><tr><th>Plugin</th><th>Tier</th><th>Protocol</th><th>Description</th><th>Install</th></tr></thead><tbody>' +
-          items.map(p =>
-            `<tr><td><strong>${p.name}</strong></td><td>${p.tier || 'core'}</td><td>${p.protocol || 'open'}</td><td>${p.description || ''}</td><td><code>${p.install || 'built-in'}</code></td></tr>`
-          ).join('') +
-          '</tbody></table>';
+        document.getElementById('plugin-cards').innerHTML = items.map(p => {
+          const dirTags = (p.directions || []).map(d =>
+            `<span class="tag ${d === 'INPUT' ? 'in' : 'out'}">${d}</span>`
+          ).join('');
+          const tierTag = `<span class="tag ${p.tier === '3RD-PARTY' ? 'third' : ''}">${p.tier}</span>`;
+          return `
+            <article class="plg-card">
+              <div class="plg-head">
+                <span class="plg-name">${p.name}</span>
+                <div class="tags">${dirTags}${tierTag}</div>
+              </div>
+              <div class="plg-row"><strong>INPUT</strong>${p.input_desc || ''}</div>
+              <div class="plg-row"><strong>OUTPUT</strong>${p.output_desc || ''}</div>
+              <div class="plg-foot">${p.protocol || ''} · ${p.install || ''}</div>
+            </article>`;
+        }).join('');
       })
-      .catch(() => { document.getElementById('plugin-table').textContent = 'Registry unavailable.'; });
+      .catch(() => { document.getElementById('plugin-cards').textContent = 'Registry unavailable.'; });
   </script>
 </body>
 </html>

@@ -41,7 +41,7 @@
 
         <div class="opening-grid">
           <p class="opening-lead" data-i18n="hero_sub">
-            Messages, emails, feeds, and webhooks arrive continuously. OnlyWhen connects to the Codex, OpenCode, Hermes, or Claude Code already on your machine — keeping silence by default, distilling everything into Dream memory, and surfacing only what warrants your attention.
+            Messages and emails arrive continuously. OnlyWhen connects to the Codex, OpenCode, Hermes, or Claude Code already on your machine — keeping silence by default, distilling everything into Dream memory, and surfacing only what warrants your attention.
           </p>
 
           <div class="install-strip">
@@ -59,57 +59,83 @@
       </div>
     </section>
 
-    <section class="chapter">
+    <!-- Chapter 01: Interactive Live Stage (switch inputs/harness/outputs and watch live routing) -->
+    <section class="chapter" id="stage">
       <div class="wrap chapter-grid">
         <div class="rail-label">
-          01 / LEDGER
-          <strong data-i18n="sec1_t">One ordinary day</strong>
+          01 / LIVE STAGE
+          <strong data-i18n="sec1_t">Flip a switch.<br>Watch it route.</strong>
         </div>
-        <div class="ledger">
-          <div class="ledger-top">
-            <div class="ledger-stat">
-              <div class="num">142</div>
-              <div class="lbl" data-i18n="st_in">Signals entered</div>
+
+        <div class="stage-wrap">
+          <div class="stage-bar">
+            <div class="stage-group">
+              <div class="stage-group-lbl" data-i18n="grp_in">Inputs (Independent)</div>
+              <div class="switch-pills">
+                <button class="led-btn on" type="button" data-in="wechat"><span class="led"></span>wechat <span class="dir-tag">IN</span></button>
+                <button class="led-btn on" type="button" data-in="email"><span class="led"></span>email <span class="dir-tag">IN</span></button>
+              </div>
             </div>
-            <div class="ledger-stat">
-              <div class="num">138</div>
-              <div class="lbl" data-i18n="st_si">Held in silence · Dream</div>
+            <div class="stage-group">
+              <div class="stage-group-lbl" data-i18n="grp_har">Connected Harness</div>
+              <div class="switch-pills">
+                <button class="led-btn on" type="button" data-har="codex"><span class="led"></span>codex</button>
+                <button class="led-btn" type="button" data-har="opencode"><span class="led"></span>opencode</button>
+                <button class="led-btn" type="button" data-har="hermes"><span class="led"></span>hermes</button>
+                <button class="led-btn" type="button" data-har="claude"><span class="led"></span>claude</button>
+              </div>
             </div>
-            <div class="ledger-stat">
-              <div class="num accent">4</div>
-              <div class="lbl" data-i18n="st_sp">Crossed threshold</div>
+            <div class="stage-group">
+              <div class="stage-group-lbl" data-i18n="grp_out">Outputs (Independent)</div>
+              <div class="switch-pills">
+                <button class="led-btn on" type="button" data-out="email"><span class="led"></span>email <span class="dir-tag">OUT</span></button>
+                <button class="led-btn" type="button" data-out="wechat"><span class="led"></span>wechat <span class="dir-tag">OUT</span></button>
+                <button class="led-btn on" type="button" data-out="html"><span class="led"></span>html feed</button>
+              </div>
             </div>
           </div>
-          <div class="ledger-rows">
-            <div class="ledger-row">
-              <span class="ledger-time">08:14</span>
-              <span class="ledger-src">RSS</span>
-              <span class="ledger-msg" data-i18n="r1">23 new blog posts and newsletters archived locally</span>
-              <span class="ledger-verdict">SILENT</span>
+
+          <div class="stage-panes">
+            <!-- Left: Live Input Window -->
+            <div class="stage-pane">
+              <div class="pane-head">
+                <span data-i18n="pane_in">01 · Incoming Stream</span>
+                <span class="live-tag" id="in-status">WECHAT · EMAIL</span>
+              </div>
+              <div class="chat-feed" id="sim-inputs"></div>
+              <div class="preset-btns">
+                <button class="preset-btn" type="button" data-sim="chatter">
+                  <span>WECHAT</span><em data-i18n="sim_btn1">Send casual chat: "Lunch tomorrow?"</em>
+                </button>
+                <button class="preset-btn" type="button" data-sim="contract">
+                  <span>WECHAT</span><em data-i18n="sim_btn2">Send urgent chat: "Contract moved to 17:00"</em>
+                </button>
+                <button class="preset-btn" type="button" data-sim="mail">
+                  <span>EMAIL</span><em data-i18n="sim_btn3">Receive email: "Approval needed before 15:00"</em>
+                </button>
+              </div>
             </div>
-            <div class="ledger-row crossed">
-              <span class="ledger-time">09:42</span>
-              <span class="ledger-src">IMAP</span>
-              <span class="ledger-msg" data-i18n="r2">Contract signature deadline moved to 17:00 today</span>
-              <span class="ledger-verdict">HTML · EMAIL</span>
+
+            <!-- Middle: Judgment & Dream -->
+            <div class="stage-pane">
+              <div class="pane-head">
+                <span data-i18n="pane_mid">02 · Judgment &amp; Dream</span>
+                <span class="live-tag" id="har-status">CODEX · READ-ONLY</span>
+              </div>
+              <div class="judge-log" id="sim-judge"></div>
+              <div class="dream-box">
+                <strong data-i18n="dream_lbl">Dream Memory · SECRETARY.md</strong>
+                <div id="sim-dream"></div>
+              </div>
             </div>
-            <div class="ledger-row">
-              <span class="ledger-time">11:05</span>
-              <span class="ledger-src">GITHUB</span>
-              <span class="ledger-msg" data-i18n="r3">CI notifications and bot comments recorded for context</span>
-              <span class="ledger-verdict">SILENT</span>
-            </div>
-            <div class="ledger-row crossed">
-              <span class="ledger-time">14:20</span>
-              <span class="ledger-src">IM BRIDGE</span>
-              <span class="ledger-msg" data-i18n="r4">Direct message asking for approval before 15:00 release</span>
-              <span class="ledger-verdict">HTML · WEBHOOK</span>
-            </div>
-            <div class="ledger-row">
-              <span class="ledger-time">23:10</span>
-              <span class="ledger-src">DREAM</span>
-              <span class="ledger-msg" data-i18n="r5">Idle consolidation distilled 142 events into SECRETARY.md</span>
-              <span class="ledger-verdict">MEMORY</span>
+
+            <!-- Right: Live Rendered Outputs -->
+            <div class="stage-pane">
+              <div class="pane-head">
+                <span data-i18n="pane_out">03 · Delivered Surfaces</span>
+                <span class="live-tag" id="out-status">EMAIL · HTML</span>
+              </div>
+              <div class="out-cards" id="sim-outputs"></div>
             </div>
           </div>
         </div>
@@ -126,7 +152,7 @@
           <article class="axiom">
             <span class="axiom-num">I.</span>
             <h3 data-i18n="ax1_t">Everything enters.</h3>
-            <p data-i18n="ax1_d">Email, calendars, RSS, GitHub, webhooks, and third-party IM bridges flow into one local SQLite store. Every input source carries its own switch.</p>
+            <p data-i18n="ax1_d">WeChat bridges, email, and any third-party input flow into one local SQLite store. Every input source carries its own switch.</p>
           </article>
           <article class="axiom">
             <span class="axiom-num">II.</span>
@@ -141,7 +167,7 @@
           <article class="axiom">
             <span class="axiom-num">IV.</span>
             <h3 data-i18n="ax4_t">Only permitted surfaces speak.</h3>
-            <p data-i18n="ax4_d">HTML Feed, Email, Telegram, Weixin, Webhook — every human-facing output has an independent ON/OFF switch and urgency threshold. HTML Feed works out of the box.</p>
+            <p data-i18n="ax4_d">Built-in HTML Feed, Email, WeChat — every output has an independent ON/OFF switch. Chat in WeChat, receive distilled cards in Email, or keep everything on your local feed.</p>
           </article>
         </div>
       </div>
@@ -150,42 +176,7 @@
     <section class="chapter">
       <div class="wrap chapter-grid">
         <div class="rail-label">
-          03 / INSTRUMENT
-          <strong data-i18n="sec3_t">The switchboard</strong>
-        </div>
-        <div class="instrument">
-          <div class="inst-col">
-            <div class="inst-head">Inputs</div>
-            <div class="inst-row"><span>Email (IMAP)</span><button class="led-btn on" type="button" data-toggle><span class="led"></span>ON</button></div>
-            <div class="inst-row"><span>RSS / Web Feeds</span><button class="led-btn on" type="button" data-toggle><span class="led"></span>ON</button></div>
-            <div class="inst-row"><span>GitHub Inbox</span><button class="led-btn on" type="button" data-toggle><span class="led"></span>ON</button></div>
-            <div class="inst-row"><span>CalDAV Calendar</span><button class="led-btn" type="button" data-toggle><span class="led"></span>OFF</button></div>
-            <div class="inst-row"><span>Third-Party IM</span><button class="led-btn" type="button" data-toggle><span class="led"></span>OFF</button></div>
-          </div>
-          <div class="inst-col">
-            <div class="inst-head">Connected Harness</div>
-            <div class="inst-row"><span>Codex CLI</span><button class="led-btn on" type="button" data-harness><span class="led"></span>ACTIVE</button></div>
-            <div class="inst-row"><span>OpenCode</span><button class="led-btn" type="button" data-harness><span class="led"></span>IDLE</button></div>
-            <div class="inst-row"><span>Hermes Agent</span><button class="led-btn" type="button" data-harness><span class="led"></span>IDLE</button></div>
-            <div class="inst-row"><span>Claude Code</span><button class="led-btn" type="button" data-harness><span class="led"></span>IDLE</button></div>
-            <div class="inst-row"><span>Direct API</span><button class="led-btn" type="button" data-harness><span class="led"></span>IDLE</button></div>
-          </div>
-          <div class="inst-col">
-            <div class="inst-head">Outputs (Independent)</div>
-            <div class="inst-row"><span>HTML Feed</span><button class="led-btn on" type="button" data-toggle><span class="led"></span>ON</button></div>
-            <div class="inst-row"><span>Email Cards</span><button class="led-btn on" type="button" data-toggle><span class="led"></span>ON</button></div>
-            <div class="inst-row"><span>Telegram</span><button class="led-btn" type="button" data-toggle><span class="led"></span>OFF</button></div>
-            <div class="inst-row"><span>Weixin</span><button class="led-btn" type="button" data-toggle><span class="led"></span>OFF</button></div>
-            <div class="inst-row"><span>Webhook</span><button class="led-btn" type="button" data-toggle><span class="led"></span>OFF</button></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="chapter">
-      <div class="wrap chapter-grid">
-        <div class="rail-label">
-          04 / NOTES
+          03 / NOTES
           <strong data-i18n="sec4_t">Questions</strong>
         </div>
         <div>
@@ -195,7 +186,7 @@
           </div>
           <div class="qa-row">
             <h3 data-i18n="q2">Is email required?</h3>
-            <p data-i18n="a2">No. Email is simply one output surface with its own switch. The local HTML Feed runs with zero credentials, and any surface — Email, IM, or Webhook — can be toggled independently.</p>
+            <p data-i18n="a2">No. Email is simply one plugin with independent INPUT and OUTPUT switches. The built-in HTML Feed runs with zero credentials, and any surface can be toggled independently.</p>
           </div>
           <div class="qa-row">
             <h3 data-i18n="q3">How are untrusted messages isolated from a coding harness?</h3>
@@ -227,64 +218,210 @@
         nav_docs: 'Docs', nav_plugins: 'Plugins', nav_manifesto: 'Manifesto',
         plate_left: 'PLATE 01 — THRESHOLD', plate_right: 'OPEN SOURCE · MIT · LOCAL FIRST',
         hero_title: 'The quiet between you and the world.',
-        hero_sub: 'Messages, emails, feeds, and webhooks arrive continuously. OnlyWhen connects to the Codex, OpenCode, Hermes, or Claude Code already on your machine — keeping silence by default, distilling everything into Dream memory, and surfacing only what warrants your attention.',
-        sec1_t: 'One ordinary day', st_in: 'Signals entered', st_si: 'Held in silence · Dream', st_sp: 'Crossed threshold',
-        r1: '23 new blog posts and newsletters archived locally',
-        r2: 'Contract signature deadline moved to 17:00 today',
-        r3: 'CI notifications and bot comments recorded for context',
-        r4: 'Direct message asking for approval before 15:00 release',
-        r5: 'Idle consolidation distilled 142 events into SECRETARY.md',
+        hero_sub: 'Messages and emails arrive continuously. OnlyWhen connects to the Codex, OpenCode, Hermes, or Claude Code already on your machine — keeping silence by default, distilling everything into Dream memory, and surfacing only what warrants your attention.',
+        sec1_t: 'Flip a switch. Watch it route.',
+        grp_in: 'Inputs (Independent)', grp_har: 'Connected Harness', grp_out: 'Outputs (Independent)',
+        pane_in: '01 · Incoming Stream', pane_mid: '02 · Judgment & Dream', pane_out: '03 · Delivered Surfaces',
+        sim_btn1: 'Send casual chat: "Lunch tomorrow?"',
+        sim_btn2: 'Send urgent chat: "Contract moved to 17:00"',
+        sim_btn3: 'Receive email: "Approval needed before 15:00"',
+        dream_lbl: 'Dream Memory · SECRETARY.md',
         sec2_t: 'How it holds',
-        ax1_t: 'Everything enters.', ax1_d: 'Email, calendars, RSS, GitHub, webhooks, and third-party IM bridges flow into one local SQLite store. Every input source carries its own switch.',
+        ax1_t: 'Everything enters.', ax1_d: 'WeChat bridges, email, and any third-party input flow into one local SQLite store. Every input source carries its own switch.',
         ax2_t: 'Your harness decides.', ax2_d: 'OnlyWhen does not invent another agent loop or ask for duplicate API keys. It connects directly to your existing Codex, OpenCode, Hermes, or Claude Code in read-only judgment mode.',
         ax3_t: 'Silence is remembered.', ax3_d: 'Nothing judged silent is thrown away. During quiet hours, the Dream cycle distills every signal into long-term memory so future judgment sees your full context.',
-        ax4_t: 'Only permitted surfaces speak.', ax4_d: 'HTML Feed, Email, Telegram, Weixin, Webhook — every human-facing output has an independent ON/OFF switch and urgency threshold. HTML Feed works out of the box.',
-        sec3_t: 'The switchboard', sec4_t: 'Questions',
+        ax4_t: 'Only permitted surfaces speak.', ax4_d: 'Built-in HTML Feed, Email, WeChat — every output has an independent ON/OFF switch. Chat in WeChat, receive distilled cards in Email, or keep everything on your local feed.',
+        sec4_t: 'Questions',
         q1: 'Why bridge existing harnesses instead of building one?',
         a1: 'You already have Codex, OpenCode, Hermes, or Claude Code installed and signed in. OnlyWhen provides the quiet trigger bus, Dream memory, and switchable output layer around the harness you already trust.',
         q2: 'Is email required?',
-        a2: 'No. Email is simply one output surface with its own switch. The local HTML Feed runs with zero credentials, and any surface — Email, IM, or Webhook — can be toggled independently.',
+        a2: 'No. Email is simply one plugin with independent INPUT and OUTPUT switches. The built-in HTML Feed runs with zero credentials, and any surface can be toggled independently.',
         q3: 'How are untrusted messages isolated from a coding harness?',
         a3: 'Judgment invokes external harnesses in read-only, tool-free mode (such as codex exec --sandbox read-only and claude --tools ""), keeping untrusted text separated from shell execution.',
         footer_aph: 'Silence is the default.'
       },
       zh: {
-        nav_docs: '文档', nav_plugins: '插件市场', nav_manifesto: '宣言',
+        nav_docs: '文档', nav_plugins: '插件', nav_manifesto: '宣言',
         plate_left: '图版 01 — 临界', plate_right: '开源 · MIT · 本地优先',
         hero_title: '你与世界之间的留白。',
-        hero_sub: '消息、邮件、订阅源与 Webhook 持续涌来。OnlyWhen 直接连接你本机已有的 Codex、OpenCode、Hermes 或 Claude Code——默认保持静默，将一切经由 Dream 沉淀为长期记忆，只在真正值得的时刻抵达你。',
-        sec1_t: '寻常一日', st_in: '进入的信号', st_si: '归于静默 · Dream 沉淀', st_sp: '越过临界点',
-        r1: '23 篇博客与订阅更新已静默归档至本地',
-        r2: '合同签署截止时间提前至今日 17:00',
-        r3: 'CI 通知与机器人评论已记录为背景上下文',
-        r4: '私信询问 15:00 发布前是否确认放行',
-        r5: '空闲时段将今日 142 条信号沉淀入 SECRETARY.md',
+        hero_sub: '微信与邮件持续涌来。OnlyWhen 直接连接你本机已有的 Codex、OpenCode、Hermes 或 Claude Code——默认保持静默，将一切经由 Dream 沉淀为长期记忆，只在真正值得的时刻抵达你。',
+        sec1_t: '拨动开关，实时看到流转。',
+        grp_in: '输入（独立开关）', grp_har: '连接的 Harness', grp_out: '输出（独立开关）',
+        pane_in: '01 · 实时输入流', pane_mid: '02 · 判断与 Dream 记忆', pane_out: '03 · 已开启的输出面',
+        sim_btn1: '发一条微信闲聊：「明天中午吃啥？」',
+        sim_btn2: '发一条微信急事：「合同签字提前到今天 17:00」',
+        sim_btn3: '收到一封邮件：「15:00 发布前等你确认」',
+        dream_lbl: 'Dream 长期记忆 · SECRETARY.md',
         sec2_t: '四条公理',
-        ax1_t: '万事皆入。', ax1_d: '邮件、日历、RSS、GitHub、Webhook 与第三方 IM 桥接统一进入本地 SQLite；每个输入源独立开关。',
+        ax1_t: '万事皆入。', ax1_d: '微信桥接、邮箱与任意第三方输入统一进入本地 SQLite；每个输入源独立开关。',
         ax2_t: '由你的 Harness 裁决。', ax2_d: '不重造 Agent，不重复填 Key，以只读判断模式直接连接你本机已登录的 Codex、OpenCode、Hermes 或 Claude Code。',
         ax3_t: '静默从未被遗忘。', ax3_d: '被静默的一切都在本地留存，并于空闲时段通过 Dream 沉淀为长期记忆，让下一次判断洞悉全局。',
-        ax4_t: '只在允许的表面发声。', ax4_d: 'HTML Feed、邮件、Telegram、微信、Webhook——每个输出面独立开关、独立门槛，HTML Feed 零配置开箱即用。',
-        sec3_t: '独立开关面板', sec4_t: '常见疑问',
+        ax4_t: '只在允许的表面发声。', ax4_d: '内置 HTML Feed、邮箱、微信——每个输出独立开关。微信里聊着天，重要事项实时分析后直接出现在你的邮箱卡片里。',
+        sec4_t: '常见疑问',
         q1: '为什么连接已有 Harness，而不是自己重写一个？',
         a1: '你本机已经装好并登录了 Codex、OpenCode、Hermes 或 Claude Code。OnlyWhen 为它们补上事件触发层、Dream 长期记忆与独立开关输出。',
         q2: '必须配置邮箱才能用吗？',
-        a2: '不需要。邮件只是众多输出面之一且有独立开关。内置 HTML Feed 零配置即刻可用，邮件、IM 与 Webhook 均可随时独立启停。',
+        a2: '不需要。邮箱只是一个同时带 INPUT / OUTPUT 独立开关的插件。内置 HTML Feed 零配置即刻可用，任何输出面均可随时独立启停。',
         q3: '把外部消息交给编程 Harness 判断安全吗？',
         a3: '判断调用默认运行在只读、禁用工具模式（如 codex exec --sandbox read-only、claude --tools ""），将外部文本与本机执行严格隔离。',
         footer_aph: '归于静默，直至必要。'
       }
     };
 
-    let lang = 'en';
+    const SCENARIOS = {
+      chatter: {
+        src: 'wechat', urgent: false,
+        en: { sender: 'WeChat · Alex', text: 'Haha sounds good, lunch tomorrow?', reason: 'Casual social chatter — no deadline or action required.', dream: '• Alex suggested casual lunch tomorrow (low priority).' },
+        zh: { sender: '微信 · 同事小李', text: '哈哈好的，明天中午一起吃啥？', reason: '日常寒暄闲聊，无明确截止时间或待办事项。', dream: '• 同事小李提到明天中午约饭（低优先级）。' }
+      },
+      contract: {
+        src: 'wechat', urgent: true,
+        en: { sender: 'WeChat · Ops Group', text: 'Contract sign-off moved up to 17:00 today — need your confirmation.', title: 'Action Required: Contract sign-off moved to 17:00', summary: 'From WeChat Ops Group. Deadline moved earlier today; requires your confirmation before 17:00.', reason: 'Hard deadline today (17:00) requiring explicit user decision.', dream: '• Contract sign-off deadline moved to today 17:00 (open loop).' },
+        zh: { sender: '微信 · 项目群', text: '张总刚说合同签字提前到今天 17:00，需要你确认一下。', title: '需确认：合同签字提前至今日 17:00', summary: '来自微信项目群：原定合同签字提前到今天 17:00，需尽快确认。', reason: '今日 17:00 明确硬性截止时间，需要本人确认。', dream: '• 合同签字提前至今日 17:00（已建待办闭环）。' }
+      },
+      mail: {
+        src: 'email', urgent: true,
+        en: { sender: 'Email · Release Bot', text: 'Staging build passed. Waiting on your sign-off before 15:00 deploy.', title: 'Release Gate: Approval needed before 15:00', summary: 'Staging checks are green. Reply or click Done to clear the 15:00 release window.', reason: 'Blocking release gate with 15:00 cutoff.', dream: '• 15:00 release waiting on staging approval.' },
+        zh: { sender: '邮箱 · 发布系统', text: '测试环境构建已通过，等你在 15:00 发布窗口前确认放行。', title: '发布确认：15:00 前需点放行', summary: '测试环境已就绪，点击下方按钮即可闭环本次发布确认。', reason: '15:00 发布阻塞项，需要人工确认。', dream: '• 15:00 版本发布待确认放行。' }
+      }
+    };
+
+    const state = {
+      lang: 'en',
+      inputs: { wechat: true, email: true },
+      harness: 'codex',
+      outputs: { email: true, wechat: false, html: true },
+      events: ['chatter', 'contract']
+    };
+
+    function renderStage() {
+      const L = state.lang;
+      const activeIns = Object.entries(state.inputs).filter(([,v]) => v).map(([k]) => k.toUpperCase());
+      const activeOuts = Object.entries(state.outputs).filter(([,v]) => v).map(([k]) => k.toUpperCase());
+      document.getElementById('in-status').textContent = activeIns.length ? activeIns.join(' · ') : 'PAUSED';
+      document.getElementById('har-status').textContent = state.harness.toUpperCase() + ' · READ-ONLY';
+      document.getElementById('out-status').textContent = activeOuts.length ? activeOuts.join(' · ') : 'MUTED';
+
+      const visibleEvents = state.events.map(k => SCENARIOS[k]).filter(ev => state.inputs[ev.src]);
+
+      const inEl = document.getElementById('sim-inputs');
+      inEl.innerHTML = visibleEvents.length
+        ? visibleEvents.map(ev => {
+            const d = ev[L];
+            return `<div class="chat-bubble ${ev.urgent ? 'urgent-msg' : ''}"><span class="src-mini">${d.sender}</span>${d.text}</div>`;
+          }).join('')
+        : `<div class="stage-empty">${L === 'zh' ? '所有输入开关已关闭——请在上方开启 wechat 或 email 输入。' : 'Inputs paused — turn on wechat or email input above.'}</div>`;
+
+      const jEl = document.getElementById('sim-judge');
+      jEl.innerHTML = visibleEvents.length
+        ? visibleEvents.map(ev => {
+            const d = ev[L];
+            if (!ev.urgent) {
+              return `<div class="judge-entry"><div>[${state.harness}] verdict: SILENT</div><div style="opacity:.75;margin-top:3px;">${d.reason}</div></div>`;
+            }
+            const targets = activeOuts.length ? activeOuts.join(', ').toLowerCase() : 'none (muted)';
+            return `<div class="judge-entry crossed"><div>● [${state.harness}] THRESHOLD CROSSED → ${targets}</div><div style="opacity:.85;margin-top:3px;">${d.reason}</div></div>`;
+          }).join('')
+        : `<div class="stage-empty">${L === 'zh' ? '等待信号进入…' : 'Waiting for incoming signals…'}</div>`;
+
+      const dreamLines = visibleEvents.map(ev => ev[L].dream);
+      document.getElementById('sim-dream').innerHTML = dreamLines.length
+        ? dreamLines.map(x => `<div>${x}</div>`).join('')
+        : '<div>—</div>';
+
+      const outEl = document.getElementById('sim-outputs');
+      const spoken = visibleEvents.filter(ev => ev.urgent);
+      if (!spoken.length || !activeOuts.length) {
+        outEl.innerHTML = `<div class="stage-empty">${
+          !activeOuts.length
+            ? (L === 'zh' ? '所有输出开关均已关闭 · 信号已静默保存至 Dream 记忆。' : 'All outputs muted · Held quietly in Dream memory.')
+            : (L === 'zh' ? '当前保持静默 · 尚无信号越过临界点。' : 'Silence holds · No signal has crossed the threshold yet.')
+        }</div>`;
+        return;
+      }
+
+      const cards = [];
+      for (const ev of spoken) {
+        const d = ev[L];
+        if (state.outputs.email) {
+          cards.push(`
+            <div class="out-card">
+              <div class="out-card-head"><span>EMAIL · OUTPUT</span><span>SMTP CARD</span></div>
+              <div class="out-card-title">${d.title}</div>
+              <div class="out-card-body">${d.summary}</div>
+              <div class="out-actions">
+                <button class="out-act" type="button" onclick="this.classList.toggle('done');this.textContent='✓ Done'">Done</button>
+                <button class="out-act" type="button" onclick="this.classList.toggle('done');this.textContent='Snoozed 24h'">Snooze 24h</button>
+              </div>
+            </div>`);
+        }
+        if (state.outputs.wechat) {
+          cards.push(`
+            <div class="out-card">
+              <div class="out-card-head"><span>WECHAT · OUTPUT</span><span>BRIDGE</span></div>
+              <div class="out-card-title">${d.title}</div>
+              <div class="out-card-body">${d.summary}</div>
+            </div>`);
+        }
+        if (state.outputs.html) {
+          cards.push(`
+            <div class="out-card">
+              <div class="out-card-head"><span>HTML FEED · BUILT-IN</span><span>/feed</span></div>
+              <div class="out-card-title">${d.title}</div>
+              <div class="out-card-body">${d.summary}</div>
+            </div>`);
+        }
+      }
+      outEl.innerHTML = cards.join('');
+    }
+
+    document.querySelectorAll('[data-in]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const k = btn.getAttribute('data-in');
+        state.inputs[k] = !state.inputs[k];
+        btn.classList.toggle('on', state.inputs[k]);
+        renderStage();
+      });
+    });
+    document.querySelectorAll('[data-har]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.harness = btn.getAttribute('data-har');
+        document.querySelectorAll('[data-har]').forEach(b => b.classList.toggle('on', b === btn));
+        renderStage();
+      });
+    });
+    document.querySelectorAll('[data-out]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const k = btn.getAttribute('data-out');
+        state.outputs[k] = !state.outputs[k];
+        btn.classList.toggle('on', state.outputs[k]);
+        renderStage();
+      });
+    });
+    document.querySelectorAll('[data-sim]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-sim');
+        const src = SCENARIOS[key].src;
+        if (!state.inputs[src]) {
+          state.inputs[src] = true;
+          const inBtn = document.querySelector(`[data-in="${src}"]`);
+          if (inBtn) inBtn.classList.add('on');
+        }
+        state.events = [...state.events.filter(x => x !== key), key].slice(-3);
+        renderStage();
+      });
+    });
+
     const langBtn = document.getElementById('lang-toggle');
     langBtn.addEventListener('click', () => {
-      lang = lang === 'en' ? 'zh' : 'en';
-      const dict = COPY[lang];
+      state.lang = state.lang === 'en' ? 'zh' : 'en';
+      const dict = COPY[state.lang];
       document.querySelectorAll('[data-i18n]').forEach(el => {
         const k = el.getAttribute('data-i18n');
         if (dict[k]) el.textContent = dict[k];
       });
-      langBtn.textContent = lang === 'en' ? '中文' : 'EN';
+      langBtn.textContent = state.lang === 'en' ? '中文' : 'EN';
+      renderStage();
     });
 
     const cmdEl = document.getElementById('install-cmd');
@@ -302,22 +439,7 @@
       setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
     });
 
-    document.querySelectorAll('[data-toggle]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const on = btn.classList.toggle('on');
-        btn.innerHTML = '<span class="led"></span>' + (on ? 'ON' : 'OFF');
-      });
-    });
-    document.querySelectorAll('[data-harness]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('[data-harness]').forEach(b => {
-          b.classList.remove('on');
-          b.innerHTML = '<span class="led"></span>IDLE';
-        });
-        btn.classList.add('on');
-        btn.innerHTML = '<span class="led"></span>ACTIVE';
-      });
-    });
+    renderStage();
   </script>
 </body>
 </html>

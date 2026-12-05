@@ -1,106 +1,26 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "updated": "2026-12-05",
   "plugins": [
     {
-      "id": "imap-inbox",
-      "name": "IMAP Inbox & Reply Sentinel",
-      "tier": "official",
-      "category": "Communication",
-      "description": "Single-connection UID incremental IMAP watcher + reply thread detector. Turns any proactive email into a multi-turn conversation.",
-      "install": "Included in core — configure [mail] in config.toml",
-      "protocol": "Standard IMAP4rev1 / SMTP"
+      "id": "email",
+      "name": "email",
+      "tier": "OFFICIAL",
+      "directions": ["INPUT", "OUTPUT"],
+      "input_desc": "Watches IMAP inbox and reply threads incrementally; persists every message for Dream memory.",
+      "output_desc": "Delivers distilled HTML cards with signed one-click action buttons via SMTP.",
+      "install": "Built-in · configure [mail] & [outputs.email]",
+      "protocol": "IMAP / SMTP"
     },
     {
-      "id": "caldav-reminders",
-      "name": "CalDAV Dual-Channel Reminders",
-      "tier": "official",
-      "category": "Calendar",
-      "description": "Single source of truth for reminders: writes VEVENT + VALARM to iCloud/CalDAV and synchronizes email alerts at lead_min.",
-      "install": "uv pip install -e '.[caldav]'",
-      "protocol": "RFC 4791 CalDAV"
-    },
-    {
-      "id": "rss_digest",
-      "name": "RSS & Atom Silence Digest",
-      "tier": "official",
-      "category": "Feeds",
-      "description": "Zero-dependency XML parser for RSS 2.0 and Atom feeds (HN, engineering blogs, newsletters), filtered by the Judgment Layer.",
-      "install": "Built-in — enable [plugins.rss_digest] in config.toml",
-      "protocol": "RSS 2.0 / Atom"
-    },
-    {
-      "id": "github_inbox",
-      "name": "GitHub Notifications Inbox",
-      "tier": "official",
-      "category": "Developer",
-      "description": "Polls GitHub REST API for review requests, mentions, and assigned issues with direct one-click Open PR buttons.",
-      "install": "Built-in — enable [plugins.github_inbox] + GITHUB_TOKEN",
-      "protocol": "GitHub REST API"
-    },
-    {
-      "id": "github_trending",
-      "name": "GitHub Trending Daily Card",
-      "tier": "official",
-      "category": "Developer",
-      "description": "Deterministic daily HTML card of top trending repositories — zero LLM tokens spent.",
-      "install": "Built-in — enable [plugins.github_trending] in config.toml",
-      "protocol": "Public HTTPS"
-    },
-    {
-      "id": "cert",
-      "name": "Study & Exam Countdown Gate",
-      "tier": "official",
-      "category": "Personal",
-      "description": "Daily focused study reminder with exam countdowns and last-7-day logistics nudges.",
-      "install": "Built-in — enable [plugins.cert] in config.toml",
-      "protocol": "Local TOML Schedule"
-    },
-    {
-      "id": "local-chat-bridge",
-      "name": "Local SQLite Chat Bridge (3rd-Party)",
-      "tier": "community",
-      "category": "Third-Party Bridge",
-      "description": "Independent third-party adapter for reading user-maintained local SQLite chat archives (e.g., local IM/WeChat exports). Decryption & extraction stay strictly outside OnlyWhen core.",
-      "install": "owhen plugin install onlywhen-plugin-local-chat-bridge",
-      "protocol": "External Package · User-Managed Local SQLite",
-      "disclaimer": "Third-party community plugin. OnlyWhen core does not ship any proprietary client decryption or reverse-engineering code."
-    },
-    {
-      "id": "linear-nudges",
-      "name": "Linear Issues & Cycle Nudges",
-      "tier": "community",
-      "category": "Developer",
-      "description": "Surfaces overdue Linear issues, blocked PRs, and cycle deadlines only when action is required.",
-      "install": "owhen plugin install onlywhen-plugin-linear",
-      "protocol": "Linear GraphQL API"
-    },
-    {
-      "id": "notion-deadlines",
-      "name": "Notion Database Deadlines",
-      "tier": "community",
-      "category": "Productivity",
-      "description": "Watches Notion task databases for approaching due dates and syncs open loops bidirectionally.",
-      "install": "owhen plugin install onlywhen-plugin-notion",
-      "protocol": "Notion Official API"
-    },
-    {
-      "id": "slack-mentions",
-      "name": "Slack Mentions & DM Filter",
-      "tier": "community",
-      "category": "Communication",
-      "description": "Filters Slack workspace mentions through the Silence-First Judgment Layer so only genuine asks reach your inbox.",
-      "install": "owhen plugin install onlywhen-plugin-slack",
-      "protocol": "Slack Web API"
-    },
-    {
-      "id": "feishu-open",
-      "name": "Feishu / Lark Open API",
-      "tier": "community",
-      "category": "Communication",
-      "description": "Collects approvals, calendar invites, and direct mentions via official Feishu/Lark Open Platform APIs.",
-      "install": "owhen plugin install onlywhen-plugin-feishu",
-      "protocol": "Feishu Open API"
+      "id": "wechat",
+      "name": "wechat",
+      "tier": "3RD-PARTY",
+      "directions": ["INPUT", "OUTPUT"],
+      "input_desc": "Ingests chat deltas from a user-managed local bridge into the Judgment Layer and Dream memory.",
+      "output_desc": "Sends approved messages via an external sender command when output switch is ON.",
+      "install": "External bridge · zero decryption code in OnlyWhen core",
+      "protocol": "Local Bridge / Webhook"
     }
   ]
 }

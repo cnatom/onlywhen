@@ -163,9 +163,12 @@ def test_plugin_cli_list_and_marketplace_registry(tmp_path: Path, capsys) -> Non
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] is True
     names = {p["name"] for p in out["plugins"]}
-    assert {"rss_digest", "github_inbox", "github_trending"}.issubset(names)
+    assert names == {"email", "wechat"}
+    for item in out["plugins"]:
+        assert item["directions"] == ["INPUT", "OUTPUT"]
 
     registry_path = Path(__file__).resolve().parents[1] / "site" / "registry" / "plugins.json"
     reg = json.loads(registry_path.read_text(encoding="utf-8"))
+    assert {p["name"] for p in reg["plugins"]} == {"email", "wechat"}
     tiers = {p["tier"] for p in reg["plugins"]}
-    assert tiers == {"official", "community"}
+    assert tiers == {"OFFICIAL", "3RD-PARTY"}

@@ -383,12 +383,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.plugin_cmd == "list":
             items = [
                 {
-                    "name": p.name,
-                    "enabled": p.is_enabled(cfg.plugins.get(p.name, {})),
-                    "deterministic": bool(p.deterministic_kinds),
-                }
-                for p in orch.plugins
+                    "name": "email",
+                    "directions": ["INPUT", "OUTPUT"],
+                    "tier": "OFFICIAL",
+                    "input_enabled": bool(cfg.mail.imap_host and cfg.mail.imap_user),
+                    "output_enabled": orch.switchboard.is_enabled("email"),
+                },
+                {
+                    "name": "wechat",
+                    "directions": ["INPUT", "OUTPUT"],
+                    "tier": "3RD-PARTY",
+                    "input_enabled": bool(cfg.plugins.get("wechat", {}).get("enabled", False)),
+                    "output_enabled": orch.switchboard.is_enabled("weixin"),
+                },
             ]
+            # Also include any installed third-party entry-point plugins
+            builtin_private = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert", "wechat"}
+            for p in orch.plugins:
+                if p.name not in builtin_private:
+                    items.append(
+                        {
+                            "name": p.name,
+                            "directions": ["INPUT"],
+                            "tier": "3RD-PARTY",
+                            "input_enabled": p.is_enabled(cfg.plugins.get(p.name, {})),
+                            "output_enabled": False,
+                        }
+                    )
             _dump({"ok": True, "plugins": items})
             return 0
         if args.plugin_cmd == "install":
