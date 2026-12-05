@@ -1,16 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#8c1d14"/>
-  <rect x="72" y="64" width="1056" height="502" fill="none" stroke="rgba(244,241,234,0.28)" stroke-width="1"/>
-  <g stroke="rgba(244,241,234,0.24)" stroke-width="1">
-    <line x1="120" y1="220" x2="540" y2="315"/>
-    <line x1="120" y1="255" x2="540" y2="315"/>
-    <line x1="120" y1="290" x2="540" y2="315"/>
-    <line x1="120" y1="340" x2="540" y2="315"/>
-    <line x1="120" y1="375" x2="540" y2="315"/>
-    <line x1="120" y1="410" x2="540" y2="315"/>
-  </g>
-  <rect x="540" y="185" width="4" height="260" fill="#f4f1ea"/>
-  <line x1="544" y1="315" x2="1080" y2="315" stroke="#f4f1ea" stroke-width="2.5"/>
-  <text x="120" y="148" fill="#f4f1ea" font-family="Oswald, Impact, sans-serif" font-size="56" font-weight="600" letter-spacing="4">ONLYWHEN</text>
-  <text x="120" y="510" fill="rgba(244,241,234,0.86)" font-family="Georgia, serif" font-style="italic" font-size="34">The Quiet Between You and the World.</text>
+  <rect width="1200" height="630" fill="#0b0a09"/>
+  <line x1="96" y1="340" x2="1104" y2="340" stroke="#efece4" stroke-opacity="0.28" stroke-width="1.5"/>
+  <circle cx="720" cy="340" r="9" fill="#c83e2b"/>
+  <circle cx="720" cy="340" r="22" fill="#c83e2b" fill-opacity="0.18"/>
+  <text x="96" y="136" fill="#efece4" fill-opacity="0.45" font-family="monospace" font-size="16" letter-spacing="4">ONLYWHEN · PLATE 01</text>
+  <text x="96" y="275" fill="#efece4" font-family="Georgia, serif" font-size="68">The quiet between you and the world.</text>
+  <text x="96" y="425" fill="#efece4" fill-opacity="0.65" font-family="sans-serif" font-size="24">Connects to Codex, OpenCode, Hermes, or Claude Code · Switchable outputs · Dream memory</text>
 </svg>

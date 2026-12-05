@@ -11,7 +11,7 @@
   <nav class="nav">
     <div class="nav-inner">
       <a class="nav-brand" href="./">
-        <svg class="nav-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="10.75" y="4" width="2.5" height="16" fill="currentColor"/></svg>
+        <span class="seal-dot" aria-hidden="true"></span>
         OnlyWhen
       </a>
       <div class="nav-links">
@@ -21,14 +21,14 @@
         <a href="https://github.com/cnatom/onlywhen" target="_blank" rel="noreferrer">GitHub</a>
       </div>
       <div class="nav-actions">
-        <a class="btn btn-solid" href="./#install">Install</a>
+        <a class="pill-btn" href="./#install">Install</a>
       </div>
     </div>
   </nav>
 
   <main class="wrap" style="padding-top: 64px; padding-bottom: 96px;">
     <div class="prose">
-      <div class="eyebrow" style="color: var(--field);">PLUGIN REGISTRY</div>
+      <div class="eyebrow" style="color: var(--seal);">PLUGIN REGISTRY</div>
       <h1>Inputs &amp; Extensions</h1>
       <p>Official core plugins use open protocols only (IMAP, CalDAV, RSS/Atom, GitHub REST, Webhooks). Third-party adapters — including local desktop IM bridges — live in independent repositories and install via Python entry points (<code>tomcat.plugins</code>).</p>
 
@@ -40,11 +40,11 @@ owhen plugin install &lt;package-or-git-url&gt;</code></pre>
     </div>
   </main>
 
-  <footer class="site-footer">
+  <footer class="colophon">
     <div class="wrap">
-      <div class="footer-meta">
+      <div class="colophon-grid">
         <span>OnlyWhen — Silence Is the Default.</span>
-        <div class="footer-links">
+        <div class="colophon-links">
           <a href="./">Home</a>
           <a href="docs/">Docs</a>
           <a href="manifesto.html">Manifesto</a>
