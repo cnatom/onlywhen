@@ -31,7 +31,21 @@ Most AI assistants are **reactive chatbots** — you have to open another app an
 
 ---
 
-## Try It in 30 Seconds (Zero Config, Zero API Keys)
+## One-Line Install (Opens 3-Input Browser Setup Wizard)
+
+No `git`, `venv`, or manual SMTP port lookup required — pick your email/LLM provider preset, enter 3 credentials, click **Test**, and click **Install Background Service**:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/cnatom/tomcat/main/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/cnatom/tomcat/main/install.ps1 | iex
+```
+
+### Or Try in 30 Seconds (Zero Config, Zero API Keys)
 
 ```bash
 git clone https://github.com/cnatom/tomcat.git && cd tomcat

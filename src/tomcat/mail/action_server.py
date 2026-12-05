@@ -11,10 +11,13 @@ from pathlib import Path
 from typing import Any
 
 from tomcat.core.store import Store
+from tomcat.doctor import run_doctor, send_welcome_email
 from tomcat.mail.actions import ActionTokenService
 from tomcat.mail.dashboard import DASHBOARD_HTML
+from tomcat.presets import MAIL_PRESETS, MODEL_PRESETS, apply_web_setup
 from tomcat.scheduling.reminders import ReminderService
 from tomcat.scheduling.timers import TimerService
+from tomcat.service import install_services
 
 _PROXY_HEADERS = ("x-forwarded-for", "cf-connecting-ip", "x-real-ip", "forwarded")
 
@@ -96,6 +99,7 @@ def make_handler(
     timers: TimerService | None = None,
     memory_path: Path | None = None,
     state_dir: Path | None = None,
+    home: Path | None = None,
     tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
     demo_inbox: list[dict[str, Any]] | None = None,
     logger: logging.Logger | None = None,
@@ -138,6 +142,20 @@ def make_handler(
                 if not self._require_local():
                     return
                 self._send(200, DASHBOARD_HTML.encode("utf-8"))
+                return
+            if path == "/api/setup/presets":
+                if not self._require_local():
+                    return
+                configured = bool(home and (home / "config" / "config.toml").is_file())
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "configured": configured,
+                        "mail_presets": MAIL_PRESETS,
+                        "model_presets": MODEL_PRESETS,
+                    },
+                )
                 return
             if path == "/api/overview":
                 if not self._require_local():
@@ -253,6 +271,44 @@ def make_handler(
                     memory_path.write_text(content, encoding="utf-8")
                     self._send_json(200, {"ok": True, "chars": len(content)})
                     return
+                if path == "/api/setup/save":
+                    if home is None:
+                        self._send_json(400, {"ok": False, "error": "home not configured"})
+                        return
+                    cfg = apply_web_setup(home, body)
+                    self._send_json(200, {"ok": True, "home": str(cfg.paths.home)})
+                    return
+                if path == "/api/setup/verify":
+                    if home is None:
+                        self._send_json(400, {"ok": False, "error": "home not configured"})
+                        return
+                    from tomcat.agent.runner import build_runner
+                    from tomcat.config import load_config
+                    from tomcat.scheduling.calendar_caldav import CalDAVCalendarProvider
+
+                    cfg = load_config(home=home)
+                    cal = CalDAVCalendarProvider(cfg.calendar, cfg.tz, home=home) if cfg.calendar.enabled else None
+                    rep = run_doctor(cfg, store, runner=build_runner(cfg.model), calendar=cal, verify=True)
+                    self._send_json(200, {"ok": True, "verify": rep.get("verify", {})})
+                    return
+                if path == "/api/setup/welcome":
+                    if home is None:
+                        self._send_json(400, {"ok": False, "error": "home not configured"})
+                        return
+                    from tomcat.config import load_config
+                    from tomcat.mail.transport import SMTPTransport
+
+                    cfg = load_config(home=home)
+                    res = send_welcome_email(cfg, SMTPTransport(cfg.mail, cfg.persona.bot_name), tokens)
+                    self._send_json(200, res)
+                    return
+                if path == "/api/setup/install-service":
+                    if home is None:
+                        self._send_json(400, {"ok": False, "error": "home not configured"})
+                        return
+                    res = install_services(home, dry_run=bool(body.get("dry_run", False)))
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
                 self._send_json(404, {"ok": False, "error": "unknown api endpoint"})
             except Exception as exc:
                 self._send_json(400, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
@@ -270,6 +326,7 @@ def serve_actions(
     timers: TimerService | None = None,
     memory_path: Path | None = None,
     state_dir: Path | None = None,
+    home: Path | None = None,
     tz: dt.timezone = dt.timezone(dt.timedelta(hours=8)),
     demo_inbox: list[dict[str, Any]] | None = None,
     logger: logging.Logger | None = None,
@@ -281,6 +338,7 @@ def serve_actions(
         timers=timers,
         memory_path=memory_path,
         state_dir=state_dir,
+        home=home,
         tz=tz,
         demo_inbox=demo_inbox,
         logger=logger,

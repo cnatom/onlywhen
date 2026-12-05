@@ -102,3 +102,49 @@ def test_github_notifications_parser_and_plugin_discovery(store: Store) -> None:
     names = {p.name for p in discover_plugins()}
     assert {"rss_digest", "github_inbox", "github_trending"}.issubset(names)
     _ = dt.datetime.now()
+
+
+def test_web_setup_presets_and_save_api(tmp_path: Path) -> None:
+    from tomcat.config import load_config
+    from tomcat.mail.actions import ActionTokenService
+
+    store = Store(tmp_path / ".state" / "tomcat.sqlite3")
+    tokens = ActionTokenService(store, base_url="http://127.0.0.1:0")
+    server = serve_actions("127.0.0.1", 0, store, tokens, home=tmp_path)
+    port = server.server_address[1]
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/setup/presets", timeout=5) as resp:
+            presets = json.loads(resp.read().decode("utf-8"))
+            assert presets["configured"] is False
+            assert "qq" in presets["mail_presets"]
+            assert "deepseek" in presets["model_presets"]
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/setup/save",
+            data=json.dumps(
+                {
+                    "mail_preset": "qq",
+                    "model_preset": "deepseek",
+                    "email": "user@qq.com",
+                    "mail_password": "auth-code-16",
+                    "api_key": "sk-ds-test",
+                    "user_name": "Alex",
+                    "enable_imap": True,
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert json.loads(resp.read().decode("utf-8"))["ok"] is True
+
+        cfg = load_config(home=tmp_path)
+        assert cfg.mail.smtp_host == "smtp.qq.com"
+        assert cfg.mail.smtp_port == 465
+        assert cfg.model.base_url == "https://api.deepseek.com/v1"
+        assert cfg.model.model == "deepseek-chat"
+    finally:
+        server.shutdown()
+        server.server_close()

@@ -103,6 +103,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <button class="tab" id="tab-timers" onclick="switchTab('timers', this)">Timers</button>
     <button class="tab" id="tab-decisions" onclick="switchTab('decisions', this)">Decisions</button>
     <button class="tab" id="tab-memory" onclick="switchTab('memory', this)">Memory</button>
+    <button class="tab" id="tab-setup" onclick="switchTab('setup', this)">Quick Setup</button>
   </div>
 
   <section id="p-inbox" class="panel">
@@ -142,6 +143,51 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button class="btn primary" id="btn-save-mem" onclick="saveMemory()">Save Memory</button>
     </div>
     <textarea id="mem-text" placeholder="SECRETARY.md content..."></textarea>
+  </section>
+
+  <section id="p-setup" class="panel">
+    <div class="title" style="margin-bottom:6px;" id="setup-title">3-Input Quick Setup</div>
+    <div class="meta" style="margin-bottom:16px;" id="setup-sub">Pick your email &amp; model presets, enter 3 credentials, and click Test.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px;">
+      <div>
+        <div class="meta">Email Provider / 邮箱服务商</div>
+        <select id="su-mail-preset" style="width:100%;margin-top:4px;" onchange="onPresetChange()"></select>
+      </div>
+      <div>
+        <div class="meta">LLM Provider / 模型服务商</div>
+        <select id="su-model-preset" style="width:100%;margin-top:4px;"></select>
+      </div>
+      <div>
+        <div class="meta">Your Email / 邮箱地址</div>
+        <input id="su-email" type="email" placeholder="you@icloud.com" style="width:100%;margin-top:4px;">
+      </div>
+      <div>
+        <div class="meta">App Password / 邮箱授权码</div>
+        <input id="su-mail-pass" type="password" placeholder="16-char app password" style="width:100%;margin-top:4px;">
+      </div>
+      <div>
+        <div class="meta">LLM API Key</div>
+        <input id="su-api-key" type="password" placeholder="sk-..." style="width:100%;margin-top:4px;">
+      </div>
+      <div>
+        <div class="meta">Your Name / 怎么称呼你</div>
+        <input id="su-name" placeholder="Alex" style="width:100%;margin-top:4px;">
+      </div>
+    </div>
+    <div id="su-hint" class="meta" style="padding:10px 12px;background:#f5f8ff;border-left:3px solid #0a66c2;border-radius:8px;margin-bottom:14px;"></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;">
+      <label><input type="checkbox" id="su-imap" checked> Enable Inbox Watcher</label>
+      <label><input type="checkbox" id="su-caldav"> Enable iCloud CalDAV Reminders</label>
+      <label><input type="checkbox" id="su-gh"> Daily GitHub Trending</label>
+      <label><input type="checkbox" id="su-autoupd" checked> Auto-Update from GitHub</label>
+    </div>
+    <div class="btns">
+      <button class="btn primary" onclick="saveSetup()">1. Save Config</button>
+      <button class="btn" onclick="verifySetup()">2. Test Connections</button>
+      <button class="btn" onclick="sendWelcome()">3. Send Welcome Card</button>
+      <button class="btn" onclick="installSvc()">4. Install Background Service</button>
+    </div>
+    <pre id="su-out" style="margin-top:14px;padding:12px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;font-size:12px;overflow:auto;display:none;"></pre>
   </section>
 </div>
 <div id="toast" class="toast"></div>
@@ -314,8 +360,60 @@ async function voteDecision(id, vote) {
 async function saveMemory() {
   try { await api('/api/memory', { content: document.getElementById('mem-text').value }); toast('Saved & backed up'); loadAll(); } catch (err) { toast(err.message); }
 }
+let setupPresets = null;
+async function loadSetupPresets() {
+  try {
+    setupPresets = await api('/api/setup/presets');
+    const ms = document.getElementById('su-mail-preset');
+    ms.innerHTML = Object.entries(setupPresets.mail_presets).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
+    const ls = document.getElementById('su-model-preset');
+    ls.innerHTML = Object.entries(setupPresets.model_presets).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
+    onPresetChange();
+    if (!setupPresets.configured && window.location.hash === '#setup') {
+      switchTab('setup', document.getElementById('tab-setup'));
+    }
+  } catch (_) {}
+}
+function onPresetChange() {
+  if (!setupPresets) return;
+  const k = document.getElementById('su-mail-preset').value;
+  const p = setupPresets.mail_presets[k];
+  document.getElementById('su-hint').textContent = p ? (lang === 'zh' ? p.hint_zh : p.hint_en) : '';
+}
+function showSetupOut(obj) {
+  const el = document.getElementById('su-out');
+  el.style.display = 'block';
+  el.textContent = JSON.stringify(obj, null, 2);
+}
+async function saveSetup() {
+  try {
+    const res = await api('/api/setup/save', {
+      mail_preset: document.getElementById('su-mail-preset').value,
+      model_preset: document.getElementById('su-model-preset').value,
+      email: document.getElementById('su-email').value,
+      mail_password: document.getElementById('su-mail-pass').value,
+      api_key: document.getElementById('su-api-key').value,
+      user_name: document.getElementById('su-name').value || 'User',
+      enable_imap: document.getElementById('su-imap').checked,
+      enable_caldav: document.getElementById('su-caldav').checked,
+      enable_github_trending: document.getElementById('su-gh').checked,
+      auto_update: document.getElementById('su-autoupd').checked
+    });
+    showSetupOut(res); toast('Config saved!');
+  } catch (e) { toast(e.message); }
+}
+async function verifySetup() {
+  try { toast('Testing...'); const res = await api('/api/setup/verify', {}); showSetupOut(res); toast('Verify finished'); } catch (e) { toast(e.message); }
+}
+async function sendWelcome() {
+  try { const res = await api('/api/setup/welcome', {}); showSetupOut(res); toast('Welcome card sent!'); } catch (e) { toast(e.message); }
+}
+async function installSvc() {
+  try { const res = await api('/api/setup/install-service', {}); showSetupOut(res); toast('Background services installed!'); } catch (e) { toast(e.message); }
+}
 applyLang();
 loadAll();
+loadSetupPresets();
 </script>
 </body>
 </html>

@@ -10,6 +10,20 @@
 
 ---
 
+## 一条命令安装（自动弹出浏览器 3 步配置页）
+
+无需懂 `git`、`venv` 或查 SMTP/IMAP 端口：下拉选邮箱（iCloud / QQ / 163 / Gmail / Outlook）和模型（DeepSeek / OpenAI / 硅基流动 / Ollama），只填 **邮箱 + 授权码 + API Key** 三个空，点测试并一键开启后台常驻：
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/cnatom/tomcat/main/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/cnatom/tomcat/main/install.ps1 | iex
+```
+
 ## 30 秒零配置体验（无需邮箱、无需 API Key）
 
 ```bash

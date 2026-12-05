@@ -99,6 +99,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--only-inbox", action="store_true", help="Only watch primary inbox")
     p_watch.add_argument("--only-reply", action="store_true", help="Only watch reply mailbox")
 
+    # setup (browser 3-input setup wizard)
+    p_setup = sub.add_parser("setup", help="Open the 3-input browser Setup Wizard at /ui#setup")
+    p_setup.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+
     # action-server
     sub.add_parser("action-server", help="Run local HTTP callback server & /ui dashboard")
 
@@ -239,7 +243,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         _dump(res)
         return 0 if res.get("ok") else 1
 
-    if args.cmd == "action-server":
+    if args.cmd in ("action-server", "setup"):
+        import webbrowser
+
         server = serve_actions(
             cfg.mail.action_host,
             cfg.mail.action_port,
@@ -249,14 +255,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             timers=orch.timers,
             memory_path=cfg.secretary_memory_path,
             state_dir=cfg.paths.state_dir,
+            home=cfg.paths.home,
             tz=cfg.tz,
             logger=orch.logger,
         )
-        orch.logger.info(
-            "action_server_listening http://%s:%d (dashboard: /ui)",
-            cfg.mail.action_host,
-            cfg.mail.action_port,
-        )
+        url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/ui"
+        if args.cmd == "setup":
+            url += "#setup"
+            if not args.no_browser:
+                try:
+                    webbrowser.open(url)
+                except Exception:
+                    pass
+        orch.logger.info("action_server_listening %s", url)
+        if sys.stdout is not None and args.cmd == "setup":
+            print(f"\n🐱 Tom Cat Setup Wizard running at {url}\n   Press Ctrl+C when finished.\n")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
