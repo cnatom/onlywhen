@@ -21,6 +21,8 @@ from tomcat.updater import apply_update, check_for_updates, find_repo_root
 
 
 def _dump(data: Any) -> None:
+    if sys.stdout is None:
+        return
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 

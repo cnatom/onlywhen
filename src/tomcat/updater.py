@@ -10,6 +10,7 @@ Safely tracks upstream commits on ``origin/<branch>``:
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,8 @@ from typing import Any
 
 from tomcat.config import Config
 from tomcat.core.store import Store
+
+_NO_WINDOW: dict[str, Any] = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 
 class UpdateError(RuntimeError):
@@ -33,6 +36,7 @@ def _run_git(repo_dir: Path, *args: str, timeout: int = 30) -> subprocess.Comple
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
+        **_NO_WINDOW,
     )
 
 
@@ -100,6 +104,7 @@ def _reinstall_package(repo_dir: Path) -> tuple[bool, str]:
         encoding="utf-8",
         errors="replace",
         timeout=120,
+        **_NO_WINDOW,
     )
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout).strip()[-400:]

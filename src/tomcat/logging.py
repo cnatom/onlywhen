@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 
 
@@ -11,9 +12,12 @@ def get_logger(name: str = "tomcat", log_file: Path | None = None) -> logging.Lo
     if not logger.handlers:
         logger.setLevel(logging.INFO)
         fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
-        stream = logging.StreamHandler()
-        stream.setFormatter(fmt)
-        logger.addHandler(stream)
+        if sys.stderr is not None:
+            stream = logging.StreamHandler()
+            stream.setFormatter(fmt)
+            logger.addHandler(stream)
+        else:
+            logger.addHandler(logging.NullHandler())
     if log_file is not None:
         resolved = str(log_file.resolve())
         has_file = any(

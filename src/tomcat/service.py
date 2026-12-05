@@ -103,7 +103,12 @@ def render_service_files(
                 "Tom Cat local action server & dashboard", py, home, "action-server"
             ),
         }
-    # Windows PowerShell script
+    # Windows PowerShell script — prefer pythonw.exe to avoid flashing console windows
+    win_py = Path(py)
+    if win_py.name.lower() == "python.exe":
+        cand = win_py.with_name("pythonw.exe")
+        if cand.exists() or target_os == "windows":
+            py = str(cand)
     ps = (
         f'$ErrorActionPreference = "Stop"\n'
         f'$py = "{py}"\n'

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+from typing import Any
 
 from tomcat.config import ChannelsConfig
 from tomcat.mail.render import plain_for_chat
@@ -21,6 +23,7 @@ class WeixinNotifier:
         if not self.is_configured():
             raise RuntimeError("Weixin notifier is not configured")
         msg = f"【{subject}】\n{plain_for_chat(text, limit=1800)}" if subject else plain_for_chat(text, limit=1800)
+        kw: dict[str, Any] = {"creationflags": 0x08000000} if os.name == "nt" else {}
         proc = subprocess.run(
             [*self.config.weixin_sender_cmd, self.config.weixin_chat, msg],
             capture_output=True,
@@ -28,6 +31,7 @@ class WeixinNotifier:
             encoding="utf-8",
             errors="replace",
             timeout=30,
+            **kw,
         )
         if proc.returncode != 0:
             raise RuntimeError(f"weixin sender failed: {(proc.stderr or proc.stdout)[:300]}")

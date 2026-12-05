@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import time
 from collections.abc import Callable
@@ -47,6 +48,7 @@ class ConversationEngine:
         user_text = f"主题：{subject}\n\n上一条消息摘要：\n{original}\n\n用户最新回复：\n{user_msg}"
 
         if self.config.model.converse_cmd:
+            kw: dict[str, Any] = {"creationflags": 0x08000000} if os.name == "nt" else {}
             proc = subprocess.run(
                 [*self.config.model.converse_cmd, user_text],
                 capture_output=True,
@@ -54,6 +56,7 @@ class ConversationEngine:
                 encoding="utf-8",
                 errors="replace",
                 timeout=max(60, self.config.model.budget_sec),
+                **kw,
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 return proc.stdout.strip()

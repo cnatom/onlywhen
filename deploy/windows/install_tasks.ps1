@@ -10,7 +10,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$PythonExe = Join-Path $RepoPath ".venv\Scripts\python.exe"
+$PythonwExe = Join-Path $RepoPath ".venv\Scripts\pythonw.exe"
+$PythonExe = if (Test-Path $PythonwExe) { $PythonwExe } else { Join-Path $RepoPath ".venv\Scripts\python.exe" }
 if (-not (Test-Path $PythonExe)) {
     throw "Virtualenv python not found at $PythonExe. Run 'uv venv && uv pip install -e .' first."
 }

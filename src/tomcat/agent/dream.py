@@ -199,8 +199,13 @@ class DreamCycle:
             kwargs["creationflags"] = 0x08000000 | 0x00000008  # CREATE_NO_WINDOW | DETACHED_PROCESS
         else:
             kwargs["start_new_session"] = True
+        py = sys.executable
+        if os.name == "nt":
+            cand = Path(py).with_name("pythonw.exe")
+            if cand.exists():
+                py = str(cand)
         subprocess.Popen(
-            [sys.executable, "-m", "tomcat.cli", "dream", "run"],
+            [py, "-m", "tomcat.cli", "dream", "run"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             stdin=subprocess.DEVNULL,
