@@ -70,19 +70,26 @@ def subprocess_hidden_kwargs() -> dict[str, Any]:
 
 
 def probe_version(binary: str, args: list[str] | None = None, timeout: int = 5) -> str:
-    """Best-effort CLI version probe."""
+    """Best-effort CLI version probe (returns empty string if binary fails)."""
     try:
         proc = subprocess.run(
             [binary, *(args or ["--version"])],
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=timeout,
             **subprocess_hidden_kwargs(),
         )
-        out = (proc.stdout or proc.stderr or "").strip()
-        return out.splitlines()[0][:80] if out else ""
+        if proc.returncode != 0:
+            return ""
+        raw = proc.stdout or proc.stderr or b""
+        try:
+            out = raw.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            out = raw.decode("gbk", errors="replace").strip()
+        first = out.splitlines()[0].strip() if out else ""
+        # Reject obvious Windows/shell error paths or replacement chars
+        if not first or "\ufffd" in first or ":\\" in first:
+            return ""
+        return first[:80]
     except Exception:
         return ""
 

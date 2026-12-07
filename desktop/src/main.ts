@@ -1099,7 +1099,7 @@ async function renderMarketplace(detail: HTMLElement) {
   }
 
   // Marketplace grid view
-  const cats = ["全部", "即时通讯", "邮件与效率", "开发者"];
+  const cats = ["全部", "即时通讯", "邮件与效率"];
   const q = marketplaceQuery.trim().toLowerCase();
   const filtered = list.filter((p) => {
     if (marketplaceCat !== "全部" && p.category !== marketplaceCat) return false;
@@ -2030,8 +2030,8 @@ function renderEngineDetail(harData: any) {
                   }
                 </div>
                 <div class="mkt-card-foot">
-                  <span>${esc(statusTxt)}</span>
-                  <span>${c.installed ? (c.visible_in_sidebar !== false ? "左侧已显示" : "左侧已隐藏") : esc(c.install_hint || "")}</span>
+                  <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(statusTxt)}</span>
+                  <span style="flex-shrink:0;">${c.installed ? (c.visible_in_sidebar !== false ? "左侧已显示" : "左侧已隐藏") : esc(c.install_hint || "")}</span>
                 </div>
               </div>`;
             })

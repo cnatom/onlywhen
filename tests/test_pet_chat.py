@@ -57,15 +57,12 @@ def test_loop_archive_restore_and_permanent_delete(tmp_path: Path) -> None:
 
 
 def test_plugin_marketplace_catalog_and_install(tmp_path: Path) -> None:
-    from tomcat.plugins.catalog import install_marketplace_plugin, list_marketplace
+    from tomcat.plugins.catalog import list_marketplace
 
-    store = Store(tmp_path / "state.sqlite3")
     items = list_marketplace(installed_ids={"email", "wechat"}, enabled_ids={"wechat"})
-    assert any(x["id"] == "feishu" and not x["installed"] for x in items)
-
-    code, resp = install_marketplace_plugin("feishu", store=store)
-    assert code == 200 and resp["ok"] is True
-    assert "feishu" in (store.get("installed_plugins") or [])
+    ids = {x["id"] for x in items}
+    assert ids == {"wechat", "email"}
+    assert all(x["installed"] for x in items)
 
 
 def test_engine_vision_detection_and_pet_message_images(tmp_path: Path) -> None:
