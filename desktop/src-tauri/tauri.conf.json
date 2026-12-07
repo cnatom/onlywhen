@@ -46,6 +46,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": [
+      "binaries/owhen-engine"
+    ],
     "icon": [
       "icons/icon.png"
     ]

@@ -240,6 +240,11 @@ class WeChatPlugin:
     deterministic_kinds: frozenset[str] = frozenset()
 
     def get_ui_dir(self) -> Path:
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            frozen = Path(meipass) / "tomcat" / "plugins" / "wechat" / "ui"
+            if frozen.is_dir():
+                return frozen
         return Path(__file__).resolve().parent / "ui"
 
     def get_accounts(self, store: Store, plugin_cfg: dict[str, Any]) -> list[dict[str, Any]]:

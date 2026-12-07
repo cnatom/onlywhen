@@ -676,7 +676,9 @@ async function loadAll() {
     document.getElementById("mem-chars")!.textContent = String(memStr.length);
   } catch {
     dot.classList.remove("ok");
-    lbl.textContent = "未连接";
+    lbl.textContent = "启动中";
+    // Fast-retry while embedded sidecar engine finishes booting
+    window.setTimeout(loadAll, 1200);
   }
 }
 
