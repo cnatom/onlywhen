@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OnlyWhen</title>
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="titlebar-drag" data-tauri-drag-region></div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="today" type="button">今天</button>
+        <button class="nav-item" data-tab="switches" type="button">开关</button>
+        <button class="nav-item" data-tab="memory" type="button">记忆与设置</button>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="conn-dot" id="conn-dot"></span>
+        <span id="conn-label">连接中…</span>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div class="content-drag" data-tauri-drag-region></div>
+
+      <!-- 1. 今天 -->
+      <section class="view active" id="view-today">
+        <div class="page-head">
+          <div>
+            <h1 id="status-title">正在安静守护</h1>
+            <p class="subtitle" id="status-sub">正在同步今日信号…</p>
+          </div>
+          <div class="segmented" role="group" aria-label="提醒模式">
+            <button class="seg-btn active" id="mode-silent" type="button">静默</button>
+            <button class="seg-btn" id="mode-companion" type="button">话痨</button>
+          </div>
+        </div>
+
+        <div id="today-list" class="card-stack"></div>
+
+        <details class="silent-disclosure" id="silent-details">
+          <summary id="silent-summary">查看今天替我挡掉的消息</summary>
+          <div id="silent-list" class="group-box" style="margin-top:10px;"></div>
+        </details>
+      </section>
+
+      <!-- 2. 开关 -->
+      <section class="view" id="view-switches">
+        <div class="page-head">
+          <div>
+            <h1>开关</h1>
+            <p class="subtitle">决定 OnlyWhen 听哪里、在哪里提醒你，以及由谁来判断。</p>
+          </div>
+        </div>
+
+        <div class="group-label">听哪里</div>
+        <div class="group-box" id="list-inputs"></div>
+
+        <div class="group-label">在哪里告诉我</div>
+        <div class="group-box" id="list-outputs"></div>
+
+        <div class="group-label">谁帮我判断</div>
+        <div class="group-box" id="list-harnesses"></div>
+      </section>
+
+      <!-- 3. 记忆与设置 -->
+      <section class="view" id="view-memory">
+        <div class="page-head">
+          <div>
+            <h1>记忆与设置</h1>
+            <p class="subtitle">它记住的关于你的一切，都可以随时修改。</p>
+          </div>
+          <button class="apple-btn primary" id="btn-save-mem" type="button">保存</button>
+        </div>
+
+        <div class="group-label">它记住的关于你</div>
+        <textarea class="notes-area" id="mem-text" placeholder="例如：周末不要打扰我工作消息；对价格和截止时间敏感…"></textarea>
+
+        <div class="group-label">基础设置</div>
+        <div class="group-box">
+          <div class="group-row">
+            <div>
+              <div class="row-title">显示桌面小气泡</div>
+              <div class="row-sub">在屏幕角落安静待机，有要事时弹出气泡</div>
+            </div>
+            <label class="apple-switch">
+              <input type="checkbox" id="toggle-pet-win" checked>
+              <span class="apple-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <details class="silent-disclosure" style="margin-top:20px;">
+          <summary>连接另一台电脑…</summary>
+          <div class="group-box" style="margin-top:10px;padding:14px 16px;">
+            <div class="row-sub" style="margin-bottom:10px;">默认连接本机（http://127.0.0.1:18790）。如需连接远程电脑，填入地址与配对密钥即可。</div>
+            <div class="form-col">
+              <input class="apple-input" id="srv-url" placeholder="http://127.0.0.1:18790">
+              <input class="apple-input" id="srv-token" type="password" placeholder="远程配对密钥（本机留空）">
+              <div style="display:flex;gap:8px;">
+                <button class="apple-btn primary" id="btn-save-conn" type="button">保存并重连</button>
+                <button class="apple-btn" id="btn-reset-conn" type="button">恢复本机</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

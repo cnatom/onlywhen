@@ -94,11 +94,11 @@ def test_realtime_ingest_and_pet_endpoints(tmp_path: Path) -> None:
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     try:
-        # 1. /pet renders Codex-standard HTML
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/pet", timeout=5) as resp:
-            html = resp.read().decode("utf-8")
-            assert "OnlyWhen Pet" in html
-            assert "/api/pet/stream" in html
+        # 1. /api/pet/pets returns JSON (HTML /pet & /ui Web UI removed for native Tauri desktop app)
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/pet/pets", timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["mode"] == "silent"
 
         # 2. Remote request via X-Forwarded-For without Bearer token is rejected (401)
         req_unauth = urllib.request.Request(

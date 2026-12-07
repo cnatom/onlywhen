@@ -108,18 +108,18 @@ def test_dashboard_local_only_and_crud_apis(cfg: Config, store: Store, timers: T
     t = threading.Thread(target=server.serve_forever, daemon=True)
     t.start()
     try:
-        # 1. Direct localhost GET /ui succeeds
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ui", timeout=5) as resp:
+        # 1. Direct localhost GET /api/overview succeeds (Web UI removed; pure Headless API)
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=5) as resp:
             assert resp.status == 200
-            assert "OnlyWhen · 本地控制台" in resp.read().decode("utf-8")
+            assert json.loads(resp.read().decode("utf-8"))["ok"] is True
 
         # 2. Reverse-proxied request with X-Forwarded-For is blocked with 403
         proxied = urllib.request.Request(
-            f"http://127.0.0.1:{port}/ui", headers={"X-Forwarded-For": "203.0.113.10"}
+            f"http://127.0.0.1:{port}/api/overview", headers={"X-Forwarded-For": "203.0.113.10"}
         )
         try:
             urllib.request.urlopen(proxied, timeout=5)
-            raise AssertionError("expected 403 for proxied /ui request")
+            raise AssertionError("expected 403 for proxied /api/overview request")
         except urllib.error.HTTPError as exc:
             assert exc.code == 403
 

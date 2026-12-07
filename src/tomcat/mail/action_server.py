@@ -1,4 +1,4 @@
-"""Local HTTP callback server for one-click email action buttons and local-only ``/ui`` dashboard."""
+"""Local Headless HTTP API & SSE server for OnlyWhen Desktop (Tauri) and signed email buttons."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from typing import Any
 from tomcat.core.store import Store
 from tomcat.doctor import run_doctor, send_welcome_email
 from tomcat.mail.actions import ActionTokenService
-from tomcat.mail.dashboard import DASHBOARD_HTML
 from tomcat.presets import MAIL_PRESETS, MODEL_PRESETS, apply_web_setup
 from tomcat.scheduling.reminders import ReminderService
 from tomcat.scheduling.timers import TimerService
@@ -114,8 +113,28 @@ def make_handler(
             if logger:
                 logger.info("action_http " + fmt, *args)
 
+        def _cors_headers(self) -> None:
+            origin = str(self.headers.get("Origin") or "")
+            allowed_prefixes = (
+                "tauri://",
+                "http://tauri.localhost",
+                "https://tauri.localhost",
+                "http://localhost",
+                "http://127.0.0.1",
+            )
+            if origin and any(origin.startswith(p) for p in allowed_prefixes):
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self._cors_headers()
+            self.end_headers()
+
         def _send(self, status: int, content: bytes, content_type: str = "text/html; charset=utf-8") -> None:
             self.send_response(status)
+            self._cors_headers()
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
@@ -158,18 +177,6 @@ def make_handler(
             path = self.path.split("?", 1)[0]
             if path == "/health":
                 self._send_json(200, {"ok": True})
-                return
-            if path in ("/ui", "/ui/"):
-                if not self._require_local():
-                    return
-                self._send(200, DASHBOARD_HTML.encode("utf-8"))
-                return
-            if path in ("/pet", "/pet/"):
-                if not self._require_local_or_link():
-                    return
-                from tomcat.pet_ui import PET_HTML
-
-                self._send(200, PET_HTML.encode("utf-8"))
                 return
             if path == "/api/pet/pets":
                 if not self._require_local_or_link():
@@ -218,6 +225,7 @@ def make_handler(
                 broker = get_pet_broker()
                 sub_q = broker.subscribe()
                 self.send_response(200)
+                self._cors_headers()
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("Connection", "keep-alive")

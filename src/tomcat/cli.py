@@ -102,20 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--only-inbox", action="store_true", help="Only watch primary inbox")
     p_watch.add_argument("--only-reply", action="store_true", help="Only watch reply mailbox")
 
-    # setup / ui (local web console & setup wizard)
-    p_setup = sub.add_parser("setup", help="Open the local Setup Wizard at /ui#setup")
-    p_setup.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
-
-    p_ui = sub.add_parser("ui", help="Open the local OnlyWhen Console (Feed, Switches, Harness, Memory)")
-    p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
-
-    # action-server
-    sub.add_parser("action-server", help="Run local HTTP callback server & /ui dashboard")
-
-    # pet (native floating Codex-standard desktop pet)
-    p_pet = sub.add_parser("pet", help="Launch the floating desktop pet (Codex v1/v2 spritesheet compatible)")
-    p_pet.add_argument("--url", default="", help="Override pet server URL (defaults to local or paired brain)")
-    p_pet.add_argument("--token", default="", help="Override link Bearer token")
+    # action-server (Headless JSON/SSE API for OnlyWhen Tauri Desktop App & signed email buttons)
+    sub.add_parser("action-server", help="Run local Headless API & SSE server for OnlyWhen Desktop")
 
     # link (zero-Tailscale remote pairing & E2EE relay)
     p_link = sub.add_parser("link", help="Pair two machines (Brain + Companion/Pet) without Tailscale or open ports")
@@ -389,74 +377,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 _dump({"ok": True, "paired": True, **{k: v for k, v in rec.items() if k != "secret"}})
             return 0
 
-    if args.cmd == "pet":
-        import shutil
-        import subprocess
-        import threading
-
-        from tomcat.relay import get_pairing
-
-        pairing = get_pairing(orch.store)
-        target_url = args.url.strip()
-        token = args.token.strip()
-        if not target_url:
-            if pairing and pairing.get("direct_url") and pairing.get("role") == "companion":
-                target_url = pairing["direct_url"].rstrip("/") + "/pet"
-                token = token or str(pairing.get("secret") or "")
-            else:
-                # Start an embedded local action-server if targeting localhost
-                server = serve_actions(
-                    cfg.mail.action_host,
-                    cfg.mail.action_port,
-                    orch.store,
-                    orch.tokens,
-                    reminders=orch.reminders,
-                    timers=orch.timers,
-                    memory_path=cfg.secretary_memory_path,
-                    state_dir=cfg.paths.state_dir,
-                    home=cfg.paths.home,
-                    tz=cfg.tz,
-                    switchboard=orch.switchboard,
-                    plugins=orch.plugins,
-                    config=cfg,
-                    logger=orch.logger,
-                )
-                threading.Thread(target=server.serve_forever, daemon=True).start()
-                target_url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/pet"
-
-        if sys.platform == "darwin" and shutil.which("swiftc"):
-            repo_root = find_repo_root(Path(__file__).resolve())
-            swift_src = (repo_root / "pet" / "macos" / "OnlyWhenPet.swift") if repo_root else None
-            if swift_src and swift_src.is_file():
-                cache_bin = Path.home() / ".onlywhen" / "OnlyWhenPet"
-                cache_bin.parent.mkdir(parents=True, exist_ok=True)
-                if not cache_bin.is_file() or cache_bin.stat().st_mtime < swift_src.stat().st_mtime:
-                    subprocess.run(
-                        [
-                            "swiftc", "-O", str(swift_src),
-                            "-framework", "Cocoa", "-framework", "WebKit",
-                            "-o", str(cache_bin),
-                        ],
-                        check=True,
-                    )
-                cmd = [str(cache_bin), "--url", target_url]
-                if token:
-                    cmd.extend(["--token", token])
-                if sys.stdout is not None:
-                    print(f"● Launching OnlyWhen Pet ({target_url})")
-                subprocess.run(cmd)
-                return 0
-
-        import webbrowser
-
-        webbrowser.open(target_url)
-        if sys.stdout is not None:
-            print(f"● Opened OnlyWhen Pet in browser: {target_url}")
-        return 0
-
-    if args.cmd in ("action-server", "setup", "ui"):
-        import webbrowser
-
+    if args.cmd == "action-server":
         server = serve_actions(
             cfg.mail.action_host,
             cfg.mail.action_port,
@@ -473,17 +394,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             config=cfg,
             logger=orch.logger,
         )
-        url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/ui"
-        if args.cmd == "setup":
-            url += "#setup"
-        if args.cmd in ("setup", "ui") and not args.no_browser:
-            try:
-                webbrowser.open(url)
-            except Exception:
-                pass
+        url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/health"
         orch.logger.info("action_server_listening %s", url)
-        if sys.stdout is not None and args.cmd in ("setup", "ui"):
-            print(f"\nOnlyWhen Local Console running at {url}\nPress Ctrl+C when finished.\n")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
