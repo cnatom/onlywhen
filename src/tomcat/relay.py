@@ -224,3 +224,82 @@ class RelayBridge:
                 if self.logger:
                     self.logger.debug("relay_poll_error role=%s err=%s", self.role, exc)
             time.sleep(self.poll_interval)
+
+
+class RelayRPCTunnel:
+    """Stateless transparent HTTP-over-E2EE-Relay tunnel for paired clients."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self._lock = threading.Lock()
+        self._pending: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
+
+    def call(
+        self,
+        client: RelayClient,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        timeout: float = 12.0,
+    ) -> dict[str, Any] | None:
+        import threading
+
+        req_id = f"rpc_{secrets.token_hex(6)}"
+        ev = threading.Event()
+        box: dict[str, Any] = {}
+        with self._lock:
+            self._pending[req_id] = (ev, box)
+        try:
+            client.send_via_relay(
+                "events",
+                {
+                    "_rpc": "req",
+                    "req_id": req_id,
+                    "method": method.upper(),
+                    "path": path,
+                    "body": body or {},
+                },
+            )
+            if ev.wait(timeout=timeout):
+                return box.get("resp")
+            return None
+        finally:
+            with self._lock:
+                self._pending.pop(req_id, None)
+
+    def resolve(self, req_id: str, resp: dict[str, Any]) -> None:
+        with self._lock:
+            item = self._pending.get(req_id)
+        if item:
+            ev, box = item
+            box["resp"] = resp
+            ev.set()
+
+
+_RPC_TUNNEL = RelayRPCTunnel()
+
+
+def get_rpc_tunnel() -> RelayRPCTunnel:
+    return _RPC_TUNNEL
+
+
+def clear_pairing(store: Store) -> None:
+    store.put(PAIRING_META_KEY, None)
+    store.put("remote_overview", None)
+
+
+def detect_lan_url(port: int = 18790) -> str:
+    import socket
+
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return f"http://{ip}:{port}"
+    except Exception:
+        pass
+    return f"http://127.0.0.1:{port}"

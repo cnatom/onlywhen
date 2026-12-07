@@ -404,6 +404,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         pairing = get_pairing(orch.store)
         if pairing and pairing.get("relay_url"):
             def _on_remote_event(ev_payload: dict[str, Any]) -> None:
+                if ev_payload.get("_rpc") == "req":
+                    from tomcat.relay import RelayClient as _RC
+
+                    req_id = str(ev_payload.get("req_id") or "")
+                    method = str(ev_payload.get("method") or "GET").upper()
+                    rpath = str(ev_payload.get("path") or "/api/overview")
+                    rbody = ev_payload.get("body")
+                    data_bytes = (
+                        json.dumps(rbody if isinstance(rbody, dict) else {}, ensure_ascii=False).encode("utf-8")
+                        if method != "GET"
+                        else None
+                    )
+                    headers = {"Content-Type": "application/json"} if data_bytes is not None else {}
+                    req = urllib.request.Request(f"{local_base}{rpath}", data=data_bytes, headers=headers, method=method)
+                    status_code = 200
+                    resp_obj: Any = {}
+                    try:
+                        with urllib.request.urlopen(req, timeout=15) as r:
+                            status_code = int(getattr(r, "status", 200))
+                            raw = r.read().decode("utf-8", errors="replace")
+                            try:
+                                resp_obj = json.loads(raw)
+                            except Exception:
+                                resp_obj = {"raw": raw}
+                    except Exception as exc:
+                        status_code = 500
+                        resp_obj = {"ok": False, "error": str(exc)}
+                    try:
+                        _RC(pairing).send_via_relay(
+                            "pet",
+                            {"_rpc": "res", "req_id": req_id, "status": status_code, "body": resp_obj},
+                        )
+                    except Exception:
+                        pass
+                    return
                 ctrl_routes = {
                     "pet_mode": "/api/pet/mode",
                     "pet_focus": "/api/pet/focus",
@@ -443,6 +478,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                     pass
 
             def _on_remote_pet(pet_payload: dict[str, Any]) -> None:
+                if pet_payload.get("_rpc") == "res":
+                    from tomcat.relay import get_rpc_tunnel
+
+                    get_rpc_tunnel().resolve(str(pet_payload.get("req_id") or ""), pet_payload)
+                    return
                 ptype = pet_payload.get("type")
                 if ptype == "sync_overview":
                     orch.store.put("remote_overview", pet_payload.get("data") or {})

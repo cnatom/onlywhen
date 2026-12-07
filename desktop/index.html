@@ -144,6 +144,22 @@
     </main>
   </div>
 
+  <div id="onboard-overlay" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,0.36);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:24px;">
+    <div style="width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.22);">
+      <div style="font-size:18px;font-weight:600;color:var(--ink);margin-bottom:6px;">选择运行方式</div>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:18px;line-height:1.5;">默认直接在这台电脑上运行；如果你已有另一台常开电脑或 Linux 服务器作为后端，也可以直接连接。</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <button id="ob-btn-local" type="button" class="mkt-card" style="text-align:left;width:100%;">
+          <div class="mkt-card-name">在这台电脑上使用（推荐）</div>
+          <div class="mkt-card-tag">开箱即用，数据与 CLI 引擎均在本机运行</div>
+        </button>
+        <button id="ob-btn-remote" type="button" class="mkt-card" style="text-align:left;width:100%;">
+          <div class="mkt-card-name">连接远端电脑或服务器</div>
+          <div class="mkt-card-tag">本机作为纯前端，通过配对码或直连地址接入已有 Core</div>
+        </button>
+      </div>
+    </div>
+  </div>
   <div class="toast" id="toast"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -1024,6 +1024,19 @@ def make_handler(
                         )
                 self._send_html(200, render_feed_html(items, title="OnlyWhen · 网页简报").encode("utf-8"))
                 return
+            if path == "/skills/remote-core/skill.md":
+                skill_file = Path(__file__).resolve().parents[3] / "skills" / "remote-core" / "SKILL.md"
+                if skill_file.is_file():
+                    data = skill_file.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                    self.send_header("Content-Length", str(len(data)))
+                    self._cors()
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                self._send_json(404, {"ok": False, "error": "skill not found"})
+                return
             if path == "/api/channels/config":
                 if not self._require_local():
                     return
@@ -1052,8 +1065,13 @@ def make_handler(
                         "link": {
                             "paired": bool(pairing),
                             "role": pairing.get("role") if pairing else "",
-                            "relay_url": pairing.get("relay_url") if pairing else "https://onlywhen-relay.cnatom.workers.dev",
+                            "relay_url": pairing.get("relay_url") if pairing else "",
+                            "direct_url": pairing.get("direct_url") if pairing else "",
                             "room_id": pairing.get("room_id") if pairing else "",
+                            "lan_url": __import__("tomcat.relay", fromlist=["detect_lan_url"]).detect_lan_url(
+                                config.mail.action_port if config else 18790
+                            ),
+                            "remote_skill_url": "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md",
                         },
                     },
                 )
@@ -2178,8 +2196,11 @@ def make_handler(
 
                     from tomcat.relay import init_pairing
 
-                    relay_url = str(body.get("relay_url") or "https://onlywhen-relay.cnatom.workers.dev").strip()
+                    relay_url = str(body.get("relay_url") or "").strip()
                     direct_url = str(body.get("direct_url") or "").strip()
+                    if not relay_url and not direct_url:
+                        self._send_json(400, {"ok": False, "error": "请填写自建中继地址或局域网直连地址"})
+                        return
                     rec = init_pairing(store, relay_url=relay_url, direct_url=direct_url, role="brain")
                     params = {"room": rec["room_id"], "secret": rec["secret"]}
                     if rec["relay_url"]:
@@ -2211,6 +2232,12 @@ def make_handler(
                         return
                     rec = join_pairing(store, room_id=room, secret=secret, relay_url=relay_url, direct_url=direct_url, role="companion")
                     self._send_json(200, {"ok": True, "room_id": rec["room_id"], "relay_url": rec["relay_url"]})
+                    return
+                if path == "/api/link/disconnect":
+                    from tomcat.relay import clear_pairing
+
+                    clear_pairing(store)
+                    self._send_json(200, {"ok": True})
                     return
                 if path == "/api/setup/install-service":
                     if home is None:

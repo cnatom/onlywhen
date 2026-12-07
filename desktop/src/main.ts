@@ -1816,63 +1816,94 @@ function renderSettingsDetail() {
     return;
   }
 
-  // activeSettingSection === "link"
-  const pairedDesc = link.paired
-    ? `已配对（角色：${link.role === "companion" ? "从机 / 桌面端" : "主机 / 引擎端"}）`
-    : "当前仅连接本机引擎";
+  // activeSettingSection === "link" (Codex 3-Tab style + 1-sentence AI Skill for self-hosted relay / Linux Core)
+  const linkInfo = cachedEmailCfg?.link || link || {};
+  const isPaired = Boolean(link.paired || linkInfo.paired);
+  const roleStr = link.role || linkInfo.role || "";
+  const lanUrl = linkInfo.lan_url || "http://127.0.0.1:18790";
+  const savedRelay = linkInfo.relay_url || "";
+  const skillUrl = linkInfo.remote_skill_url || "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md";
+  const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare E2EE 中继并生成 OnlyWhen 跨设备配对码。`;
+  const aiServerPrompt = `请阅读 ${skillUrl} ，帮我把 OnlyWhen Core 部署到我的远端电脑或 Linux 服务器，并配置好安全连接。`;
+  const pairedDesc = isPaired
+    ? roleStr === "companion"
+      ? "当前作为无状态前端，已连接远端 Core"
+      : "当前本机作为 Core，允许已配对设备远程连接"
+    : "当前在本机运行（默认）";
+
   detail.innerHTML = `
     <div class="detail-page">
       <div class="detail-head">
         <div>
-          <div class="detail-title">跨设备连接</div>
+          <div class="detail-title">连接</div>
           <div class="detail-sub">${esc(pairedDesc)}</div>
         </div>
+        ${
+          isPaired
+            ? `<button class="btn sm danger" id="btn-link-disconnect" type="button">断开远端配对</button>`
+            : ""
+        }
       </div>
 
       <div class="mode-seg" style="margin-bottom:16px;">
-        <button class="mode-opt ${activeLinkSubTab === "join" ? "active" : ""}" data-link-sub="join" type="button">加入已有设备</button>
-        <button class="mode-opt ${activeLinkSubTab === "init" ? "active" : ""}" data-link-sub="init" type="button">生成配对码</button>
-        <button class="mode-opt ${activeLinkSubTab === "direct" ? "active" : ""}" data-link-sub="direct" type="button">直连地址</button>
+        <button class="mode-opt ${activeLinkSubTab === "init" ? "active" : ""}" data-link-sub="init" type="button">本机作为后端</button>
+        <button class="mode-opt ${activeLinkSubTab === "join" ? "active" : ""}" data-link-sub="join" type="button">连接其他设备</button>
+        <button class="mode-opt ${activeLinkSubTab === "direct" ? "active" : ""}" data-link-sub="direct" type="button">服务器直连 / SSH</button>
       </div>
 
       ${
-        activeLinkSubTab === "join"
+        activeLinkSubTab === "init"
           ? `<div class="form-block" style="border-top:1px solid var(--border);">
               <div>
-                <div class="field-lbl">粘贴另一台电脑生成的配对码</div>
-                <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
-                <div class="hint-box">通过端到端加密中继互联，无需 Tailscale 或开放公网端口。</div>
+                <div class="field-lbl">局域网直连地址（同一 Wi-Fi 免中继）</div>
+                <div style="display:flex;gap:8px;">
+                  <input class="field-in" id="link-lan-url" value="${esc(lanUrl)}" readonly>
+                  <button class="btn" id="btn-copy-lan" type="button">复制</button>
+                </div>
               </div>
-              <div style="display:flex;justify-content:flex-end;">
-                <button class="btn primary" id="btn-link-join" type="button">立即配对</button>
-              </div>
-            </div>`
-          : activeLinkSubTab === "init"
-          ? `<div class="form-block" style="border-top:1px solid var(--border);">
               <div>
-                <div class="field-lbl">中继地址（默认官方免费 Cloudflare Worker 模板）</div>
-                <input class="field-in" id="link-relay-url" value="https://onlywhen-relay.cnatom.workers.dev">
+                <div class="field-lbl">外网访问：填写你自己部署的 E2EE 中继地址（可选）</div>
+                <input class="field-in" id="link-relay-url" value="${esc(savedRelay)}" placeholder="https://onlywhen-relay.<你的域名>.workers.dev">
+                <div class="hint-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
+                  <span>还没有自己的免费中继？复制一句话发给你的 Coding Agent 自动部署：</span>
+                  <button class="btn sm" id="btn-copy-ai-relay" type="button" style="flex-shrink:0;">复制 AI 配置指令</button>
+                </div>
               </div>
               <div style="display:flex;gap:8px;">
-                <input class="field-in" id="link-generated-uri" readonly placeholder="点击下方生成配对码">
+                <input class="field-in" id="link-generated-uri" readonly placeholder="点击下方生成配对码，在另一台设备粘贴即可">
                 <button class="btn" id="btn-link-copy" type="button">复制</button>
               </div>
               <div style="display:flex;justify-content:flex-end;">
                 <button class="btn primary" id="btn-link-init" type="button">生成配对码</button>
               </div>
             </div>`
+          : activeLinkSubTab === "join"
+          ? `<div class="form-block" style="border-top:1px solid var(--border);">
+              <div>
+                <div class="field-lbl">粘贴另一台电脑生成的配对码</div>
+                <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
+                <div class="hint-box">连接后本机作为纯前端运行，所有信号、对话、引擎与记忆实时同步自远端 Core。</div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button class="btn primary" id="btn-link-join" type="button">连接该设备</button>
+              </div>
+            </div>`
           : `<div class="form-block" style="border-top:1px solid var(--border);">
               <div>
-                <div class="field-lbl">服务地址</div>
-                <input class="field-in" id="srv-url" value="${esc(getServerUrl())}" placeholder="http://127.0.0.1:18790">
+                <div class="field-lbl">Core 服务地址（HTTPS / Tailscale / SSH 隧道映射端口）</div>
+                <input class="field-in" id="srv-url" value="${esc(getServerUrl())}" placeholder="https://onlywhen.example.com 或 http://127.0.0.1:18790">
               </div>
               <div>
-                <div class="field-lbl">配对密钥（本机留空）</div>
+                <div class="field-lbl">访问密钥（本机留空）</div>
                 <input class="field-in" id="srv-token" type="password" value="${esc(getServerToken())}" placeholder="Bearer Token">
               </div>
+              <div class="hint-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>想把 Core 部署到 Linux 服务器或配置 SSH 隧道？让 AI 一键搞定：</span>
+                <button class="btn sm" id="btn-copy-ai-server" type="button" style="flex-shrink:0;">复制 AI 部署指令</button>
+              </div>
               <div style="display:flex;justify-content:flex-end;gap:8px;">
-                <button class="btn" id="btn-reset-conn" type="button">恢复本机</button>
-                <button class="btn primary" id="btn-save-conn" type="button">保存并重连</button>
+                <button class="btn" id="btn-reset-conn" type="button">切回本机</button>
+                <button class="btn primary" id="btn-save-conn" type="button">保存并连接</button>
               </div>
             </div>`
       }
@@ -1885,10 +1916,35 @@ function renderSettingsDetail() {
       renderSettingsDetail();
     })
   );
+  document.getElementById("btn-link-disconnect")?.addEventListener("click", async () => {
+    try {
+      await api("/api/link/disconnect", {});
+      localStorage.removeItem("ow_server_url");
+      localStorage.removeItem("ow_server_token");
+      cachedEmailCfg = null;
+      toast("已断开远端配对，切回本机模式");
+      await loadAll();
+    } catch (e: any) {
+      toast(e.message);
+    }
+  });
+  document.getElementById("btn-copy-lan")?.addEventListener("click", () => {
+    navigator.clipboard.writeText(lanUrl);
+    toast("已复制局域网地址");
+  });
+  document.getElementById("btn-copy-ai-relay")?.addEventListener("click", () => {
+    navigator.clipboard.writeText(aiRelayPrompt);
+    toast("已复制，直接发给你的 Coding Agent 即可");
+  });
+  document.getElementById("btn-copy-ai-server")?.addEventListener("click", () => {
+    navigator.clipboard.writeText(aiServerPrompt);
+    toast("已复制，直接发给你的 Coding Agent 即可");
+  });
   document.getElementById("btn-link-join")?.addEventListener("click", async () => {
     try {
       const uri = (document.getElementById("link-join-uri") as HTMLInputElement).value.trim();
       await api("/api/link/join", { link_uri: uri });
+      cachedEmailCfg = null;
       toast("配对成功，重启后台服务后生效");
       loadAll();
     } catch (e: any) {
@@ -1898,9 +1954,9 @@ function renderSettingsDetail() {
   document.getElementById("btn-link-init")?.addEventListener("click", async () => {
     try {
       const relayUrl = (document.getElementById("link-relay-url") as HTMLInputElement).value.trim();
-      const res = await api("/api/link/init", { relay_url: relayUrl });
+      const res = await api("/api/link/init", { relay_url: relayUrl, direct_url: relayUrl ? "" : lanUrl });
       (document.getElementById("link-generated-uri") as HTMLInputElement).value = res.link_uri;
-      toast("已生成配对码，请复制并在另一台电脑粘贴");
+      toast("已生成配对码，在另一台设备粘贴即可");
     } catch (e: any) {
       toast(e.message);
     }
@@ -1918,14 +1974,16 @@ function renderSettingsDetail() {
     localStorage.setItem("ow_server_url", u || DEFAULT_SERVER);
     localStorage.setItem("ow_server_token", tok);
     mountedPluginKey = "";
-    toast("已保存连接");
+    cachedEmailCfg = null;
+    toast("已保存并连接");
     loadAll();
   });
   document.getElementById("btn-reset-conn")?.addEventListener("click", () => {
     localStorage.removeItem("ow_server_url");
     localStorage.removeItem("ow_server_token");
     mountedPluginKey = "";
-    toast("已恢复本机");
+    cachedEmailCfg = null;
+    toast("已切回本机");
     loadAll();
   });
 }
@@ -2335,3 +2393,29 @@ document.getElementById("btn-save-mem")!.addEventListener("click", async () => {
 loadAll();
 connectPetChatStream();
 window.setInterval(loadAll, 15000);
+
+// OpenClaw-style minimal first-launch onboarding (only when never onboarded and not already paired)
+function maybeShowOnboarding() {
+  if (localStorage.getItem("ow_onboarded") === "1") return;
+  if (cachedOverview?.link?.paired || getServerUrl() !== DEFAULT_SERVER) {
+    localStorage.setItem("ow_onboarded", "1");
+    return;
+  }
+  const el = document.getElementById("onboard-overlay");
+  if (el) el.style.display = "flex";
+}
+document.getElementById("ob-btn-local")?.addEventListener("click", () => {
+  localStorage.setItem("ow_onboarded", "1");
+  const el = document.getElementById("onboard-overlay");
+  if (el) el.style.display = "none";
+});
+document.getElementById("ob-btn-remote")?.addEventListener("click", () => {
+  localStorage.setItem("ow_onboarded", "1");
+  const el = document.getElementById("onboard-overlay");
+  if (el) el.style.display = "none";
+  activeSettingSection = "link";
+  activeLinkSubTab = "join";
+  updateSettingsSidebar();
+  switchView("settings");
+});
+window.setTimeout(maybeShowOnboarding, 700);
