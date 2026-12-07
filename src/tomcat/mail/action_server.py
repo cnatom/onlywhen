@@ -405,9 +405,11 @@ def make_handler(
                     self._send_json(200, {"ok": True})
                     return
                 if path == "/api/events/ingest":
+                    import threading as _th
                     import time as _t
 
                     from tomcat.outputs.pet_out import get_pet_broker
+                    from tomcat.relay import RelayClient, get_pairing
 
                     source = str(body.get("source") or "wechat").strip()
                     sender = str(body.get("sender") or "").strip()
@@ -418,7 +420,20 @@ def make_handler(
                         return
                     now_ts = _t.time()
                     ev_key = str(body.get("ev_key") or f"rt:{source}:{int(now_ts * 1000)}")
-                    payload = {"source": source, "sender": sender, "chat": chat, "text": text}
+                    payload = {"source": source, "sender": sender, "chat": chat, "text": text, "urgent": bool(body.get("urgent"))}
+
+                    pairing = get_pairing(store)
+                    if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                        # Companion mode: seal & forward E2EE to Brain via blind Cloudflare Worker Relay
+                        try:
+                            RelayClient(pairing).send_via_relay("events", payload)
+                            get_pet_broker().set_state("review", detail="forwarded-to-brain")
+                            self._send_json(200, {"ok": True, "ev_key": ev_key, "relayed": True})
+                            return
+                        except Exception as exc:
+                            self._send_json(502, {"ok": False, "error": f"relay forward failed: {exc}"})
+                            return
+
                     enqueued = store.enqueue(ev_key, source, payload, now=now_ts)
                     store.add_interaction(
                         ev_key, source, "in", now_ts, subject=chat or sender, summary=text[:500]
@@ -426,14 +441,48 @@ def make_handler(
                     broker = get_pet_broker()
                     pet_mode = str(store.get("pet_mode") or "silent")
                     broker.set_state("review", mode=pet_mode, detail=f"{source}:{sender}")
+
+                    def _emit_pet(title_s: str, msg_s: str, state_s: str, urg_s: str) -> None:
+                        broker.say(msg_s, title=title_s, state=state_s, urgency=urg_s)
+                        if pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
+                            try:
+                                RelayClient(pairing).send_via_relay(
+                                    "pet",
+                                    {"type": "bubble", "title": title_s, "text": msg_s, "state": state_s, "urgency": urg_s, "ttl_sec": 12},
+                                )
+                            except Exception:
+                                pass
+
+                    who = f"{chat} · {sender}" if (chat and sender) else (sender or chat or source.upper())
                     if body.get("urgent") or pet_mode == "companion":
-                        who = f"{chat} · {sender}" if (chat and sender) else (sender or chat or source.upper())
-                        broker.say(
-                            text[:140],
-                            title=who,
-                            state="waving" if body.get("urgent") else "waiting",
-                            urgency="urgent" if body.get("urgent") else "normal",
-                        )
+                        if config is not None and not body.get("no_ai"):
+                            def _ai_whisper() -> None:
+                                try:
+                                    from tomcat.harness.registry import resolve_harness
+
+                                    ov = store.get("harness_override")
+                                    runner = resolve_harness(
+                                        config,
+                                        role="judge",
+                                        override_provider=str(ov) if isinstance(ov, str) and ov else None,
+                                    )
+                                    mem = ""
+                                    if memory_path and memory_path.is_file():
+                                        mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1500]
+                                    sys_p = (
+                                        "你是贴在用户屏幕角落的极简小白气泡桌宠，正在陪用户聊天。"
+                                        "结合用户的长期记忆，对刚收到的消息给出一句简短、自然、有帮助的旁白或建议（不超过35字，不要废话，直接说重点）。"
+                                    )
+                                    usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n新消息（{who}）：\n{text}"
+                                    reply = runner.run(sys_p, usr_p, budget=25).strip().splitlines()[0][:120]
+                                    _emit_pet(who, reply or text[:120], "waving", "urgent" if body.get("urgent") else "normal")
+                                except Exception:
+                                    _emit_pet(who, text[:120], "waiting", "urgent" if body.get("urgent") else "normal")
+
+                            _th.Thread(target=_ai_whisper, daemon=True).start()
+                        else:
+                            _emit_pet(who, text[:140], "waving" if body.get("urgent") else "waiting", "urgent" if body.get("urgent") else "normal")
+
                     self._send_json(200, {"ok": True, "ev_key": ev_key, "enqueued": enqueued, "pet_mode": pet_mode})
                     return
                 if path == "/api/loops":
@@ -602,6 +651,10 @@ def make_handler(
     return ActionHandler
 
 
+class _ReusableHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 def serve_actions(
     host: str,
     port: int,
@@ -635,4 +688,4 @@ def serve_actions(
         config=config,
         logger=logger,
     )
-    return ThreadingHTTPServer((host, port), handler)
+    return _ReusableHTTPServer((host, port), handler)

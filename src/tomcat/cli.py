@@ -378,6 +378,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
     if args.cmd == "action-server":
+        import threading
+        import urllib.request
+
+        from tomcat.outputs.pet_out import get_pet_broker
+        from tomcat.relay import RelayBridge, get_pairing
+
         server = serve_actions(
             cfg.mail.action_host,
             cfg.mail.action_port,
@@ -394,8 +400,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             config=cfg,
             logger=orch.logger,
         )
-        url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/health"
-        orch.logger.info("action_server_listening %s", url)
+        local_base = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}"
+        pairing = get_pairing(orch.store)
+        if pairing and pairing.get("relay_url"):
+            def _on_remote_event(ev_payload: dict[str, Any]) -> None:
+                req = urllib.request.Request(
+                    f"{local_base}/api/events/ingest",
+                    data=json.dumps(ev_payload, ensure_ascii=False).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    urllib.request.urlopen(req, timeout=10).read()
+                except Exception:
+                    pass
+
+            def _on_remote_pet(pet_payload: dict[str, Any]) -> None:
+                get_pet_broker().publish(pet_payload)
+
+            bridge = RelayBridge(
+                pairing,
+                on_event=_on_remote_event,
+                on_pet=_on_remote_pet,
+                logger=orch.logger,
+            )
+            threading.Thread(target=bridge.run_forever, daemon=True).start()
+            orch.logger.info("relay_bridge_started role=%s relay=%s", pairing.get("role"), pairing.get("relay_url"))
+
+        orch.logger.info("action_server_listening %s/health", local_base)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

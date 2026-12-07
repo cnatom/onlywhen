@@ -179,3 +179,47 @@ class RelayClient:
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+class RelayBridge:
+    """Background outbound-only E2EE poller bridging Brain <-> Companion via the blind Relay."""
+
+    def __init__(
+        self,
+        pairing: dict[str, Any],
+        *,
+        on_event: Any = None,
+        on_pet: Any = None,
+        poll_interval: float = 1.5,
+        logger: Any = None,
+    ) -> None:
+        self.pairing = pairing
+        self.role = str(pairing.get("role") or "brain")
+        self.client = RelayClient(pairing, timeout=15)
+        self.on_event = on_event
+        self.on_pet = on_pet
+        self.poll_interval = max(0.5, poll_interval)
+        self.logger = logger
+        self._stop = False
+        self._cursor = 0
+
+    def stop(self) -> None:
+        self._stop = True
+
+    def run_forever(self) -> None:
+        channel = "events" if self.role == "brain" else "pet"
+        while not self._stop:
+            try:
+                self._cursor, items = self.client.poll_via_relay(channel, since=self._cursor)
+                for item in items:
+                    payload = item.get("payload")
+                    if not isinstance(payload, dict):
+                        continue
+                    if channel == "events" and callable(self.on_event):
+                        self.on_event(payload)
+                    elif channel == "pet" and callable(self.on_pet):
+                        self.on_pet(payload)
+            except Exception as exc:
+                if self.logger:
+                    self.logger.debug("relay_poll_error role=%s err=%s", self.role, exc)
+            time.sleep(self.poll_interval)
