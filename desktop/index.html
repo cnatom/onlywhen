@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="shell">
-    <!-- Top Unified Toolbar (CC Switch / macOS native style) -->
+    <!-- Top Unified Toolbar -->
     <header class="topbar" data-tauri-drag-region>
       <div class="topbar-left" data-tauri-drag-region>
         <div class="traffic-pad"></div>
@@ -38,7 +38,7 @@
           <span class="dot" id="conn-dot"></span>
           <span id="conn-label">连接中</span>
         </div>
-        <div class="mode-seg" role="group" aria-label="模式">
+        <div class="mode-seg" role="group" aria-label="宠物气泡模式">
           <button class="mode-opt active" id="mode-silent" type="button">安静</button>
           <button class="mode-opt" id="mode-companion" type="button">实时</button>
         </div>
@@ -48,14 +48,14 @@
         <button class="icon-btn" id="btn-refresh" type="button" title="刷新">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         </button>
-        <button class="icon-btn" id="btn-settings" type="button" title="连接设置">
+        <button class="icon-btn" id="btn-settings" type="button" title="应用设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
     </header>
 
-    <main class="stage">
-      <!-- 1. 信号 (Feed) -->
+    <main class="stage" id="main-stage">
+      <!-- 1. 信号 (Feed — Pure Core Signals, zero plugin UI leaks) -->
       <section class="pane active" id="pane-feed">
         <div class="subbar">
           <div class="filter-pills">
@@ -68,16 +68,15 @@
         <div class="list-grid" id="feed-list"></div>
       </section>
 
-      <!-- 2. 通道 (Inputs & Outputs — CC Switch Card Grid) -->
-      <section class="pane" id="pane-switches">
-        <div class="section-cap">输入通道 · INPUT</div>
-        <div class="card-grid" id="grid-inputs"></div>
-
-        <div class="section-cap" style="margin-top:20px;">输出通道 · OUTPUT</div>
-        <div class="card-grid" id="grid-outputs"></div>
+      <!-- 2. 通道 (Master-Detail: Left Plugin List + Right Detail / Plugin UI Canvas) -->
+      <section class="pane pane-split" id="pane-switches">
+        <div class="md-layout">
+          <aside class="md-sidebar" id="ch-sidebar"></aside>
+          <div class="md-detail" id="ch-detail"></div>
+        </div>
       </section>
 
-      <!-- 3. 大脑 (Harnesses — CC Switch Provider Cards) -->
+      <!-- 3. 引擎 (Harnesses) -->
       <section class="pane" id="pane-brain">
         <div class="subbar">
           <div class="section-cap" style="margin:0;">本地已接入的判断引擎（点击即切换）</div>
@@ -94,103 +93,32 @@
         </div>
         <textarea class="mem-editor" id="mem-text" placeholder="记录偏好、重要联系人与规则…"></textarea>
       </section>
+
+      <!-- 5. 应用设置 (Master-Detail: General & Appearance / Desktop Pet / Cross-Device Sync) -->
+      <section class="pane pane-split" id="pane-settings">
+        <div class="md-layout">
+          <aside class="md-sidebar" id="set-sidebar">
+            <div class="md-head">设置</div>
+            <div class="md-group">应用</div>
+            <button class="md-item active" data-set-section="general" type="button">
+              <span class="md-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+              <span class="md-label">常规与外观</span>
+            </button>
+            <button class="md-item" data-set-section="pet" type="button">
+              <span class="md-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
+              <span class="md-label">桌面气泡</span>
+            </button>
+            <div class="md-group">连接</div>
+            <button class="md-item" data-set-section="link" type="button">
+              <span class="md-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+              <span class="md-label">跨设备连接</span>
+              <span class="md-dot" id="set-link-dot"></span>
+            </button>
+          </aside>
+          <div class="md-detail" id="set-detail"></div>
+        </div>
+      </section>
     </main>
-  </div>
-
-  <!-- Modal 1: Email Connection -->
-  <div class="modal-backdrop" id="modal-email">
-    <div class="modal" style="width:410px;">
-      <div class="modal-head">
-        <span>连接邮箱（输入 &amp; 输出通用）</span>
-        <button class="icon-btn" data-close-modal="modal-email" type="button">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="field-lbl">邮箱服务商</div>
-        <select class="field-in" id="em-preset"></select>
-        <div class="hint-box" id="em-hint"></div>
-
-        <div class="field-lbl" style="margin-top:10px;">邮箱地址</div>
-        <input class="field-in" id="em-addr" type="email" placeholder="you@icloud.com">
-
-        <div class="field-lbl" style="margin-top:10px;">授权码 / 应用专用密码</div>
-        <input class="field-in" id="em-pass" type="password" placeholder="填写新密码，留空保持原密码">
-
-        <div id="em-custom-fields" style="display:none;margin-top:10px;">
-          <div class="field-lbl">SMTP 主机 / 端口</div>
-          <div style="display:flex;gap:6px;">
-            <input class="field-in" id="em-smtp-host" placeholder="smtp.example.com" style="flex:1;">
-            <input class="field-in" id="em-smtp-port" placeholder="465" style="width:78px;">
-          </div>
-          <div class="field-lbl" style="margin-top:8px;">IMAP 主机</div>
-          <input class="field-in" id="em-imap-host" placeholder="imap.example.com">
-        </div>
-        <div class="probe-out" id="em-probe"></div>
-      </div>
-      <div class="modal-foot">
-        <button class="btn" id="btn-em-test" type="button">测试连接</button>
-        <button class="btn primary" id="btn-em-save" type="button">保存并启用</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal 2: Generic Plugin UI Host (renders any plugin's own ui/index.html) -->
-  <div class="modal-backdrop" id="modal-plugin">
-    <div class="modal" style="width:500px;">
-      <div class="modal-head">
-        <span id="plugin-modal-title">插件配置</span>
-        <button class="icon-btn" data-close-modal="modal-plugin" type="button">×</button>
-      </div>
-      <iframe id="plugin-frame" class="plugin-frame" title="Plugin UI"></iframe>
-    </div>
-  </div>
-
-  <!-- Modal 3: Cross-Device Pairing (Zero CLI) -->
-  <div class="modal-backdrop" id="modal-conn">
-    <div class="modal" style="width:410px;">
-      <div class="modal-head">
-        <span>跨设备连接</span>
-        <button class="icon-btn" data-close-modal="modal-conn" type="button">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="mode-seg" style="margin-bottom:12px;width:100%;display:flex;">
-          <button class="mode-opt active" data-link-tab="join" style="flex:1;" type="button">加入已有设备</button>
-          <button class="mode-opt" data-link-tab="init" style="flex:1;" type="button">生成配对码</button>
-          <button class="mode-opt" data-link-tab="direct" style="flex:1;" type="button">直连地址</button>
-        </div>
-
-        <div id="link-pane-join">
-          <div class="field-lbl">粘贴另一台电脑生成的配对码</div>
-          <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
-          <div class="hint-box" style="margin-top:8px;">通过端到端加密中继互联，无需 Tailscale 或开放公网端口。</div>
-          <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-            <button class="btn primary" id="btn-link-join" type="button">立即配对</button>
-          </div>
-        </div>
-
-        <div id="link-pane-init" style="display:none;">
-          <div class="field-lbl">中继地址（默认官方免费 Cloudflare Worker 模板）</div>
-          <input class="field-in" id="link-relay-url" value="https://onlywhen-relay.cnatom.workers.dev">
-          <div style="margin-top:10px;display:flex;gap:6px;">
-            <input class="field-in" id="link-generated-uri" readonly placeholder="点击下方生成配对码">
-            <button class="btn" id="btn-link-copy" type="button">复制</button>
-          </div>
-          <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-            <button class="btn primary" id="btn-link-init" type="button">生成配对码</button>
-          </div>
-        </div>
-
-        <div id="link-pane-direct" style="display:none;">
-          <div class="field-lbl">服务地址</div>
-          <input class="field-in" id="srv-url" placeholder="http://127.0.0.1:18790">
-          <div class="field-lbl" style="margin-top:8px;">配对密钥（本机留空）</div>
-          <input class="field-in" id="srv-token" type="password" placeholder="Bearer Token">
-          <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;">
-            <button class="btn" id="btn-reset-conn" type="button">恢复本机</button>
-            <button class="btn primary" id="btn-save-conn" type="button">保存并重连</button>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 
   <div class="toast" id="toast"></div>

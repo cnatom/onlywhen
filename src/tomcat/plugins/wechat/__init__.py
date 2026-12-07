@@ -232,8 +232,8 @@ def list_wechat_accounts(
 
 class WeChatPlugin:
     name = "wechat"
-    label = "WeChat"
-    subtitle = "多账号微信 · Prompt 配置"
+    label = "微信"
+    subtitle = "多设备聊天记录接入与实时监听"
     tier = "3RD-PARTY"
     directions = ("INPUT", "OUTPUT")
     config_mode = "prompt"
@@ -266,11 +266,22 @@ class WeChatPlugin:
             accounts = ctx.get("accounts")
             if not isinstance(accounts, list):
                 accounts = self.get_accounts(ctx["store"], ctx.get("plugin_cfg") or {})
+            outs = ctx.get("outputs") or []
+            wx_out = next((o for o in outs if o.get("name") == "weixin"), None)
+            rem_ch = ctx.get("remote_channels") or {}
+            rem_wx_ok = bool((rem_ch.get("wechat") or {}).get("configured"))
+            out_configured = bool((wx_out or {}).get("configured")) or rem_wx_ok
+            out_enabled = bool((wx_out or {}).get("enabled"))
             return 200, {
                 "ok": True,
                 "ingest_url": ingest_url,
                 "accounts": accounts,
                 "setup_prompt": build_wechat_setup_prompt(ingest_url, accounts=accounts),
+                "input_enabled": bool(ctx.get("input_enabled", True)),
+                "output_enabled": out_enabled,
+                "output_configured": out_configured,
+                "focus": ctx.get("focus") or {},
+                "pet_mode": str(ctx.get("pet_mode") or "silent"),
             }
         if action == "accounts/save" and method == "POST":
             aid = str(body.get("id") or "").strip()

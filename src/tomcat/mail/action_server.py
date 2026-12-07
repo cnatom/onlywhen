@@ -181,6 +181,17 @@ def make_handler(
         accounts = None
         if isinstance(remote_ch, dict) and isinstance(remote_ch.get(plugin_id), dict):
             accounts = remote_ch[plugin_id].get("accounts")
+        focus_st = (
+            remote_snap.get("focus")
+            if isinstance(remote_snap, dict) and isinstance(remote_snap.get("focus"), dict)
+            else companion_engine.get_status()
+        )
+        in_ov = store.get("input_switches")
+        in_map = in_ov if isinstance(in_ov, dict) else {}
+        ch_ov = remote_ch.get(plugin_id) if isinstance(remote_ch, dict) else None
+        default_in = bool(ch_ov.get("configured")) if isinstance(ch_ov, dict) else True
+        input_enabled = bool(in_map[plugin_id]) if plugin_id in in_map else default_in
+        outs_list = switchboard.list_outputs() if switchboard is not None else []
         return {
             "store": store,
             "config": cfg_obj,
@@ -189,6 +200,11 @@ def make_handler(
             "accounts": accounts,
             "home": home,
             "relay_control": _relay_control,
+            "focus": focus_st,
+            "pet_mode": str(store.get("pet_mode") or "silent"),
+            "input_enabled": input_enabled,
+            "outputs": outs_list,
+            "remote_channels": remote_ch if isinstance(remote_ch, dict) else None,
         }
 
     def _build_local_channels() -> dict[str, Any]:
@@ -500,8 +516,8 @@ def make_handler(
                 inputs = [
                     {
                         "name": "email",
-                        "label": "Email",
-                        "subtitle": "IMAP 收件箱监听",
+                        "label": "邮箱",
+                        "subtitle": "收件箱监听与卡片提醒",
                         "tier": "OFFICIAL",
                         "directions": ["INPUT", "OUTPUT"],
                         "config_mode": "form",

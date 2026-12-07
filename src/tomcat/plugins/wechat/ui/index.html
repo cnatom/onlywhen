@@ -3,140 +3,270 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>WeChat Plugin</title>
+  <title>微信插件</title>
   <style>
     :root {
       color-scheme: light dark;
       --bg: #ffffff;
-      --surface-muted: #f2f2f5;
-      --border: rgba(0,0,0,0.08);
-      --border-strong: rgba(0,0,0,0.14);
-      --ink: #1d1d1f;
-      --ink-2: #515154;
-      --muted: #86868b;
-      --accent: #007aff;
-      --green: #28a745;
+      --surface-muted: #f5f5f7;
+      --border: rgba(24, 24, 27, 0.08);
+      --border-strong: rgba(24, 24, 27, 0.16);
+      --ink: #18181b;
+      --ink-2: #52525b;
+      --muted: #71717a;
+      --accent: #2563eb;
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.12);
       --amber: #d97706;
       --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.1);
     }
     @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #26262a;
-        --surface-muted: #2f2f34;
-        --border: rgba(255,255,255,0.09);
-        --border-strong: rgba(255,255,255,0.16);
-        --ink: #f5f5f7;
-        --ink-2: #b4b4bb;
-        --muted: #8e8e93;
-        --accent: #0a84ff;
-        --green: #32d74b;
-        --amber: #ff9f0a;
-        --red: #ff453a;
+      :root:not([data-theme="light"]) {
+        --bg: #141416;
+        --surface-muted: #1e1e22;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --ink: #f4f4f5;
+        --ink-2: #a1a1aa;
+        --muted: #71717a;
+        --accent: #3b82f6;
+        --green: #22c55e;
+        --green-soft: rgba(34, 197, 94, 0.14);
+        --amber: #f59e0b;
+        --red: #f87171;
+        --red-soft: rgba(248, 113, 113, 0.14);
       }
     }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #141416;
+      --surface-muted: #1e1e22;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --ink: #f4f4f5;
+      --ink-2: #a1a1aa;
+      --muted: #71717a;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --amber: #f59e0b;
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.14);
+    }
+    :root[data-theme="light"] { color-scheme: light; }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+    html, body {
       background: var(--bg);
       color: var(--ink);
-      font: 12.5px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-      padding: 14px;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    .lbl { font-size: 11.5px; color: var(--ink-2); font-weight: 500; }
-    .row { display: flex; gap: 6px; align-items: center; }
-    .between { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 5px; }
-    .acct-list { display: flex; flex-direction: column; gap: 5px; }
-    .acct-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 6px 8px; border-radius: 7px; background: var(--surface-muted); font-size: 12px;
+    .page {
+      max-width: 680px;
+      padding: 26px 32px 44px;
     }
-    .acct-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
-    .acct-name { font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .acct-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
-    .acct-acts { display: flex; gap: 4px; flex-shrink: 0; }
-    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .page-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+      margin-bottom: 22px;
+    }
+    .page-title { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+    .page-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+
+    .sec { margin-top: 22px; }
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
+    }
+    .sec-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+
+    .kv-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 13px 0; border-bottom: 1px solid var(--border);
+    }
+    .kv-left { min-width: 0; flex: 1; }
+    .kv-name { font-size: 13px; font-weight: 500; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+    .kv-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .kv-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
     .dot.online { background: var(--green); }
     .dot.idle { background: var(--amber); }
-    .empty { font-size: 11.5px; color: var(--muted); padding: 4px 2px; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px;
+      background: var(--green-soft); color: var(--green);
+    }
+
     .editor-box {
-      display: none; margin-top: 6px; padding: 9px; border-radius: 7px;
+      display: none; margin: 10px 0 6px; padding: 12px; border-radius: 8px;
       background: var(--surface-muted); border: 1px solid var(--border-strong);
     }
     .editor-box.open { display: block; }
-    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     .in {
       width: 100%; background: var(--bg); color: var(--ink);
-      border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none;
+      border: 1px solid var(--border-strong); border-radius: 6px;
+      padding: 6px 10px; font-size: 12.5px; outline: none;
     }
     .in:focus { border-color: var(--accent); }
     .prompt {
-      width: 100%; height: 170px; margin-top: 5px;
+      width: 100%; height: 175px; margin-top: 10px;
       background: var(--surface-muted); color: var(--ink);
-      border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px;
-      font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
-      resize: none; outline: none;
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+      font: 11.5px/1.6 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
+      resize: vertical; outline: none;
     }
+
     .btn {
-      border: 1px solid var(--border); background: var(--bg); color: var(--ink-2);
-      padding: 3px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+      border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink-2);
+      padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 500;
+      cursor: pointer; white-space: nowrap; transition: background 0.12s, color 0.12s;
     }
-    .btn:hover { border-color: var(--border-strong); color: var(--ink); }
+    .btn:hover { background: var(--surface-muted); color: var(--ink); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn.primary:hover { opacity: 0.9; }
-    .btn.danger { color: var(--red); }
-    .btn.xs { padding: 2px 6px; font-size: 11px; }
-    .probe { margin-top: 6px; font-size: 11px; color: var(--muted); white-space: pre-wrap; }
+    .btn.danger { color: var(--red); border-color: transparent; background: var(--red-soft); }
+    .btn.danger:hover { opacity: 0.85; }
+    .btn.sm { padding: 3px 9px; font-size: 11.5px; }
+
+    .sw { position: relative; display: inline-block; width: 34px; height: 19px; flex-shrink: 0; }
+    .sw input { opacity: 0; width: 0; height: 0; }
+    .sw-track {
+      position: absolute; inset: 0; cursor: pointer;
+      background: rgba(120, 120, 128, 0.28); border-radius: 999px; transition: 0.16s;
+    }
+    .sw-track::before {
+      content: ""; position: absolute; left: 2px; top: 2px;
+      width: 15px; height: 15px; border-radius: 50%;
+      background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); transition: 0.16s;
+    }
+    .sw input:checked + .sw-track { background: var(--green); }
+    .sw input:checked + .sw-track::before { transform: translateX(15px); }
+
+    .row { display: flex; gap: 8px; align-items: center; }
+    .empty { font-size: 12px; color: var(--muted); padding: 14px 0; border-bottom: 1px solid var(--border); }
+    .probe { margin-top: 8px; font-size: 11.5px; color: var(--muted); white-space: pre-wrap; }
     .probe.ok { color: var(--green); }
     .probe.err { color: var(--red); }
-    details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
-    summary { font-size: 11.5px; color: var(--muted); cursor: pointer; }
+
+    details { margin-top: 22px; }
+    summary { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
   </style>
 </head>
 <body>
-  <div class="between" style="margin-top:0;">
-    <span class="lbl">微信账号列表（支持多号并行与增删改）</span>
-    <button class="btn primary" id="btn-add-acct" type="button">+ 添加账号</button>
-  </div>
-  <div class="acct-list" id="accounts"></div>
-
-  <div class="editor-box" id="acct-editor">
-    <div class="grid3">
-      <input class="in" id="ed-id" placeholder="标识（如 work）">
-      <input class="in" id="ed-label" placeholder="名称（如 工作号）">
-      <input class="in" id="ed-device" placeholder="设备（如 mac）">
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <div class="page-title">微信</div>
+        <div class="page-sub">多设备聊天记录解码接入、实时伴聊焦点与外部推送</div>
+      </div>
+      <label class="sw" title="启用或停用微信通道">
+        <input type="checkbox" id="sw-input">
+        <span class="sw-track"></span>
+      </label>
     </div>
-    <div class="row" style="justify-content:flex-end;margin-top:7px;">
-      <button class="btn" id="btn-ed-cancel" type="button">取消</button>
-      <button class="btn primary" id="btn-ed-save" type="button">保存账号</button>
+
+    <!-- Active Companion Focus (owned strictly by WeChat plugin) -->
+    <div class="kv-row" id="focus-row" style="border-top:1px solid var(--border);">
+      <div class="kv-left">
+        <div class="kv-name">当前伴聊焦点</div>
+        <div class="kv-desc" id="focus-desc">实时模式下，你在哪个聊天里发消息，就会自动锁定该会话</div>
+      </div>
+      <div class="kv-right">
+        <span class="pill" id="focus-pill" style="display:none;"></span>
+        <button class="btn sm" id="btn-clear-focus" type="button" style="display:none;">退出焦点</button>
+      </div>
     </div>
-  </div>
 
-  <div class="between">
-    <span class="lbl">发给 Agent 的解码与配置提示词</span>
-    <button class="btn primary" id="btn-copy-prompt" type="button">一键复制给 Agent</button>
-  </div>
-  <textarea class="prompt" id="prompt" readonly></textarea>
-
-  <div class="between" style="margin-bottom:4px;">
-    <span class="lbl">实时事件接入地址</span>
-  </div>
-  <div class="row">
-    <input class="in" id="ingest-url" readonly>
-    <button class="btn" id="btn-copy-url" type="button">复制</button>
-    <button class="btn" id="btn-sim" type="button">模拟测试</button>
-  </div>
-
-  <details>
-    <summary>高级：安装第三方微信桥接包</summary>
-    <div class="row" style="margin-top:7px;">
-      <input class="in" id="pkg" placeholder="例如：git+https://...">
-      <button class="btn" id="btn-install" type="button">安装</button>
+    <!-- Accounts -->
+    <div class="sec">
+      <div class="sec-head">
+        <span class="sec-title">已接入微信账号</span>
+        <button class="btn sm primary" id="btn-add-acct" type="button">+ 添加账号</button>
+      </div>
+      <div id="accounts"></div>
+      <div class="editor-box" id="acct-editor">
+        <div class="grid3">
+          <input class="in" id="ed-id" placeholder="标识（如 work）">
+          <input class="in" id="ed-label" placeholder="名称（如 工作号）">
+          <input class="in" id="ed-device" placeholder="设备（如 mac）">
+        </div>
+        <div class="row" style="justify-content:flex-end;margin-top:8px;">
+          <button class="btn sm" id="btn-ed-cancel" type="button">取消</button>
+          <button class="btn sm primary" id="btn-ed-save" type="button">保存账号</button>
+        </div>
+      </div>
     </div>
-    <div class="probe" id="probe"></div>
-  </details>
+
+    <!-- AI-Native Setup Prompt -->
+    <div class="sec">
+      <div class="sec-head">
+        <span class="sec-title">AI 配置提示词（聊天记录解码与接入）</span>
+        <button class="btn sm primary" id="btn-copy-prompt" type="button">一键复制给 Agent</button>
+      </div>
+      <textarea class="prompt" id="prompt" readonly></textarea>
+    </div>
+
+    <!-- Ingest & Push -->
+    <div class="sec">
+      <div class="sec-head">
+        <span class="sec-title">实时接入与推送</span>
+      </div>
+      <div class="kv-row">
+        <div class="kv-left">
+          <div class="kv-name">事件接入地址</div>
+          <div class="kv-desc">本机或局域网桥接脚本将解码后的新消息 POST 到此接口</div>
+          <div class="row" style="margin-top:8px;">
+            <input class="in" id="ingest-url" readonly>
+            <button class="btn sm" id="btn-copy-url" type="button">复制</button>
+            <button class="btn sm" id="btn-sim" type="button">模拟消息</button>
+          </div>
+        </div>
+      </div>
+      <div class="kv-row">
+        <div class="kv-left">
+          <div class="kv-name">外部微信推送</div>
+          <div class="kv-desc">允许通过已配置的外部微信通道主动转发重要提醒</div>
+        </div>
+        <div class="kv-right">
+          <button class="btn sm" id="btn-test-out" type="button">测试推送</button>
+          <label class="sw">
+            <input type="checkbox" id="sw-output">
+            <span class="sw-track"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <details>
+      <summary>高级：安装第三方微信桥接包</summary>
+      <div class="row" style="margin-top:10px;">
+        <input class="in" id="pkg" placeholder="例如：git+https://...">
+        <button class="btn sm" id="btn-install" type="button">安装</button>
+      </div>
+      <div class="probe" id="probe"></div>
+    </details>
+  </div>
 
   <script>
     let accountsCache = [];
+
+    function applyTheme(t) {
+      if (t === "light" || t === "dark") {
+        document.documentElement.setAttribute("data-theme", t);
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+      }
+    }
+    const initTheme = new URLSearchParams(location.search).get("theme");
+    if (initTheme) applyTheme(initTheme);
+    window.addEventListener("message", (ev) => {
+      if (ev.data && ev.data.type === "onlywhen:theme") applyTheme(ev.data.theme);
+    });
+
     function notifyHost(msg, refresh) {
       try {
         window.parent.postMessage({ type: "onlywhen:toast", message: msg, refresh: Boolean(refresh) }, "*");
@@ -145,6 +275,7 @@
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
     }
+
     function openEditor(acct) {
       const box = document.getElementById("acct-editor");
       const idIn = document.getElementById("ed-id");
@@ -155,24 +286,47 @@
       box.classList.add("open");
       (acct ? document.getElementById("ed-label") : idIn).focus();
     }
+
+    function renderFocus(focus, petMode) {
+      const pill = document.getElementById("focus-pill");
+      const btn = document.getElementById("btn-clear-focus");
+      const desc = document.getElementById("focus-desc");
+      const fc = focus && focus.focus_chat ? focus.focus_chat : "";
+      const fa = focus && focus.focus_account ? focus.focus_account : "";
+      if (fc) {
+        pill.textContent = fa ? `${fc} (${fa})` : fc;
+        pill.style.display = "inline-flex";
+        btn.style.display = "inline-block";
+        desc.textContent = petMode === "companion"
+          ? "正在实时跟进该会话，其他群聊自动静默"
+          : "已记录最近会话（切至「实时」模式即生效）";
+      } else {
+        pill.style.display = "none";
+        btn.style.display = "none";
+        desc.textContent = "暂无活跃伴聊焦点；你在某个微信聊天发出消息后会自动锁定";
+      }
+    }
+
     function renderAccounts() {
       const el = document.getElementById("accounts");
       if (!accountsCache.length) {
-        el.innerHTML = `<div class="empty">暂无微信账号，点右上角「+ 添加账号」或直接复制提示词给 Agent。</div>`;
+        el.innerHTML = `<div class="empty">暂无微信账号，点右上角「+ 添加账号」或复制下方提示词给你的 Coding Agent。</div>`;
         return;
       }
       el.innerHTML = accountsCache.map(a => {
         const cls = a.status === "online" ? "online" : a.status === "idle" ? "idle" : "";
-        const meta = [a.device, a.last_seen_text].filter(Boolean).join(" · ");
-        return `<div class="acct-row">
-          <div class="acct-left">
-            <span class="dot ${cls}"></span>
-            <span class="acct-name">${esc(a.label || a.id)}</span>
-            <span class="acct-meta">${esc(meta || a.status || "")}</span>
+        const meta = [a.device || "未指定设备", a.last_seen_text || a.status || ""].filter(Boolean).join(" · ");
+        return `<div class="kv-row">
+          <div class="kv-left">
+            <div class="kv-name">
+              <span class="dot ${cls}"></span>
+              <span>${esc(a.label || a.id)}</span>
+            </div>
+            <div class="kv-desc">${esc(meta)}</div>
           </div>
-          <div class="acct-acts">
-            <button class="btn xs" data-edit="${esc(a.id)}" type="button">编辑</button>
-            <button class="btn xs danger" data-del="${esc(a.id)}" type="button">删除</button>
+          <div class="kv-right">
+            <button class="btn sm" data-edit="${esc(a.id)}" type="button">编辑</button>
+            <button class="btn sm danger" data-del="${esc(a.id)}" type="button">删除</button>
           </div>
         </div>`;
       }).join("");
@@ -197,14 +351,73 @@
         })
       );
     }
+
     async function load() {
       const res = await fetch("/api/plugins/wechat/config");
       const data = await res.json();
       document.getElementById("ingest-url").value = data.ingest_url || "";
       document.getElementById("prompt").value = data.setup_prompt || "";
+      document.getElementById("sw-input").checked = Boolean(data.input_enabled);
+      document.getElementById("sw-output").checked = Boolean(data.output_enabled);
+      document.getElementById("btn-test-out").style.display = data.output_configured ? "inline-block" : "none";
       accountsCache = data.accounts || [];
+      renderFocus(data.focus || {}, data.pet_mode || "silent");
       renderAccounts();
     }
+
+    document.getElementById("sw-input").addEventListener("change", async (ev) => {
+      const enabled = ev.target.checked;
+      notifyHost(enabled ? "已开启微信监听" : "已暂停微信监听", true);
+      try {
+        await fetch("/api/inputs/toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "wechat", enabled })
+        });
+      } catch {
+        ev.target.checked = !enabled;
+      }
+    });
+
+    document.getElementById("sw-output").addEventListener("change", async (ev) => {
+      const enabled = ev.target.checked;
+      notifyHost(enabled ? "已开启外部微信推送" : "已关闭外部微信推送", true);
+      try {
+        await fetch("/api/outputs/toggle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "weixin", enabled })
+        });
+      } catch {
+        ev.target.checked = !enabled;
+      }
+    });
+
+    document.getElementById("btn-test-out").addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/outputs/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "weixin" })
+        });
+        const d = await res.json();
+        if (!res.ok || d.ok === false) throw new Error(d.error || "发送失败");
+        notifyHost("已发送微信测试提醒");
+      } catch (e) {
+        notifyHost(e.message || "发送失败");
+      }
+    });
+
+    document.getElementById("btn-clear-focus").addEventListener("click", async () => {
+      renderFocus({}, "silent");
+      notifyHost("已退出当前伴聊焦点");
+      await fetch("/api/pet/focus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat: "", paused: false })
+      });
+    });
+
     document.getElementById("btn-add-acct").addEventListener("click", () => openEditor(null));
     document.getElementById("btn-ed-cancel").addEventListener("click", () => {
       document.getElementById("acct-editor").classList.remove("open");
@@ -227,6 +440,7 @@
       });
       load();
     });
+
     document.getElementById("btn-copy-prompt").addEventListener("click", () => {
       const v = document.getElementById("prompt").value;
       if (v) { navigator.clipboard.writeText(v); notifyHost("已复制解码与配置提示词"); }
