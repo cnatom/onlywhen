@@ -465,6 +465,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                         "decisions": (snap.get("decisions") or [])[:30],
                                         "memory": (snap.get("memory") or "")[:6000],
                                         "focus": snap.get("focus") or {},
+                                        "channels": snap.get("channels") or {},
                                     },
                                 },
                             )

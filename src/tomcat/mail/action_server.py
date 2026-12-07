@@ -135,6 +135,68 @@ def make_handler(
             items.append(decision_id)
             store.put("dismissed_decisions", items[-500:])
 
+    def _build_local_channels() -> dict[str, Any]:
+        from tomcat.config import load_config
+        from tomcat.plugins.wechat import build_wechat_setup_prompt, list_wechat_accounts
+
+        cfg_obj = load_config(home=home) if home else config
+        mcfg = cfg_obj.mail if cfg_obj is not None else None
+        host_str = mcfg.action_host if mcfg else "127.0.0.1"
+        port_num = mcfg.action_port if mcfg else 18790
+        ingest_url = f"http://{host_str}:{port_num}/api/events/ingest"
+        host_label = cfg_obj.persona.host_name if cfg_obj is not None else ""
+
+        email_accounts: list[dict[str, Any]] = []
+        if mcfg and mcfg.imap_host and mcfg.imap_user:
+            email_accounts.append(
+                {
+                    "id": f"imap:{mcfg.imap_user}",
+                    "label": mcfg.imap_user,
+                    "role": "收件 IMAP",
+                    "device": host_label,
+                    "status": "online",
+                    "detail": mcfg.imap_host,
+                }
+            )
+        if mcfg and mcfg.smtp_host and (mcfg.email_to or mcfg.smtp_user):
+            out_addr = mcfg.email_to or mcfg.smtp_user
+            email_accounts.append(
+                {
+                    "id": f"smtp:{out_addr}",
+                    "label": out_addr,
+                    "role": "发件 SMTP",
+                    "device": host_label,
+                    "status": "online",
+                    "detail": mcfg.smtp_host,
+                }
+            )
+
+        wx_cfg = cfg_obj.plugins.get("wechat", {}) if cfg_obj is not None else {}
+        wx_accounts = list_wechat_accounts(store, wx_cfg)
+        for a in wx_accounts:
+            if not a.get("device") and host_label:
+                a["device"] = host_label
+        wx_prompt = build_wechat_setup_prompt(ingest_url, accounts=wx_accounts)
+        return {
+            "email": {
+                "config_mode": "form",
+                "configured": bool(email_accounts),
+                "address": mcfg.email_to if mcfg else "",
+                "imap_user": mcfg.imap_user if mcfg else "",
+                "smtp_host": mcfg.smtp_host if mcfg else "",
+                "smtp_port": mcfg.smtp_port if mcfg else 465,
+                "imap_host": mcfg.imap_host if mcfg else "",
+                "accounts": email_accounts,
+            },
+            "wechat": {
+                "config_mode": "prompt",
+                "ingest_url": ingest_url,
+                "configured": bool(wx_cfg.get("enabled", False) or wx_accounts),
+                "accounts": wx_accounts,
+                "setup_prompt": wx_prompt,
+            },
+        }
+
     class ActionHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             if logger:
@@ -312,22 +374,43 @@ def make_handler(
             if path == "/api/outputs":
                 if not self._require_local():
                     return
+                from tomcat.relay import get_pairing
+
+                pairing = get_pairing(store)
+                remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+                local_ch = _build_local_channels()
+                remote_ch = remote_snap.get("channels") if isinstance(remote_snap, dict) else None
+                eff_ch = remote_ch if isinstance(remote_ch, dict) else local_ch
+
                 outs = switchboard.list_outputs() if switchboard is not None else []
+                # Reflect remote email/wechat readiness on companion view
+                if isinstance(remote_ch, dict):
+                    rem_email_ok = bool((remote_ch.get("email") or {}).get("configured"))
+                    rem_wx_ok = bool((remote_ch.get("wechat") or {}).get("configured"))
+                    for o in outs:
+                        if o.get("name") == "email" and rem_email_ok:
+                            o["configured"] = True
+                        if o.get("name") == "weixin" and rem_wx_ok:
+                            o["configured"] = True
                 in_ov = store.get("input_switches")
                 in_map = in_ov if isinstance(in_ov, dict) else {}
-                email_in_default = bool(config and config.mail.imap_host and config.mail.imap_user)
-                wechat_in_default = bool(config and config.plugins.get("wechat", {}).get("enabled", False))
+                email_in_default = bool((eff_ch.get("email") or {}).get("configured"))
+                wechat_in_default = bool((eff_ch.get("wechat") or {}).get("configured"))
                 inputs = [
                     {
                         "name": "email",
                         "label": "email",
                         "tier": "OFFICIAL",
+                        "config_mode": "form",
+                        "accounts": (eff_ch.get("email") or {}).get("accounts") or [],
                         "enabled": bool(in_map["email"]) if "email" in in_map else email_in_default,
                     },
                     {
                         "name": "wechat",
                         "label": "wechat",
                         "tier": "3RD-PARTY",
+                        "config_mode": "prompt",
+                        "accounts": (eff_ch.get("wechat") or {}).get("accounts") or [],
                         "enabled": bool(in_map["wechat"]) if "wechat" in in_map else wechat_in_default,
                     },
                 ]
@@ -337,36 +420,42 @@ def make_handler(
                         continue
                     p_cfg = config.plugins.get(p.name, {}) if config is not None else {}
                     enabled = bool(in_map[p.name]) if p.name in in_map else p.is_enabled(p_cfg)
-                    inputs.append({"name": p.name, "label": p.name, "tier": "3RD-PARTY", "enabled": enabled})
-                self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs})
+                    inputs.append(
+                        {
+                            "name": p.name,
+                            "label": p.name,
+                            "tier": "3RD-PARTY",
+                            "config_mode": getattr(p, "config_mode", "form"),
+                            "accounts": [],
+                            "enabled": enabled,
+                        }
+                    )
+                self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs, "channels": eff_ch})
                 return
             if path == "/api/channels/config":
                 if not self._require_local():
                     return
-                from tomcat.config import load_config
+                from tomcat.plugins.wechat import build_wechat_setup_prompt
                 from tomcat.relay import get_pairing
 
-                cfg_obj = load_config(home=home) if home else config
-                mcfg = cfg_obj.mail if cfg_obj is not None else None
                 pairing = get_pairing(store)
-                host_str = mcfg.action_host if mcfg else "127.0.0.1"
-                port_num = mcfg.action_port if mcfg else 18790
+                remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+                local_ch = _build_local_channels()
+                remote_ch = remote_snap.get("channels") if isinstance(remote_snap, dict) else None
+                eff_email = (remote_ch.get("email") if isinstance(remote_ch, dict) and remote_ch.get("email") else local_ch["email"])
+                eff_wx = dict(remote_ch.get("wechat") if isinstance(remote_ch, dict) and remote_ch.get("wechat") else local_ch["wechat"])
+                # Always keep local ingest URL on Companion so local Mac agents can push directly
+                eff_wx["ingest_url"] = local_ch["wechat"]["ingest_url"]
+                eff_wx["setup_prompt"] = build_wechat_setup_prompt(
+                    eff_wx["ingest_url"], accounts=eff_wx.get("accounts") or []
+                )
                 self._send_json(
                     200,
                     {
                         "ok": True,
                         "mail_presets": MAIL_PRESETS,
-                        "email": {
-                            "configured": bool(mcfg and mcfg.smtp_host and mcfg.email_to),
-                            "address": mcfg.email_to if mcfg else "",
-                            "smtp_host": mcfg.smtp_host if mcfg else "",
-                            "smtp_port": mcfg.smtp_port if mcfg else 465,
-                            "imap_host": mcfg.imap_host if mcfg else "",
-                        },
-                        "wechat": {
-                            "ingest_url": f"http://{host_str}:{port_num}/api/events/ingest",
-                            "configured": bool(cfg_obj and cfg_obj.plugins.get("wechat", {}).get("enabled", False)),
-                        },
+                        "email": eff_email,
+                        "wechat": eff_wx,
                         "link": {
                             "paired": bool(pairing),
                             "role": pairing.get("role") if pairing else "",
@@ -441,6 +530,7 @@ def make_handler(
                             "demo_inbox": demo_inbox or [],
                             "feed": remote_snap.get("feed") or [],
                             "focus": remote_snap.get("focus") or companion_engine.get_status(),
+                            "channels": remote_snap.get("channels") or _build_local_channels(),
                             "outputs": switchboard.list_outputs() if switchboard is not None else [],
                         },
                     )
@@ -457,6 +547,7 @@ def make_handler(
                         "demo_inbox": demo_inbox or [],
                         "feed": feed_items,
                         "focus": companion_engine.get_status(),
+                        "channels": _build_local_channels(),
                         "outputs": switchboard.list_outputs() if switchboard is not None else [],
                     },
                 )
@@ -542,8 +633,14 @@ def make_handler(
                         return
                     now_ts = _t.time()
                     ev_key = str(body.get("ev_key") or f"rt:{source}:{int(now_ts * 1000)}")
+                    account = str(body.get("account") or "").strip()
+                    account_label = str(body.get("account_label") or "").strip()
+                    device = str(body.get("device") or "").strip()
                     payload = {
                         "source": source,
+                        "account": account,
+                        "account_label": account_label,
+                        "device": device,
                         "sender": sender,
                         "chat": chat,
                         "text": text,
@@ -551,6 +648,16 @@ def make_handler(
                         "active_chat": str(body.get("active_chat") or "").strip(),
                         "urgent": bool(body.get("urgent")),
                     }
+                    if source == "wechat":
+                        from tomcat.plugins.wechat import record_wechat_account_seen
+
+                        record_wechat_account_seen(
+                            store,
+                            account_id=account or "default",
+                            label=account_label,
+                            device=device,
+                            now=now_ts,
+                        )
 
                     pairing = get_pairing(store)
                     if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
@@ -605,24 +712,30 @@ def make_handler(
                                 try:
                                     from tomcat.harness.registry import resolve_harness
 
+                                    # Fast-lane: prefer direct HTTP API (~1s) for real-time companion whispers
+                                    # while sharing the exact same SECRETARY.md long-term memory.
+                                    fast_direct = bool(config.model.base_url or config.model.model)
                                     ov = store.get("harness_override")
+                                    provider_pick = "direct" if fast_direct else (str(ov) if isinstance(ov, str) and ov else None)
                                     runner = resolve_harness(
                                         config,
                                         role="judge",
-                                        override_provider=str(ov) if isinstance(ov, str) and ov else None,
+                                        override_provider=provider_pick,
                                     )
                                     mem = ""
                                     if memory_path and memory_path.is_file():
                                         mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1500]
                                     dialog = "\n".join(f"{m['sender']}：{m['text']}" for m in ctx[-6:])
+                                    acct_tag = str(last_ev.get("account_label") or last_ev.get("account") or "").strip()
+                                    bubble_title = f"{title_s} · {acct_tag}" if acct_tag else title_s
                                     sys_p = (
                                         "你是贴在用户屏幕角落的贴身秘书伴聊桌宠，正在实时旁观用户当前打开的聊天窗口。"
                                         "根据最近几句对话和用户的长期记忆，给出一条简短、自然、带一点幽默感或实用提醒的伴聊吐槽/建议（不超过38字，不要官腔，不要复述原话，直接开口）。"
                                     )
-                                    usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n当前聊天窗口（{title_s}）最近对话：\n{dialog}"
-                                    raw_out = runner.run(sys_p, usr_p, budget=25).strip()
+                                    usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n当前聊天窗口（{bubble_title}）最近对话：\n{dialog}"
+                                    raw_out = runner.run(sys_p, usr_p, budget=15).strip()
                                     reply = raw_out.splitlines()[0][:120] if raw_out else ""
-                                    _emit_pet(title_s, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal")
+                                    _emit_pet(bubble_title, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal")
                                 except Exception:
                                     _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal")
                             else:

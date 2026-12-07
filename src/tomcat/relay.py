@@ -191,7 +191,7 @@ class RelayBridge:
         *,
         on_event: Any = None,
         on_pet: Any = None,
-        poll_interval: float = 1.5,
+        poll_interval: float = 0.5,
         logger: Any = None,
     ) -> None:
         self.pairing = pairing

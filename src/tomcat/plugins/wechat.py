@@ -1,9 +1,19 @@
-"""WeChat local memory DB patrol plugin (routed through Judge for signal filtering)."""
+"""WeChat multi-account collector plugin & AI-Native prompt-based setup spec.
+
+Supports:
+  - Multiple WeChat accounts (e.g. personal on Windows + work on Mac) converging
+    into one unified engine & shared long-term memory (``memories/SECRETARY.md``).
+  - Prompt-based AI-Native setup (``config_mode = "prompt"``): instead of asking
+    users to fill brittle low-level forms for diverse local environments, the
+    plugin generates a structured setup prompt that any coding agent (Codex,
+    Claude Code, Hermes, OpenCode) can execute and self-verify.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,48 +27,221 @@ SIGNAL_WORDS = (
 )
 
 
+def build_wechat_setup_prompt(
+    ingest_url: str,
+    *,
+    accounts: list[dict[str, Any]] | None = None,
+) -> str:
+    """Return an AI-Native setup prompt users can hand to their coding agent."""
+    existing = ""
+    if accounts:
+        lines = [
+            f"- {a.get('label') or a.get('id')} ({a.get('id')}, 设备: {a.get('device') or 'unknown'}, 状态: {a.get('status') or 'unknown'})"
+            for a in accounts
+        ]
+        existing = "\n当前已接入的微信账号：\n" + "\n".join(lines) + "\n"
+    return (
+        "请帮我把本地/跨设备的微信聊天记录接入 OnlyWhen 的多账号微信通道（不要使用窗口截图或辅助功能读取，直接基于聊天记录本身做增量同步）：\n"
+        f"{existing}\n"
+        "【接入规范】\n"
+        f"1. 实时事件推送地址：{ingest_url}\n"
+        "2. 每当有新消息（包含我发出的和对方发来的），POST JSON 到上述地址：\n"
+        "   {\n"
+        '     "source": "wechat",\n'
+        '     "account": "work",          // 账号标识，例如 work / personal，支持多微信并行\n'
+        '     "account_label": "工作号",  // 可选显示名\n'
+        '     "device": "mac",            // 来源设备名\n'
+        '     "chat": "联系人或群名",\n'
+        '     "sender": "发送人",\n'
+        '     "text": "消息正文",\n'
+        '     "is_self": true             // 是否是我本人发出的消息（用于自动锁定当前伴聊焦点）\n'
+        "   }\n"
+        "3. 如果微信登录在不同设备（例如 Mac 工作号 + Windows 个人号），请把所有账号都汇聚到引擎端统一处理与沉淀记忆，并确保增量延迟在 3~5 秒内。\n"
+        "4. 配置完成后，请用一条真实的或测试的 POST 请求向上述地址发一条消息，确认返回 `{\"ok\": true}`，随后告知我已完成并在桌面端「通道」页可以看到对应微信号在线。"
+    )
+
+
+def record_wechat_account_seen(
+    store: Store,
+    *,
+    account_id: str = "default",
+    label: str = "",
+    device: str = "",
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Record live activity for a WeChat account so the desktop UI shows its real status."""
+    ts = time.time() if now is None else now
+    aid = (account_id or "default").strip() or "default"
+    raw = store.get("wechat_accounts")
+    reg = dict(raw) if isinstance(raw, dict) else {}
+    prev = dict(reg.get(aid) or {})
+    entry = {
+        "id": aid,
+        "label": label.strip() or prev.get("label") or ("个人号" if aid == "personal" else "工作号" if aid == "work" else aid),
+        "device": device.strip() or prev.get("device") or "",
+        "last_seen": ts,
+        "count": int(prev.get("count") or 0) + 1,
+    }
+    reg[aid] = entry
+    store.put("wechat_accounts", reg)
+    return entry
+
+
+def list_wechat_accounts(
+    store: Store,
+    plugin_cfg: dict[str, Any] | None = None,
+    *,
+    now: float | None = None,
+) -> list[dict[str, Any]]:
+    """Aggregate configured and live-seen WeChat accounts with online/stale status."""
+    ts = time.time() if now is None else now
+    cfg = plugin_cfg or {}
+    merged: dict[str, dict[str, Any]] = {}
+
+    # 1. Explicit multi-account list in config.toml: [[plugins.wechat.accounts]]
+    for item in cfg.get("accounts") or []:
+        if not isinstance(item, dict):
+            continue
+        aid = str(item.get("id") or item.get("name") or "default").strip() or "default"
+        dbp = str(item.get("db_path") or "").strip()
+        mtime = 0.0
+        if dbp:
+            p = Path(dbp).expanduser()
+            if p.is_file():
+                mtime = p.stat().st_mtime
+        merged[aid] = {
+            "id": aid,
+            "label": str(item.get("label") or aid),
+            "device": str(item.get("device") or ""),
+            "db_path": dbp,
+            "last_seen": mtime,
+            "count": 0,
+        }
+
+    # 2. Legacy single db_path in [plugins.wechat]
+    if not merged and cfg.get("db_path"):
+        dbp = str(cfg.get("db_path") or "").strip()
+        p = Path(dbp).expanduser()
+        mtime = p.stat().st_mtime if p.is_file() else 0.0
+        merged["default"] = {
+            "id": "default",
+            "label": str(cfg.get("label") or "本地微信桥接"),
+            "device": str(cfg.get("device") or ""),
+            "db_path": dbp,
+            "last_seen": mtime,
+            "count": 0,
+        }
+
+    # 3. Live-seen accounts reported via /api/events/ingest
+    raw = store.get("wechat_accounts")
+    if isinstance(raw, dict):
+        for aid, info in raw.items():
+            if not isinstance(info, dict):
+                continue
+            cur = merged.get(aid, {"id": aid, "label": aid, "device": "", "db_path": "", "last_seen": 0.0, "count": 0})
+            cur["label"] = str(info.get("label") or cur["label"])
+            if info.get("device"):
+                cur["device"] = str(info.get("device"))
+            cur["last_seen"] = max(float(cur.get("last_seen") or 0.0), float(info.get("last_seen") or 0.0))
+            cur["count"] = max(int(cur.get("count") or 0), int(info.get("count") or 0))
+            merged[aid] = cur
+
+    out: list[dict[str, Any]] = []
+    for aid, info in merged.items():
+        last_seen = float(info.get("last_seen") or 0.0)
+        age = (ts - last_seen) if last_seen > 0 else 1e9
+        if last_seen <= 0:
+            status = "pending"
+            seen_text = "等待消息"
+        elif age < 900:
+            status = "online"
+            seen_text = "刚刚活跃" if age < 120 else f"{int(age // 60)} 分钟前"
+        elif age < 86400:
+            status = "idle"
+            seen_text = f"{int(age // 3600)} 小时前"
+        else:
+            status = "stale"
+            seen_text = dt.datetime.fromtimestamp(last_seen).strftime("%m-%d %H:%M")
+        out.append(
+            {
+                "id": aid,
+                "label": info["label"],
+                "device": info.get("device") or "",
+                "status": status,
+                "last_seen_text": seen_text,
+                "last_seen": last_seen,
+                "count": int(info.get("count") or 0),
+            }
+        )
+    return out
+
+
 class WeChatPlugin:
     name = "wechat"
+    config_mode = "prompt"
     deterministic_kinds: frozenset[str] = frozenset()
 
     def is_enabled(self, plugin_cfg: dict[str, Any]) -> bool:
-        return bool(plugin_cfg.get("enabled", False) and plugin_cfg.get("db_path"))
+        if not plugin_cfg.get("enabled", False):
+            return False
+        return bool(plugin_cfg.get("db_path") or plugin_cfg.get("accounts"))
+
+    def _iter_db_sources(self, plugin_cfg: dict[str, Any]) -> list[tuple[str, Path]]:
+        sources: list[tuple[str, Path]] = []
+        for item in plugin_cfg.get("accounts") or []:
+            if isinstance(item, dict) and item.get("db_path"):
+                aid = str(item.get("id") or item.get("name") or "default").strip() or "default"
+                sources.append((aid, Path(str(item["db_path"])).expanduser()))
+        if not sources and plugin_cfg.get("db_path"):
+            sources.append(("default", Path(str(plugin_cfg["db_path"])).expanduser()))
+        return sources
 
     def collect(self, store: Store, now: dt.datetime, plugin_cfg: dict[str, Any]) -> int:
-        db_path = Path(str(plugin_cfg["db_path"])).expanduser()
-        if not db_path.is_file():
-            return 0
-        last_ts = float(store.get("wechat_last_ts", 0) or (now.timestamp() - 3600))
-        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
-        con.row_factory = sqlite3.Row
-        try:
-            rows = con.execute(
-                "SELECT id, ts, chat, sender, content FROM messages WHERE ts>? ORDER BY ts LIMIT 100",
-                (last_ts,),
-            ).fetchall()
-        except sqlite3.OperationalError:
-            return 0
-        finally:
-            con.close()
-        if not rows:
-            return 0
-        max_ts = max(float(r["ts"]) for r in rows)
-        signals = [
-            {
-                "chat": r["chat"],
-                "sender": r["sender"],
-                "content": str(r["content"] or "")[:300],
-                "ts": r["ts"],
-            }
-            for r in rows
-            if any(w in str(r["content"] or "").lower() for w in SIGNAL_WORDS)
-        ]
-        store.put("wechat_last_ts", max_ts)
-        if not signals:
-            return 0
-        event_id = f"wechat:{int(max_ts)}"
-        added = store.enqueue(event_id, "wechat", {"messages": signals[:20]}, now=now.timestamp())
-        return 1 if added else 0
+        total_added = 0
+        for aid, db_path in self._iter_db_sources(plugin_cfg):
+            if not db_path.is_file():
+                continue
+            cursor_key = "wechat_last_ts" if aid == "default" else f"wechat_last_ts:{aid}"
+            last_ts = float(store.get(cursor_key, 0) or (now.timestamp() - 3600))
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+            con.row_factory = sqlite3.Row
+            try:
+                cols = {r[1] for r in con.execute("PRAGMA table_info(messages)").fetchall()}
+                if "account" in cols:
+                    rows = con.execute(
+                        "SELECT id, ts, chat, sender, content, account FROM messages WHERE ts>? ORDER BY ts LIMIT 100",
+                        (last_ts,),
+                    ).fetchall()
+                else:
+                    rows = con.execute(
+                        "SELECT id, ts, chat, sender, content FROM messages WHERE ts>? ORDER BY ts LIMIT 100",
+                        (last_ts,),
+                    ).fetchall()
+            except sqlite3.OperationalError:
+                continue
+            finally:
+                con.close()
+            if not rows:
+                continue
+            max_ts = max(float(r["ts"]) for r in rows)
+            signals = [
+                {
+                    "account": (r["account"] if "account" in r.keys() and r["account"] else aid),
+                    "chat": r["chat"],
+                    "sender": r["sender"],
+                    "content": str(r["content"] or "")[:300],
+                    "ts": r["ts"],
+                }
+                for r in rows
+                if any(w in str(r["content"] or "").lower() for w in SIGNAL_WORDS)
+            ]
+            store.put(cursor_key, max_ts)
+            if not signals:
+                continue
+            event_id = f"wechat:{aid}:{int(max_ts)}"
+            if store.enqueue(event_id, "wechat", {"account": aid, "messages": signals[:20]}, now=now.timestamp()):
+                total_added += 1
+        return total_added
 
     def render(self, events: list[dict[str, Any]]) -> tuple[str, str] | None:
         return None  # Routed through Judge

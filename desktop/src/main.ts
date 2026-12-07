@@ -254,10 +254,36 @@ document.getElementById("btn-em-save")!.addEventListener("click", async () => {
   }
 });
 
+function renderAccountRows(accounts: any[], emptyHint: string): string {
+  if (!accounts || !accounts.length) {
+    return `<div class="acct-empty">${esc(emptyHint)}</div>`;
+  }
+  return `<div class="acct-list">${accounts
+    .map((a) => {
+      const dotCls = a.status === "online" ? "online" : a.status === "idle" ? "idle" : "";
+      const meta = [a.role || a.device, a.last_seen_text].filter(Boolean).join(" · ");
+      return `<div class="acct-row">
+        <div class="acct-left">
+          <span class="acct-dot ${dotCls}"></span>
+          <span class="acct-name" title="${esc(a.label || a.id)}">${esc(a.label || a.id)}</span>
+        </div>
+        <span class="acct-meta">${esc(meta || a.status || "")}</span>
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
 async function openWeChatModal() {
   try {
     const cfg = await api("/api/channels/config");
-    (document.getElementById("wx-ingest-url") as HTMLInputElement).value = cfg.wechat?.ingest_url || `${getServerUrl()}/api/events/ingest`;
+    (document.getElementById("wx-ingest-url") as HTMLInputElement).value =
+      cfg.wechat?.ingest_url || `${getServerUrl()}/api/events/ingest`;
+    (document.getElementById("wx-prompt") as HTMLTextAreaElement).value =
+      cfg.wechat?.setup_prompt || "";
+    document.getElementById("wx-modal-accounts")!.innerHTML = renderAccountRows(
+      cfg.wechat?.accounts || [],
+      "暂未检测到已接入的微信号，复制下方提示词给 Agent 即可自动接通。"
+    );
     const probe = document.getElementById("wx-probe")!;
     probe.textContent = "";
     probe.className = "probe-out";
@@ -266,6 +292,13 @@ async function openWeChatModal() {
     toast(e.message);
   }
 }
+document.getElementById("btn-wx-copy-prompt")!.addEventListener("click", () => {
+  const v = (document.getElementById("wx-prompt") as HTMLTextAreaElement).value;
+  if (v) {
+    navigator.clipboard.writeText(v);
+    toast("已复制提示词，直接发给你的 Agent 即可");
+  }
+});
 document.getElementById("btn-wx-copy")!.addEventListener("click", () => {
   const v = (document.getElementById("wx-ingest-url") as HTMLInputElement).value;
   navigator.clipboard.writeText(v);
@@ -445,16 +478,25 @@ async function loadAll() {
     const mode = petMeta.mode === "companion" ? "companion" : "silent";
     modeSilent.classList.toggle("active", mode === "silent");
     modeComp.classList.toggle("active", mode === "companion");
-    const focusChat = mode === "companion" ? (petMeta.focus?.focus_chat || "") : "";
+    const fc = petMeta.focus?.focus_chat || "";
+    const fa = petMeta.focus?.focus_account || "";
+    const focusChat = mode === "companion" && fc ? (fa ? `${fc} (${fa})` : fc) : "";
 
     renderFeed(overview, focusChat);
 
-    // Inputs grid (CC Switch card style)
+    // Inputs grid (CC Switch card style + live configured accounts + dual config mode)
     const inGrid = document.getElementById("grid-inputs")!;
     inGrid.innerHTML = (outsData.inputs || []).map((inp: any) => {
       const icon = inp.name === "email" ? ICONS.mail : ICONS.chat;
       const title = inp.name === "email" ? "Email" : inp.name === "wechat" ? "WeChat" : inp.label || inp.name;
-      const sub = inp.name === "email" ? "IMAP 收件箱监听" : "本地微信桥接输入";
+      const isPrompt = inp.config_mode === "prompt";
+      const sub = inp.name === "email" ? "IMAP 收件箱监听" : isPrompt ? "多账号微信 · Prompt 配置" : "本地微信桥接输入";
+      const accts: any[] = inp.accounts || [];
+      const acctHtml = renderAccountRows(
+        accts,
+        inp.name === "email" ? "尚未连接邮箱" : "尚未检测到微信号"
+      );
+      const btnText = isPrompt ? "让 Agent 配置" : accts.length ? "配置表单" : "去连接";
       return `
         <div class="card ${inp.enabled ? "active" : ""}">
           <div class="card-top">
@@ -470,9 +512,13 @@ async function loadAll() {
               <span class="sw-track"></span>
             </label>
           </div>
+          ${acctHtml}
           <div class="card-foot">
-            <span class="tag blue">INPUT</span>
-            <button class="btn sm ${inp.enabled ? "" : "primary"}" data-cfg-in="${esc(inp.name)}">${inp.enabled ? "设置" : "去连接"}</button>
+            <div style="display:flex;gap:5px;align-items:center;">
+              <span class="tag blue">INPUT</span>
+              <span class="tag">${isPrompt ? "PROMPT" : "FORM"}</span>
+            </div>
+            <button class="btn sm ${accts.length ? "" : "primary"}" data-cfg-in="${esc(inp.name)}">${btnText}</button>
           </div>
         </div>`;
     }).join("");
