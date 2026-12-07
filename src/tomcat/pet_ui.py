@@ -248,11 +248,40 @@ async function testBubble() {
   });
 }
 
-document.getElementById('pet-box').addEventListener('mouseenter', () => {
-  if (curState === 'idle') playState('jumping', 1100);
+const petBox = document.getElementById('pet-box');
+const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.petBridge;
+let isDragging = false;
+let didDrag = false;
+let downX = 0;
+let downY = 0;
+
+petBox.addEventListener('mouseenter', () => {
+  if (!isDragging && curState === 'idle') playState('jumping', 1100);
 });
-document.getElementById('pet-box').addEventListener('click', (e) => {
+petBox.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  isDragging = true;
+  didDrag = false;
+  downX = e.screenX;
+  downY = e.screenY;
+  if (bridge) bridge.postMessage({ type: 'dragStart' });
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  if (Math.hypot(e.screenX - downX, e.screenY - downY) > 4) {
+    didDrag = true;
+    menuEl.classList.remove('open');
+  }
+  if (didDrag && bridge) bridge.postMessage({ type: 'dragMove' });
+});
+window.addEventListener('mouseup', () => {
+  if (!isDragging) return;
+  isDragging = false;
+  if (bridge) bridge.postMessage({ type: 'dragEnd' });
+});
+petBox.addEventListener('click', (e) => {
   e.stopPropagation();
+  if (didDrag) { didDrag = false; return; }
   menuEl.classList.toggle('open');
 });
 document.addEventListener('click', () => menuEl.classList.remove('open'));
