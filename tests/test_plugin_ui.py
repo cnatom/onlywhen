@@ -1,0 +1,38 @@
+"""Tests for plugin-owned Web UI and scoped plugin API protocol."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tomcat.core.store import Store
+from tomcat.plugins.base import plugin_metadata, plugin_ui_dir
+from tomcat.plugins.wechat import WeChatPlugin, record_wechat_account_seen
+
+
+def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:
+    store = Store(tmp_path / "state.sqlite3")
+    record_wechat_account_seen(store, account_id="work", label="工作号", device="mac")
+    plug = WeChatPlugin()
+
+    ui_dir = plugin_ui_dir(plug)
+    assert ui_dir is not None
+    assert (ui_dir / "index.html").is_file()
+
+    meta = plugin_metadata(plug, store=store, plugin_cfg={"enabled": True}, enabled=True)
+    assert meta["name"] == "wechat"
+    assert meta["has_ui"] is True
+    assert meta["ui_url"] == "/plugins/wechat/ui/"
+    assert meta["config_mode"] == "prompt"
+    assert len(meta["accounts"]) == 1
+    assert meta["accounts"][0]["id"] == "work"
+
+    status, data = plug.handle_api(
+        "config",
+        "GET",
+        {},
+        {"store": store, "plugin_cfg": {}, "ingest_url": "http://127.0.0.1:18790/api/events/ingest"},
+    )
+    assert status == 200
+    assert data["ok"] is True
+    assert "http://127.0.0.1:18790/api/events/ingest" in data["setup_prompt"]
+    assert data["accounts"][0]["label"] == "工作号"

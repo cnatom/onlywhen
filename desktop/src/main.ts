@@ -273,64 +273,18 @@ function renderAccountRows(accounts: any[], emptyHint: string): string {
     .join("")}</div>`;
 }
 
-async function openWeChatModal() {
-  try {
-    const cfg = await api("/api/channels/config");
-    (document.getElementById("wx-ingest-url") as HTMLInputElement).value =
-      cfg.wechat?.ingest_url || `${getServerUrl()}/api/events/ingest`;
-    (document.getElementById("wx-prompt") as HTMLTextAreaElement).value =
-      cfg.wechat?.setup_prompt || "";
-    document.getElementById("wx-modal-accounts")!.innerHTML = renderAccountRows(
-      cfg.wechat?.accounts || [],
-      "暂未检测到已接入的微信号，复制下方提示词给 Agent 即可自动接通。"
-    );
-    const probe = document.getElementById("wx-probe")!;
-    probe.textContent = "";
-    probe.className = "probe-out";
-    openModal("modal-wechat");
-  } catch (e: any) {
-    toast(e.message);
-  }
+function openPluginModal(title: string, uiUrl: string) {
+  document.getElementById("plugin-modal-title")!.textContent = title;
+  const frame = document.getElementById("plugin-frame") as HTMLIFrameElement;
+  frame.src = `${getServerUrl()}${uiUrl}?t=${Date.now()}`;
+  openModal("modal-plugin");
 }
-document.getElementById("btn-wx-copy-prompt")!.addEventListener("click", () => {
-  const v = (document.getElementById("wx-prompt") as HTMLTextAreaElement).value;
-  if (v) {
-    navigator.clipboard.writeText(v);
-    toast("已复制提示词，直接发给你的 Agent 即可");
-  }
-});
-document.getElementById("btn-wx-copy")!.addEventListener("click", () => {
-  const v = (document.getElementById("wx-ingest-url") as HTMLInputElement).value;
-  navigator.clipboard.writeText(v);
-  toast("已复制接入地址");
-});
-document.getElementById("btn-wx-sim")!.addEventListener("click", async () => {
-  try {
-    await api("/api/events/ingest", {
-      source: "wechat",
-      chat: "测试群",
-      sender: "同事",
-      text: "明天上午 10:00 的评审提前到 9:30 了，记得确认一下。",
-      urgent: true,
-    });
-    toast("已发送模拟微信消息，请看桌面小气泡");
-  } catch (e: any) {
-    toast(e.message);
-  }
-});
-document.getElementById("btn-wx-install")!.addEventListener("click", async () => {
-  const pkg = (document.getElementById("wx-pkg") as HTMLInputElement).value.trim();
-  const probe = document.getElementById("wx-probe")!;
-  if (!pkg) { toast("请输入插件包名或 Git 地址"); return; }
-  probe.className = "probe-out";
-  probe.textContent = "正在安装插件…";
-  try {
-    const res = await api("/api/channels/wechat/install", { package: pkg });
-    probe.className = "probe-out ok";
-    probe.textContent = "✓ 安装成功\n" + (res.output || "");
-  } catch (e: any) {
-    probe.className = "probe-out err";
-    probe.textContent = e.message;
+
+window.addEventListener("message", (ev) => {
+  const data = ev.data;
+  if (data && typeof data === "object" && data.type === "onlywhen:toast") {
+    if (data.message) toast(String(data.message));
+    if (data.refresh) loadAll();
   }
 });
 
@@ -484,19 +438,22 @@ async function loadAll() {
 
     renderFeed(overview, focusChat);
 
-    // Inputs grid (CC Switch card style + live configured accounts + dual config mode)
+    // Inputs & Plugins grid (generic host: Email core form + any plugin-owned UI)
+    const inputsList: any[] = outsData.inputs || [];
     const inGrid = document.getElementById("grid-inputs")!;
-    inGrid.innerHTML = (outsData.inputs || []).map((inp: any) => {
+    inGrid.innerHTML = inputsList.map((inp: any) => {
       const icon = inp.name === "email" ? ICONS.mail : ICONS.chat;
-      const title = inp.name === "email" ? "Email" : inp.name === "wechat" ? "WeChat" : inp.label || inp.name;
+      const title = inp.label || inp.name;
       const isPrompt = inp.config_mode === "prompt";
-      const sub = inp.name === "email" ? "IMAP 收件箱监听" : isPrompt ? "多账号微信 · Prompt 配置" : "本地微信桥接输入";
+      const sub = inp.subtitle || (inp.has_ui ? "插件自定义界面" : "输入通道");
       const accts: any[] = inp.accounts || [];
       const acctHtml = renderAccountRows(
         accts,
-        inp.name === "email" ? "尚未连接邮箱" : "尚未检测到微信号"
+        inp.name === "email" ? "尚未连接邮箱" : "尚未接入账号"
       );
-      const btnText = isPrompt ? "让 Agent 配置" : accts.length ? "配置表单" : "去连接";
+      const btnText = inp.has_ui
+        ? (isPrompt ? "让 Agent 配置" : "打开插件界面")
+        : (accts.length ? "配置表单" : "去连接");
       return `
         <div class="card ${inp.enabled ? "active" : ""}">
           <div class="card-top">
@@ -516,7 +473,7 @@ async function loadAll() {
           <div class="card-foot">
             <div style="display:flex;gap:5px;align-items:center;">
               <span class="tag blue">INPUT</span>
-              <span class="tag">${isPrompt ? "PROMPT" : "FORM"}</span>
+              <span class="tag">${inp.has_ui ? "PLUGIN UI" : isPrompt ? "PROMPT" : "FORM"}</span>
             </div>
             <button class="btn sm ${accts.length ? "" : "primary"}" data-cfg-in="${esc(inp.name)}">${btnText}</button>
           </div>
@@ -524,8 +481,12 @@ async function loadAll() {
     }).join("");
     inGrid.querySelectorAll<HTMLButtonElement>("[data-cfg-in]").forEach((b) =>
       b.addEventListener("click", () => {
-        if (b.dataset.cfgIn === "email") openEmailModal();
-        else openWeChatModal();
+        const target = inputsList.find((x) => x.name === b.dataset.cfgIn);
+        if (target?.has_ui && target.ui_url) {
+          openPluginModal(`${target.label || target.name} · 插件配置`, target.ui_url);
+        } else if (b.dataset.cfgIn === "email") {
+          openEmailModal();
+        }
       })
     );
     inGrid.querySelectorAll<HTMLInputElement>("[data-in-sw]").forEach((cb) =>
@@ -575,8 +536,14 @@ async function loadAll() {
     }).join("");
     outGrid.querySelectorAll<HTMLButtonElement>("[data-cfg-out]").forEach((b) =>
       b.addEventListener("click", () => {
-        if (b.dataset.cfgOut === "email") openEmailModal();
-        else openWeChatModal();
+        if (b.dataset.cfgOut === "email") {
+          openEmailModal();
+        } else {
+          const wxPlug = inputsList.find((x) => x.name === "wechat");
+          if (wxPlug?.has_ui && wxPlug.ui_url) {
+            openPluginModal(`${wxPlug.label || "WeChat"} · 插件配置`, wxPlug.ui_url);
+          }
+        }
       })
     );
     outGrid.querySelectorAll<HTMLInputElement>("[data-out-sw]").forEach((cb) =>
@@ -584,8 +551,14 @@ async function loadAll() {
         const targetOut = outs.find((x: any) => x.name === cb.dataset.outSw);
         if (cb.checked && targetOut && !targetOut.configured && (cb.dataset.outSw === "email" || cb.dataset.outSw === "weixin")) {
           cb.checked = false;
-          if (cb.dataset.outSw === "email") openEmailModal();
-          else openWeChatModal();
+          if (cb.dataset.outSw === "email") {
+            openEmailModal();
+          } else {
+            const wxPlug = inputsList.find((x) => x.name === "wechat");
+            if (wxPlug?.has_ui && wxPlug.ui_url) {
+              openPluginModal(`${wxPlug.label || "WeChat"} · 插件配置`, wxPlug.ui_url);
+            }
+          }
           return;
         }
         await api("/api/outputs/toggle", { name: cb.dataset.outSw, enabled: cb.checked });

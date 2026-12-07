@@ -23,18 +23,19 @@ BUILTIN_PLUGINS: tuple[CollectorPlugin, ...] = (
 
 
 def discover_plugins() -> list[CollectorPlugin]:
-    """Return built-in plugins plus any installed ``tomcat.plugins`` entry points."""
+    """Return built-in plugins plus any installed ``onlywhen.plugins`` / ``tomcat.plugins`` entry points."""
     plugins: list[CollectorPlugin] = list(BUILTIN_PLUGINS)
     seen = {p.name for p in plugins}
-    for ep in entry_points(group="tomcat.plugins"):
-        try:
-            loaded = ep.load()
-            inst = loaded() if callable(loaded) else loaded
-            if getattr(inst, "name", None) and inst.name not in seen:
-                plugins.append(inst)
-                seen.add(inst.name)
-        except Exception:
-            continue
+    for group in ("onlywhen.plugins", "tomcat.plugins"):
+        for ep in entry_points(group=group):
+            try:
+                loaded = ep.load()
+                inst = loaded() if callable(loaded) else loaded
+                if getattr(inst, "name", None) and inst.name not in seen:
+                    plugins.append(inst)
+                    seen.add(inst.name)
+            except Exception:
+                continue
     return plugins
 
 

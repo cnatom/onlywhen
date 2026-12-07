@@ -133,44 +133,14 @@
     </div>
   </div>
 
-  <!-- Modal 2: WeChat AI-Native Prompt Setup -->
-  <div class="modal-backdrop" id="modal-wechat">
-    <div class="modal" style="width:480px;">
+  <!-- Modal 2: Generic Plugin UI Host (renders any plugin's own ui/index.html) -->
+  <div class="modal-backdrop" id="modal-plugin">
+    <div class="modal" style="width:500px;">
       <div class="modal-head">
-        <span>微信通道 · AI-Native 配置</span>
-        <button class="icon-btn" data-close-modal="modal-wechat" type="button">×</button>
+        <span id="plugin-modal-title">插件配置</span>
+        <button class="icon-btn" data-close-modal="modal-plugin" type="button">×</button>
       </div>
-      <div class="modal-body">
-        <div class="hint-box">微信支持多账号与跨设备汇聚到引擎端统一处理。复杂本地环境无需手填表单——把下方提示词直接发给你的 Coding Agent（Codex / Claude Code / Hermes / OpenCode）即可自动配通并验证。</div>
-
-        <div class="field-lbl" style="margin-top:10px;">当前已接入的微信账号</div>
-        <div class="acct-list" id="wx-modal-accounts"></div>
-
-        <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;">
-          <span class="field-lbl" style="margin:0;">发给 Agent 的配置提示词（Prompt）</span>
-          <button class="btn sm primary" id="btn-wx-copy-prompt" type="button">一键复制给 Agent</button>
-        </div>
-        <textarea class="prompt-box" id="wx-prompt" readonly></textarea>
-
-        <div class="field-lbl" style="margin-top:10px;">实时事件接入地址（POST JSON）</div>
-        <div style="display:flex;gap:6px;">
-          <input class="field-in" id="wx-ingest-url" readonly>
-          <button class="btn" id="btn-wx-copy" type="button">复制</button>
-          <button class="btn" id="btn-wx-sim" type="button">模拟测试</button>
-        </div>
-
-        <details style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
-          <summary style="font-size:11.5px;color:var(--muted);cursor:pointer;">高级：安装第三方微信插件包</summary>
-          <div style="display:flex;gap:6px;margin-top:8px;">
-            <input class="field-in" id="wx-pkg" placeholder="例如：git+https://...">
-            <button class="btn" id="btn-wx-install" type="button">安装</button>
-          </div>
-          <div class="probe-out" id="wx-probe"></div>
-        </details>
-      </div>
-      <div class="modal-foot">
-        <button class="btn primary" data-close-modal="modal-wechat" type="button">完成</button>
-      </div>
+      <iframe id="plugin-frame" class="plugin-frame" title="Plugin UI"></iframe>
     </div>
   </div>
 

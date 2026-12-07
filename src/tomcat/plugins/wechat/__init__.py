@@ -1,18 +1,20 @@
-"""WeChat multi-account collector plugin & AI-Native prompt-based setup spec.
+"""Reference OnlyWhen plugin package: multi-account WeChat with its own Web UI.
 
-Supports:
-  - Multiple WeChat accounts (e.g. personal on Windows + work on Mac) converging
-    into one unified engine & shared long-term memory (``memories/SECRETARY.md``).
-  - Prompt-based AI-Native setup (``config_mode = "prompt"``): instead of asking
-    users to fill brittle low-level forms for diverse local environments, the
-    plugin generates a structured setup prompt that any coding agent (Codex,
-    Claude Code, Hermes, OpenCode) can execute and self-verify.
+Demonstrates the full OnlyWhen plugin contract:
+  - Declarative metadata (``label``, ``subtitle``, ``directions``, ``config_mode``)
+  - Live multi-account status (``get_accounts``)
+  - AI-Native prompt-based setup (``get_setup_prompt``)
+  - Plugin-owned static UI directory (``get_ui_dir`` -> ``ui/index.html``)
+  - Scoped plugin API handler (``handle_api`` -> ``/api/plugins/wechat/<action>``)
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import shutil
 import sqlite3
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -98,7 +100,6 @@ def list_wechat_accounts(
     cfg = plugin_cfg or {}
     merged: dict[str, dict[str, Any]] = {}
 
-    # 1. Explicit multi-account list in config.toml: [[plugins.wechat.accounts]]
     for item in cfg.get("accounts") or []:
         if not isinstance(item, dict):
             continue
@@ -118,7 +119,6 @@ def list_wechat_accounts(
             "count": 0,
         }
 
-    # 2. Legacy single db_path in [plugins.wechat]
     if not merged and cfg.get("db_path"):
         dbp = str(cfg.get("db_path") or "").strip()
         p = Path(dbp).expanduser()
@@ -132,7 +132,6 @@ def list_wechat_accounts(
             "count": 0,
         }
 
-    # 3. Live-seen accounts reported via /api/events/ingest
     raw = store.get("wechat_accounts")
     if isinstance(raw, dict):
         for aid, info in raw.items():
@@ -178,8 +177,57 @@ def list_wechat_accounts(
 
 class WeChatPlugin:
     name = "wechat"
+    label = "WeChat"
+    subtitle = "多账号微信 · Prompt 配置"
+    tier = "3RD-PARTY"
+    directions = ("INPUT", "OUTPUT")
     config_mode = "prompt"
     deterministic_kinds: frozenset[str] = frozenset()
+
+    def get_ui_dir(self) -> Path:
+        return Path(__file__).resolve().parent / "ui"
+
+    def get_accounts(self, store: Store, plugin_cfg: dict[str, Any]) -> list[dict[str, Any]]:
+        return list_wechat_accounts(store, plugin_cfg)
+
+    def get_setup_prompt(self, ingest_url: str, store: Store, plugin_cfg: dict[str, Any]) -> str:
+        return build_wechat_setup_prompt(ingest_url, accounts=self.get_accounts(store, plugin_cfg))
+
+    def handle_api(
+        self,
+        action: str,
+        method: str,
+        body: dict[str, Any],
+        ctx: dict[str, Any],
+    ) -> tuple[int, dict[str, Any]]:
+        """Plugin-owned API endpoints mounted at ``/api/plugins/wechat/<action>``."""
+        if action == "config" and method == "GET":
+            ingest_url = str(ctx.get("ingest_url") or "http://127.0.0.1:18790/api/events/ingest")
+            accounts = ctx.get("accounts")
+            if not isinstance(accounts, list):
+                accounts = self.get_accounts(ctx["store"], ctx.get("plugin_cfg") or {})
+            return 200, {
+                "ok": True,
+                "ingest_url": ingest_url,
+                "accounts": accounts,
+                "setup_prompt": build_wechat_setup_prompt(ingest_url, accounts=accounts),
+            }
+        if action == "install" and method == "POST":
+            pkg = str(body.get("package") or "").strip()
+            if not pkg or any(ch in pkg for ch in (";", "&", "|", "`", "$", "\n")):
+                return 400, {"ok": False, "error": "请输入有效的插件包名或 Git 仓库地址"}
+            uv_bin = shutil.which("uv")
+            cmd = (
+                [uv_bin, "pip", "install", "--python", sys.executable, pkg]
+                if uv_bin
+                else [sys.executable, "-m", "pip", "install", pkg]
+            )
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            return (200 if proc.returncode == 0 else 400), {
+                "ok": proc.returncode == 0,
+                "output": (proc.stdout or proc.stderr or "").strip()[-400:],
+            }
+        return 404, {"ok": False, "error": f"unknown wechat plugin action: {action}"}
 
     def is_enabled(self, plugin_cfg: dict[str, Any]) -> bool:
         if not plugin_cfg.get("enabled", False):

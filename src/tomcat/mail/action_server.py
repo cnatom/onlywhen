@@ -135,6 +135,36 @@ def make_handler(
             items.append(decision_id)
             store.put("dismissed_decisions", items[-500:])
 
+    def _find_plugin(plugin_id: str) -> Any | None:
+        for p in (plugins or ()):
+            if getattr(p, "name", "") == plugin_id:
+                return p
+        return None
+
+    def _plugin_api_ctx(plugin_id: str) -> dict[str, Any]:
+        from tomcat.config import load_config
+        from tomcat.relay import get_pairing
+
+        cfg_obj = load_config(home=home) if home else config
+        mcfg = cfg_obj.mail if cfg_obj is not None else None
+        host_str = mcfg.action_host if mcfg else "127.0.0.1"
+        port_num = mcfg.action_port if mcfg else 18790
+        ingest_url = f"http://{host_str}:{port_num}/api/events/ingest"
+        pairing = get_pairing(store)
+        remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+        remote_ch = remote_snap.get("channels") if isinstance(remote_snap, dict) else None
+        accounts = None
+        if isinstance(remote_ch, dict) and isinstance(remote_ch.get(plugin_id), dict):
+            accounts = remote_ch[plugin_id].get("accounts")
+        return {
+            "store": store,
+            "config": cfg_obj,
+            "plugin_cfg": (cfg_obj.plugins.get(plugin_id, {}) if cfg_obj is not None else {}),
+            "ingest_url": ingest_url,
+            "accounts": accounts,
+            "home": home,
+        }
+
     def _build_local_channels() -> dict[str, Any]:
         from tomcat.config import load_config
         from tomcat.plugins.wechat import build_wechat_setup_prompt, list_wechat_accounts
@@ -267,6 +297,50 @@ def make_handler(
             if path == "/health":
                 self._send_json(200, {"ok": True})
                 return
+            if path.startswith("/plugins/"):
+                if not self._require_local():
+                    return
+                import mimetypes
+
+                from tomcat.plugins.base import plugin_ui_dir
+
+                parts = path.split("/", 4)
+                # /plugins/<id>/ui/ or /plugins/<id>/ui/<rel>
+                if len(parts) < 4 or parts[3] != "ui":
+                    self._send_json(404, {"ok": False, "error": "plugin ui path invalid"})
+                    return
+                pid = parts[2]
+                rel = parts[4] if len(parts) > 4 and parts[4] else "index.html"
+                plug = _find_plugin(pid)
+                ui_root = plugin_ui_dir(plug) if plug is not None else None
+                if ui_root is None:
+                    self._send_json(404, {"ok": False, "error": f"plugin {pid!r} has no ui"})
+                    return
+                target = (ui_root / rel).resolve()
+                if not target.is_relative_to(ui_root) or not target.is_file():
+                    self._send_json(404, {"ok": False, "error": "asset not found"})
+                    return
+                ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+                if ctype.startswith("text/") or ctype == "application/javascript":
+                    ctype += "; charset=utf-8"
+                self._send(200, target.read_bytes(), ctype)
+                return
+            if path.startswith("/api/plugins/"):
+                if not self._require_local():
+                    return
+                parts = path.split("/", 4)
+                if len(parts) < 5 or not parts[4]:
+                    self._send_json(404, {"ok": False, "error": "plugin action required"})
+                    return
+                pid, action = parts[3], parts[4]
+                plug = _find_plugin(pid)
+                handler_fn = getattr(plug, "handle_api", None) if plug is not None else None
+                if not callable(handler_fn):
+                    self._send_json(404, {"ok": False, "error": f"plugin {pid!r} has no api handler"})
+                    return
+                status_code, resp_data = handler_fn(action, "GET", {}, _plugin_api_ctx(pid))
+                self._send_json(status_code, resp_data)
+                return
             if path == "/api/pet/pets":
                 if not self._require_local_or_link():
                     return
@@ -392,43 +466,42 @@ def make_handler(
                             o["configured"] = True
                         if o.get("name") == "weixin" and rem_wx_ok:
                             o["configured"] = True
+                from tomcat.plugins.base import plugin_metadata
+
                 in_ov = store.get("input_switches")
                 in_map = in_ov if isinstance(in_ov, dict) else {}
                 email_in_default = bool((eff_ch.get("email") or {}).get("configured"))
-                wechat_in_default = bool((eff_ch.get("wechat") or {}).get("configured"))
                 inputs = [
                     {
                         "name": "email",
-                        "label": "email",
+                        "label": "Email",
+                        "subtitle": "IMAP 收件箱监听",
                         "tier": "OFFICIAL",
+                        "directions": ["INPUT", "OUTPUT"],
                         "config_mode": "form",
+                        "has_ui": False,
+                        "ui_url": "",
                         "accounts": (eff_ch.get("email") or {}).get("accounts") or [],
                         "enabled": bool(in_map["email"]) if "email" in in_map else email_in_default,
                     },
-                    {
-                        "name": "wechat",
-                        "label": "wechat",
-                        "tier": "3RD-PARTY",
-                        "config_mode": "prompt",
-                        "accounts": (eff_ch.get("wechat") or {}).get("accounts") or [],
-                        "enabled": bool(in_map["wechat"]) if "wechat" in in_map else wechat_in_default,
-                    },
                 ]
-                private_builtins = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert", "wechat"}
+                private_builtins = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert"}
                 for p in (plugins or ()):
                     if p.name in private_builtins:
                         continue
                     p_cfg = config.plugins.get(p.name, {}) if config is not None else {}
-                    enabled = bool(in_map[p.name]) if p.name in in_map else p.is_enabled(p_cfg)
+                    ch_override = eff_ch.get(p.name) if isinstance(eff_ch, dict) else None
+                    accts_ov = ch_override.get("accounts") if isinstance(ch_override, dict) else None
+                    default_en = bool(ch_override.get("configured")) if isinstance(ch_override, dict) else p.is_enabled(p_cfg)
+                    enabled = bool(in_map[p.name]) if p.name in in_map else default_en
                     inputs.append(
-                        {
-                            "name": p.name,
-                            "label": p.name,
-                            "tier": "3RD-PARTY",
-                            "config_mode": getattr(p, "config_mode", "form"),
-                            "accounts": [],
-                            "enabled": enabled,
-                        }
+                        plugin_metadata(
+                            p,
+                            store=store,
+                            plugin_cfg=p_cfg,
+                            enabled=enabled,
+                            accounts_override=accts_ov,
+                        )
                     )
                 self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs, "channels": eff_ch})
                 return
@@ -588,6 +661,20 @@ def make_handler(
                 return
             try:
                 body = self._read_json()
+                if path.startswith("/api/plugins/"):
+                    parts = path.split("/", 4)
+                    if len(parts) < 5 or not parts[4]:
+                        self._send_json(404, {"ok": False, "error": "plugin action required"})
+                        return
+                    pid, action = parts[3], parts[4]
+                    plug = _find_plugin(pid)
+                    handler_fn = getattr(plug, "handle_api", None) if plug is not None else None
+                    if not callable(handler_fn):
+                        self._send_json(404, {"ok": False, "error": f"plugin {pid!r} has no api handler"})
+                        return
+                    status_code, resp_data = handler_fn(action, "POST", body, _plugin_api_ctx(pid))
+                    self._send_json(status_code, resp_data)
+                    return
                 if path == "/api/pet/mode":
                     from tomcat.outputs.pet_out import get_pet_broker
 

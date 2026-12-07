@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WeChat Plugin</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface-muted: #f2f2f5;
+      --border: rgba(0,0,0,0.08);
+      --border-strong: rgba(0,0,0,0.14);
+      --ink: #1d1d1f;
+      --ink-2: #515154;
+      --muted: #86868b;
+      --accent: #007aff;
+      --green: #28a745;
+      --amber: #d97706;
+      --red: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #26262a;
+        --surface-muted: #2f2f34;
+        --border: rgba(255,255,255,0.09);
+        --border-strong: rgba(255,255,255,0.16);
+        --ink: #f5f5f7;
+        --ink-2: #b4b4bb;
+        --muted: #8e8e93;
+        --accent: #0a84ff;
+        --green: #32d74b;
+        --amber: #ff9f0a;
+        --red: #ff453a;
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font: 12.5px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      padding: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .hint {
+      font-size: 11.5px; color: var(--ink-2);
+      background: var(--surface-muted); border-radius: 7px; padding: 8px 10px;
+    }
+    .lbl { font-size: 11.5px; color: var(--ink-2); margin: 11px 0 4px; font-weight: 500; }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .between { display: flex; justify-content: space-between; align-items: center; margin-top: 11px; }
+    .acct-list { display: flex; flex-direction: column; gap: 4px; }
+    .acct-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 8px; border-radius: 6px; background: var(--surface-muted); font-size: 11.5px;
+    }
+    .acct-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .acct-name { font-weight: 500; color: var(--ink); }
+    .acct-meta { font-size: 10.5px; color: var(--muted); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .dot.online { background: var(--green); }
+    .dot.idle { background: var(--amber); }
+    .empty { font-size: 11px; color: var(--muted); }
+    .in {
+      width: 100%; background: var(--surface-muted); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; outline: none;
+    }
+    .in:focus { border-color: var(--accent); }
+    .prompt {
+      width: 100%; height: 175px; margin-top: 5px;
+      background: var(--surface-muted); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px;
+      font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
+      resize: none; outline: none;
+    }
+    .btn {
+      border: 1px solid var(--border); background: transparent; color: var(--ink-2);
+      padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--border-strong); color: var(--ink); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { opacity: 0.9; }
+    .probe { margin-top: 6px; font-size: 11px; color: var(--muted); white-space: pre-wrap; }
+    .probe.ok { color: var(--green); }
+    .probe.err { color: var(--red); }
+    details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+    summary { font-size: 11.5px; color: var(--muted); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="hint">此界面由 <strong>WeChat 插件自身</strong>提供。支持多微信并行与跨设备汇聚到引擎端统一处理——将下方提示词发给你的 Coding Agent（Codex / Claude Code / Hermes / OpenCode）即可自动配通并验证。</div>
+
+  <div class="lbl">当前已接入的微信账号</div>
+  <div class="acct-list" id="accounts"></div>
+
+  <div class="between">
+    <span class="lbl" style="margin:0;">发给 Agent 的配置提示词（Prompt）</span>
+    <button class="btn primary" id="btn-copy-prompt" type="button">一键复制给 Agent</button>
+  </div>
+  <textarea class="prompt" id="prompt" readonly></textarea>
+
+  <div class="lbl">实时事件接入地址（POST JSON）</div>
+  <div class="row">
+    <input class="in" id="ingest-url" readonly>
+    <button class="btn" id="btn-copy-url" type="button">复制</button>
+    <button class="btn" id="btn-sim" type="button">模拟测试</button>
+  </div>
+
+  <details>
+    <summary>高级：安装第三方微信桥接包</summary>
+    <div class="row" style="margin-top:7px;">
+      <input class="in" id="pkg" placeholder="例如：git+https://...">
+      <button class="btn" id="btn-install" type="button">安装</button>
+    </div>
+    <div class="probe" id="probe"></div>
+  </details>
+
+  <script>
+    function notifyHost(msg, refresh) {
+      try {
+        window.parent.postMessage({ type: "onlywhen:toast", message: msg, refresh: Boolean(refresh) }, "*");
+      } catch {}
+    }
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
+    }
+    async function load() {
+      const res = await fetch("/api/plugins/wechat/config");
+      const data = await res.json();
+      document.getElementById("ingest-url").value = data.ingest_url || "";
+      document.getElementById("prompt").value = data.setup_prompt || "";
+      const list = data.accounts || [];
+      document.getElementById("accounts").innerHTML = list.length
+        ? list.map(a => {
+            const cls = a.status === "online" ? "online" : a.status === "idle" ? "idle" : "";
+            const meta = [a.device, a.last_seen_text].filter(Boolean).join(" · ");
+            return `<div class="acct-row"><div class="acct-left"><span class="dot ${cls}"></span><span class="acct-name">${esc(a.label || a.id)}</span></div><span class="acct-meta">${esc(meta || a.status || "")}</span></div>`;
+          }).join("")
+        : `<div class="empty">暂未检测到已接入的微信号，复制下方提示词给 Agent 即可自动接通。</div>`;
+    }
+    document.getElementById("btn-copy-prompt").addEventListener("click", () => {
+      const v = document.getElementById("prompt").value;
+      if (v) { navigator.clipboard.writeText(v); notifyHost("已复制提示词，发给你的 Agent 即可"); }
+    });
+    document.getElementById("btn-copy-url").addEventListener("click", () => {
+      const v = document.getElementById("ingest-url").value;
+      if (v) { navigator.clipboard.writeText(v); notifyHost("已复制接入地址"); }
+    });
+    document.getElementById("btn-sim").addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/events/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source: "wechat",
+            account: "demo",
+            account_label: "测试号",
+            chat: "测试群",
+            sender: "同事",
+            text: "明天上午 10:00 的评审提前到 9:30 了，记得确认一下。",
+            urgent: true
+          })
+        });
+        const d = await res.json();
+        if (!res.ok || d.ok === false) throw new Error(d.error || "发送失败");
+        notifyHost("已发送模拟微信消息，请看桌面气泡", true);
+        load();
+      } catch (e) {
+        notifyHost(e.message || "发送失败");
+      }
+    });
+    document.getElementById("btn-install").addEventListener("click", async () => {
+      const pkg = document.getElementById("pkg").value.trim();
+      const probe = document.getElementById("probe");
+      if (!pkg) { notifyHost("请输入插件包名或 Git 地址"); return; }
+      probe.className = "probe";
+      probe.textContent = "正在安装插件…";
+      try {
+        const res = await fetch("/api/plugins/wechat/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ package: pkg })
+        });
+        const d = await res.json();
+        if (!res.ok || d.ok === false) throw new Error(d.error || d.output || "安装失败");
+        probe.className = "probe ok";
+        probe.textContent = "✓ 安装成功\n" + (d.output || "");
+        notifyHost("插件安装成功", true);
+      } catch (e) {
+        probe.className = "probe err";
+        probe.textContent = e.message || "安装失败";
+      }
+    });
+    load();
+  </script>
+</body>
+</html>

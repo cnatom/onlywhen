@@ -201,6 +201,10 @@ html, body {
   font-family: ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
   resize: none; outline: none; user-select: text;
 }
+.plugin-frame {
+  width: 100%; height: 470px; border: 0; display: block;
+  background: var(--surface);
+}
 
 .tag {
   display: inline-flex; align-items: center; gap: 4px;
