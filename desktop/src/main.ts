@@ -62,6 +62,18 @@ function applyTheme(t: ThemePref) {
 }
 applyTheme(getTheme());
 
+// macOS: ensure clicking any input/textarea activates the Tauri window as key window
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    const t = e.target as HTMLElement | null;
+    if (!document.hasFocus() || (t && t.closest("input, textarea, select, [contenteditable]"))) {
+      invoke("focus_window").catch(() => {});
+    }
+  },
+  true
+);
+
 async function api<T = any>(path: string, body?: Record<string, unknown>): Promise<T> {
   const headers: Record<string, string> = {};
   const token = getServerToken();

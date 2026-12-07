@@ -99,6 +99,11 @@ fn show_main_window(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+fn focus_window(window: tauri::WebviewWindow) {
+    let _ = window.set_focus();
+}
+
+#[tauri::command]
 fn set_pet_visible(app: tauri::AppHandle, visible: bool) -> bool {
     if let Some(win) = app.get_webview_window("pet") {
         if visible {
@@ -124,10 +129,19 @@ pub fn run() {
         .manage(EngineGuard(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             show_main_window,
+            focus_window,
             set_pet_visible,
             get_pet_visible
         ])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            {
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+                if let Ok(default_menu) = Menu::default(app.handle()) {
+                    let _ = app.set_menu(default_menu);
+                }
+            }
+
             // Auto-launch embedded sidecar engine so the desktop app works out-of-the-box
             if let Some(child) = spawn_embedded_engine(app) {
                 let guard = app.state::<EngineGuard>();

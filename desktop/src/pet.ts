@@ -71,6 +71,7 @@ bubbleEl.addEventListener("mouseleave", () => {
 });
 replyInput.addEventListener("mousedown", (e) => {
   e.stopPropagation();
+  invoke("focus_window").catch(() => {});
   getCurrentWindow().setFocus().catch(() => {});
   window.setTimeout(() => replyInput.focus(), 10);
 });

@@ -19,6 +19,7 @@ from tomcat.scheduling.timers import TimerService
 from tomcat.service import install_services
 
 _PROXY_HEADERS = ("x-forwarded-for", "cf-connecting-ip", "x-real-ip", "forwarded")
+log = logging.getLogger("tomcat")
 
 
 def render_page(title: str, detail: str, *, ok: bool = True) -> bytes:
@@ -152,6 +153,34 @@ def make_handler(
         raw = store.get("dismissed_decisions")
         return [str(x) for x in raw] if isinstance(raw, list) else []
 
+    def _record_resolved_note(note: str) -> None:
+        clean = " ".join(str(note or "").split()).strip()[:180]
+        if not clean:
+            return
+        raw = store.get("resolved_signal_notes")
+        notes = [str(x) for x in raw if str(x).strip()] if isinstance(raw, list) else []
+        if clean not in notes:
+            notes.append(clean)
+            store.put("resolved_signal_notes", notes[-40:])
+
+    def _decision_summary_by_id(decision_id: str) -> str:
+        try:
+            for d in store.recent_decisions(limit=120):
+                if str(d.get("decision_id") or "") == decision_id:
+                    return str(d.get("reason") or d.get("event_id") or "").strip()
+        except Exception:
+            pass
+        return ""
+
+    def _loop_summary_by_id(loop_id: str) -> str:
+        try:
+            for lp in store.list_open_loops(limit=120) + store.list_closed_loops(limit=60):
+                if str(lp.get("id") or "") == loop_id:
+                    return str(lp.get("what") or "").strip()
+        except Exception:
+            pass
+        return ""
+
     def _mark_dismissed(decision_id: str) -> None:
         if not decision_id:
             return
@@ -159,6 +188,9 @@ def make_handler(
         if decision_id not in items:
             items.append(decision_id)
             store.put("dismissed_decisions", items[-500:])
+        summ = _decision_summary_by_id(decision_id)
+        if summ:
+            _record_resolved_note(f"已忽略/已读信号：{summ}")
 
     def _unmark_dismissed(decision_id: str) -> None:
         if not decision_id:
@@ -173,6 +205,9 @@ def make_handler(
     def _mark_purged(decision_id: str) -> None:
         if not decision_id:
             return
+        summ = _decision_summary_by_id(decision_id)
+        if summ:
+            _record_resolved_note(f"已删除信号：{summ}")
         items = _get_purged()
         if decision_id not in items:
             items.append(decision_id)
@@ -349,6 +384,129 @@ def make_handler(
         runner = resolve_harness(cfg_obj, role="judge", override_provider=active)
         m_ov = str((entry or {}).get("model") or "").strip() or None
         return runner, m_ov, bool((entry or {}).get("supports_vision", False)), str((entry or {}).get("label") or active)
+
+    def _append_secretary_memo(memo: str) -> None:
+        """Persist a short user-confirmed status/cancellation note into SECRETARY.md."""
+        import datetime as _dt
+
+        clean = " ".join(str(memo or "").split()).strip()[:200]
+        if not clean:
+            return
+        _record_resolved_note(f"宠物对话确认：{clean}")
+        if not memory_path:
+            return
+        try:
+            memory_path.parent.mkdir(parents=True, exist_ok=True)
+            existing = memory_path.read_text(encoding="utf-8", errors="replace") if memory_path.is_file() else ""
+            if clean in existing:
+                return
+            header = "## 实时状态更新（宠物对话同步）"
+            today = _dt.date.today().isoformat()
+            bullet = f"- {clean}（{today}）"
+            if header in existing:
+                idx = existing.index(header) + len(header)
+                updated = existing[:idx] + "\n" + bullet + existing[idx:]
+            else:
+                sep = "\n\n" if existing.strip() else ""
+                updated = f"{existing.rstrip()}{sep}{header}\n{bullet}\n"
+            memory_path.write_text(updated, encoding="utf-8")
+        except Exception as exc:
+            log.warning("append_secretary_memo_failed err=%s", exc)
+
+    def _build_pet_live_context(*, include_pet_chat: bool = True) -> str:
+        """Build unified ground-truth context shared by Pet Chat and Companion whispers.
+
+        Keeps Signal Stream (open/closed/dismissed loops & decisions), SECRETARY.md,
+        and recent Pet Chat instructions strictly in sync so cancelled items are
+        never re-mentioned.
+        """
+        sections: list[str] = []
+        mem = ""
+        if memory_path and memory_path.is_file():
+            mem = memory_path.read_text(encoding="utf-8", errors="replace")[:2200]
+        sections.append(f"【长期记忆】\n{mem or '（暂无）'}")
+
+        try:
+            open_loops = store.list_open_loops(limit=20)
+        except Exception:
+            open_loops = []
+        if open_loops:
+            ol_lines = [f"- [{lp['id']}] {lp['what']}" for lp in open_loops]
+            sections.append("【当前待处理事项（仅这些仍未完成）】\n" + "\n".join(ol_lines))
+        else:
+            sections.append("【当前待处理事项】\n（无）")
+
+        resolved_lines: list[str] = []
+        seen_res: set[str] = set()
+        try:
+            for cl in store.list_closed_loops(limit=15):
+                w = str(cl.get("what") or "").strip()
+                if w and w not in seen_res:
+                    seen_res.add(w)
+                    resolved_lines.append(f"- 已完成/取消待办：{w}")
+        except Exception:
+            pass
+        try:
+            dismissed_ids = set(_get_dismissed()) | set(_get_purged())
+            if dismissed_ids:
+                for d in store.recent_decisions(limit=80):
+                    if str(d.get("decision_id") or "") in dismissed_ids:
+                        r = str(d.get("reason") or "").strip()
+                        if r and r not in seen_res:
+                            seen_res.add(r)
+                            resolved_lines.append(f"- 已处理/忽略信号：{r}")
+        except Exception:
+            pass
+        raw_notes = store.get("resolved_signal_notes")
+        if isinstance(raw_notes, list):
+            for n in reversed(raw_notes[-20:]):
+                ns = str(n).strip()
+                if ns and ns not in seen_res:
+                    seen_res.add(ns)
+                    resolved_lines.append(f"- {ns}")
+        if resolved_lines:
+            sections.append(
+                "【用户已取消 / 已完成 / 已忽略的事项（严禁再次提醒或假设仍在进行！）】\n"
+                + "\n".join(resolved_lines[:24])
+            )
+
+        if include_pet_chat:
+            hist_lines: list[str] = []
+            for m in store.list_pet_messages(limit=12):
+                who = "用户" if m["role"] == "user" else "宠物"
+                q = m.get("quote")
+                if isinstance(q, dict) and q.get("snippet"):
+                    q_src = " · ".join(
+                        x for x in (q.get("source_label") or q.get("source"), q.get("context"), q.get("sender")) if x
+                    )
+                    hist_lines.append(f"[引用 {q_src}: {q['snippet'][:140]}]")
+                hist_lines.append(f"{who}：{m['text']}")
+            if hist_lines:
+                sections.append("【最近宠物对话（用户在此处的最新表态优先级高于旧记忆）】\n" + "\n".join(hist_lines))
+
+        return "\n\n".join(sections)
+
+    def _apply_pet_sync_actions(raw_reply: str) -> str:
+        """Strip hidden [MEMO: ...] / [CLOSE_LOOP: ...] sync directives and apply them."""
+        import re as _re
+
+        visible_lines: list[str] = []
+        for line in (raw_reply or "").splitlines():
+            s = line.strip()
+            m_memo = _re.match(r"^\[MEMO:\s*(.+?)\]$", s, flags=_re.IGNORECASE)
+            if m_memo:
+                _append_secretary_memo(m_memo.group(1))
+                continue
+            m_close = _re.match(r"^\[CLOSE_LOOP:\s*([^\]]+)\]$", s, flags=_re.IGNORECASE)
+            if m_close:
+                lid = m_close.group(1).strip()
+                if lid:
+                    summ = _loop_summary_by_id(lid)
+                    if store.close_loop(lid, "pet_chat") and summ:
+                        _record_resolved_note(f"宠物对话关闭待办：{summ}")
+                continue
+            visible_lines.append(line)
+        return "\n".join(visible_lines).strip()
 
     def _merged_pet_messages(limit: int = 120) -> list[dict[str, Any]]:
         from tomcat.relay import get_pairing
@@ -1101,38 +1259,50 @@ def make_handler(
                     def _reply_worker() -> None:
                         broker.set_state("review", detail="replying")
                         reply_text = ""
+                        err_msg = ""
                         try:
                             if cfg_obj is not None and not body.get("no_ai"):
                                 runner, m_ov, _vis, _lbl = _resolve_fast_runner(cfg_obj)
-                                mem = ""
-                                if memory_path and memory_path.is_file():
-                                    mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1800]
-                                hist_lines: list[str] = []
-                                for m in store.list_pet_messages(limit=12):
-                                    who = "用户" if m["role"] == "user" else "宠物"
-                                    q = m.get("quote")
-                                    if isinstance(q, dict) and q.get("snippet"):
-                                        q_src = " · ".join(
-                                            x for x in (q.get("source_label") or q.get("source"), q.get("context"), q.get("sender")) if x
-                                        )
-                                        hist_lines.append(f"[引用 {q_src}: {q['snippet'][:140]}]")
-                                    hist_lines.append(f"{who}：{m['text']}")
+                                ctx_block = _build_pet_live_context(include_pet_chat=True)
                                 sys_p = (
-                                    "你是 OnlyWhen 桌面贴身秘书宠物，正在和用户直接对话。"
-                                    "请结合用户的长期记忆与最近对话（含引用的消息和用户发来的图片）给出简洁、自然、有用的中文回复（通常 1~3 句，不要客套官腔）。"
+                                    "你是 OnlyWhen 桌面贴身秘书宠物，正在和用户直接对话。\n"
+                                    "请结合长期记忆、当前待处理事项、已取消/已完成事项以及最近对话（含引用消息和图片）给出简洁、自然、有用的中文回复（通常 1~3 句，不要官腔）。\n"
+                                    "重要规则：\n"
+                                    "1. 【用户已取消/已完成/已忽略的事项】和用户在对话中已取消的事，严禁再提醒或当成仍在进行。\n"
+                                    "2. 如果用户明确告知你取消、完成或变更了某件事/某个约定（如“不约饭了”“已经回复了”“改到明天”），请在回复正文末尾另起一行附上：\n"
+                                    "   [MEMO: 一句话记录该最新状态或取消事实]\n"
+                                    "   若该事对应【当前待处理事项】中的某一项 [loop_id]，再另起一行附上：\n"
+                                    "   [CLOSE_LOOP: loop_id]\n"
+                                    "   这些方括号指令会被系统自动执行并隐藏，不要在正文里提及它们。"
                                 )
-                                usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n最近对话：\n" + "\n".join(hist_lines)
-                                if clean_data_uris and hasattr(runner, "run"):
-                                    try:
-                                        reply_text = runner.run(sys_p, usr_p, budget=25, model=m_ov, images=clean_data_uris).strip()
-                                    except TypeError:
-                                        reply_text = runner.run(sys_p, usr_p, budget=25, model=m_ov).strip()
-                                else:
-                                    reply_text = runner.run(sys_p, usr_p, budget=20, model=m_ov).strip()
-                        except Exception:
+
+                                def _call_runner(model_arg: str | None) -> str:
+                                    if clean_data_uris and hasattr(runner, "run"):
+                                        try:
+                                            return runner.run(sys_p, ctx_block, budget=25, model=model_arg, images=clean_data_uris).strip()
+                                        except TypeError:
+                                            return runner.run(sys_p, ctx_block, budget=25, model=model_arg).strip()
+                                    return runner.run(sys_p, ctx_block, budget=20, model=model_arg).strip()
+
+                                try:
+                                    raw_out = _call_runner(m_ov)
+                                except Exception as first_exc:
+                                    base_m = str(cfg_obj.model.model or "").strip() or None
+                                    if m_ov and base_m and m_ov != base_m:
+                                        log.warning("pet_reply_model_override_failed model=%s err=%s; retrying base=%s", m_ov, first_exc, base_m)
+                                        raw_out = _call_runner(base_m)
+                                    else:
+                                        raise
+                                reply_text = _apply_pet_sync_actions(raw_out)
+                        except Exception as exc:
+                            log.warning("pet_reply_failed err=%s", exc)
+                            err_msg = f"{type(exc).__name__}: {str(exc)[:110]}"
                             reply_text = ""
                         if not reply_text:
-                            reply_text = "收到啦，我已经记下了。有需要随时再叫我。"
+                            if err_msg:
+                                reply_text = f"当前模型调用失败（{err_msg}），请检查「引擎」里的模型名称或 API 配置。"
+                            else:
+                                reply_text = "收到啦，我已经记下了。有需要随时再叫我。"
                         saved_pet = store.add_pet_message("pet", reply_text[:500], title="OnlyWhen")
                         broker.say(
                             saved_pet["text"],
@@ -1285,32 +1455,29 @@ def make_handler(
                             }
                             if config is not None and not body.get("no_ai"):
                                 try:
-                                    from tomcat.harness.registry import resolve_harness
-
-                                    # Fast-lane: prefer direct HTTP API (~1s) for real-time companion whispers
-                                    # while sharing the exact same SECRETARY.md long-term memory.
-                                    fast_direct = bool(config.model.base_url or config.model.model)
-                                    ov = store.get("harness_override")
-                                    provider_pick = "direct" if fast_direct else (str(ov) if isinstance(ov, str) and ov else None)
-                                    runner = resolve_harness(
-                                        config,
-                                        role="judge",
-                                        override_provider=provider_pick,
-                                    )
-                                    mem = ""
-                                    if memory_path and memory_path.is_file():
-                                        mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1500]
+                                    runner, m_ov, _vis, _lbl = _resolve_fast_runner(config)
+                                    ctx_block = _build_pet_live_context(include_pet_chat=True)
                                     dialog = "\n".join(f"{m['sender']}：{m['text']}" for m in ctx[-6:])
                                     bubble_title = f"{title_s} · {acct_tag}" if acct_tag else title_s
                                     sys_p = (
-                                        "你是贴在用户屏幕角落的贴身秘书伴聊桌宠，正在实时旁观用户当前打开的聊天窗口。"
-                                        "根据最近几句对话和用户的长期记忆，给出一条简短、自然、带一点幽默感或实用提醒的伴聊吐槽/建议（不超过38字，不要官腔，不要复述原话，直接开口）。"
+                                        "你是贴在用户屏幕角落的贴身秘书伴聊桌宠，正在实时旁观用户当前打开的聊天窗口。\n"
+                                        "根据最近几句对话和用户的上下文，给出一条简短、自然、带一点幽默感或实用提醒的伴聊吐槽/建议（不超过38字，不要官腔，不要复述原话，直接开口）。\n"
+                                        "严格禁令：凡是【用户已取消/已完成/已忽略的事项】或用户在【最近宠物对话】中明确说取消/不做了的事情，绝对不要再提醒或提及！"
                                     )
-                                    usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n当前聊天窗口（{bubble_title}）最近对话：\n{dialog}"
-                                    raw_out = runner.run(sys_p, usr_p, budget=15).strip()
+                                    usr_p = f"{ctx_block}\n\n【当前聊天窗口（{bubble_title}）最近对话】\n{dialog}"
+                                    try:
+                                        raw_out = runner.run(sys_p, usr_p, budget=15, model=m_ov).strip()
+                                    except Exception as first_exc:
+                                        base_m = str(config.model.model or "").strip() or None
+                                        if m_ov and base_m and m_ov != base_m:
+                                            log.warning("companion_model_override_failed model=%s err=%s; retrying base=%s", m_ov, first_exc, base_m)
+                                            raw_out = runner.run(sys_p, usr_p, budget=15, model=base_m).strip()
+                                        else:
+                                            raise
                                     reply = raw_out.splitlines()[0][:120] if raw_out else ""
                                     _emit_pet(bubble_title, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal", quote_obj)
-                                except Exception:
+                                except Exception as exc:
+                                    log.warning("companion_whisper_failed err=%s", exc)
                                     _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal", quote_obj)
                             else:
                                 _emit_pet(title_s, str(last_ev.get("text") or "")[:140], "waving" if is_urg else "waiting", "urgent" if is_urg else "normal", quote_obj)
@@ -1366,7 +1533,10 @@ def make_handler(
                             store.put("remote_overview", snap)
                         self._send_json(200, {"ok": True, "relayed": True})
                         return
+                    summ = _loop_summary_by_id(lid)
                     ok = store.close_loop(lid, "dashboard")
+                    if ok and summ:
+                        _record_resolved_note(f"已完成/取消待办：{summ}")
                     self._send_json(200 if ok else 404, {"ok": ok})
                     return
                 if path == "/api/loops/reopen":
@@ -1396,7 +1566,10 @@ def make_handler(
                             store.put("remote_overview", snap)
                         self._send_json(200, {"ok": True, "relayed": True})
                         return
+                    summ = _loop_summary_by_id(lid)
                     ok = store.delete_loop(lid)
+                    if ok and summ:
+                        _record_resolved_note(f"已删除待办：{summ}")
                     self._send_json(200 if ok else 404, {"ok": ok})
                     return
                 if path == "/api/loops/snooze":
