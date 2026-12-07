@@ -9,6 +9,18 @@ const ICONS = {
   globe: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
 };
 
+const ENGINE_ICONS: Record<string, string> = {
+  hermes: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17c3.5-1 6-3.5 8-7 2-3.5 5-5.5 8-6-1 3.5-2.5 6.5-5.5 8.5-2.5 1.7-5 2.5-7.5 3"/><path d="M4 12c2.5-.7 4.5-2.2 6-4.5"/><path d="M8 20c3-.6 6-2 8.5-4.5"/></svg>`,
+  codex: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4.5 4.5 0 0 1 4.3 3.2A4.5 4.5 0 0 1 20 10.5a4.5 4.5 0 0 1-1.5 3.4 4.5 4.5 0 0 1-2.2 5.4 4.5 4.5 0 0 1-4.3 1.7 4.5 4.5 0 0 1-4.3-3.2A4.5 4.5 0 0 1 4 13.5a4.5 4.5 0 0 1 1.5-3.4 4.5 4.5 0 0 1 2.2-5.4A4.5 4.5 0 0 1 12 3Z"/><circle cx="12" cy="12" r="2.2"/></svg>`,
+  claude: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3 5.3 18.7"/></svg>`,
+  opencode: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m8 10 3 2-3 2M13 14h3"/></svg>`,
+  gemini: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M12 2.5c1.2 5.2 4.3 8.3 9.5 9.5-5.2 1.2-8.3 4.3-9.5 9.5-1.2-5.2-4.3-8.3-9.5-9.5 5.2-1.2 8.3-4.3 9.5-9.5Z"/></svg>`,
+};
+
+function engineIcon(name: string): string {
+  return ENGINE_ICONS[name] || ICONS.cpu;
+}
+
 type ThemePref = "system" | "light" | "dark";
 type SettingSection = "general" | "pet" | "link";
 type FeedNav = "chat" | "active" | "silent" | "all" | "done";
@@ -28,6 +40,7 @@ let cachedPetVisible = true;
 let cachedEmailCfg: any = null;
 let petMessages: any[] = [];
 let petThinking = false;
+let petStreamingText = "";
 let pendingReplyQuote: any = null;
 let pendingImages: string[] = [];
 let chatStream: EventSource | null = null;
@@ -36,7 +49,6 @@ let marketplaceQuery = "";
 let marketplaceCat = "全部";
 let selectedMarketPluginId = "";
 let activeEngineId = "";
-let addEnginePresetId = "bailian";
 
 function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
@@ -316,9 +328,8 @@ function updatePetChatDynamic(scrollToBottom = false) {
   const thread = document.getElementById("chat-thread");
   const quoteSlot = document.getElementById("reply-quote-slot");
   const imgSlot = document.getElementById("img-strip-slot");
-  const visBar = document.getElementById("chat-vision-bar");
   const imgBtn = document.getElementById("btn-chat-img");
-  if (!thread || !quoteSlot || !imgSlot || !visBar) return;
+  if (!thread || !quoteSlot || !imgSlot) return;
 
   const msgHtml = petMessages.length
     ? petMessages
@@ -355,7 +366,11 @@ function updatePetChatDynamic(scrollToBottom = false) {
         <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息、粘贴截图或直接回复悬浮气泡。</div>
       </div>`;
 
-  const thinkingHtml = petThinking ? `<div class="msg-row pet"><div class="msg-thinking">思考中…</div></div>` : "";
+  const thinkingHtml = petStreamingText
+    ? `<div class="msg-row pet"><div class="msg-pet-wrap"><div class="msg-pet-text">${esc(petStreamingText)}</div></div></div>`
+    : petThinking
+    ? `<div class="msg-row pet"><div class="msg-thinking">思考中…</div></div>`
+    : "";
   thread.innerHTML = `${msgHtml}${thinkingHtml}`;
 
   thread.querySelectorAll<HTMLElement>(".quote-card").forEach((card) =>
@@ -416,22 +431,10 @@ function updatePetChatDynamic(scrollToBottom = false) {
   );
 
   const visOk = canSendImagesNow();
-  imgBtn?.classList.toggle("disabled", !visOk);
   if (imgBtn) {
-    imgBtn.title = visOk ? "添加图片（也支持 Cmd+V 粘贴或拖入）" : "当前引擎为纯文本模型，不支持发图";
+    imgBtn.style.display = visOk ? "" : "none";
+    imgBtn.title = "添加图片";
   }
-  const activeLbl = cachedHarnesses?.active_label || "默认引擎";
-  const activeModel = cachedHarnesses?.active_model || "";
-  const activeType = cachedHarnesses?.active_model_type || (visOk ? "多模态" : "纯文本");
-  visBar.innerHTML = `
-    <span>当前引擎：${esc(activeLbl)}${activeModel ? ` · ${esc(activeModel)}` : ""}（${esc(activeType)}）</span>
-    ${
-      visOk
-        ? `<span>支持直接发图 / Cmd+V 粘贴</span>`
-        : `<button class="chat-vision-link" id="btn-jump-engine" type="button">不支持看图 · 去切换模型 →</button>`
-    }
-  `;
-  document.getElementById("btn-jump-engine")?.addEventListener("click", () => switchView("brain"));
 
   if (scrollToBottom) {
     const sc = document.getElementById("chat-scroll");
@@ -454,12 +457,11 @@ function renderPetChat(scrollToBottom = false) {
           <form class="chat-composer" id="chat-form">
             <input type="file" id="chat-file-in" accept="image/*" multiple style="display:none;">
             <button class="chat-img-btn" id="btn-chat-img" type="button" title="添加图片">${ICON_IMAGE}</button>
-            <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+            <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…"></textarea>
             <button class="chat-send-btn" type="submit" title="发送">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
             </button>
           </form>
-          <div class="chat-vision-hint" id="chat-vision-bar"></div>
         </div>
       </div>
     `;
@@ -569,6 +571,7 @@ function connectPetChatStream() {
       const msg = JSON.parse(ev.data);
       if (msg.type === "bubble" && msg.text) {
         petThinking = false;
+        petStreamingText = "";
         mergePetMessages([
           {
             id: msg.msg_id || `pm_sse_${Math.round((msg.ts || Date.now() / 1000) * 1000)}`,
@@ -580,9 +583,15 @@ function connectPetChatStream() {
           },
         ]);
         if (currentTab === "feed" && activeFeedNav === "chat") renderPetChat(true);
+      } else if (msg.type === "chat_delta" && msg.text) {
+        petStreamingText = String(msg.text);
+        if (currentTab === "feed" && activeFeedNav === "chat") renderPetChat(true);
       } else if (msg.type === "chat" && msg.message) {
         mergePetMessages([msg.message]);
-        if (msg.message.role === "user") petThinking = true;
+        if (msg.message.role === "user") {
+          petThinking = true;
+          petStreamingText = "";
+        }
         if (currentTab === "feed" && activeFeedNav === "chat") renderPetChat(true);
       }
     } catch {}
@@ -941,26 +950,37 @@ function renderChannelsView(outsData: any) {
     .map((inp) => {
       const icon = inp.name === "email" ? ICONS.mail : ICONS.plugin;
       const dotCls = dotClassForInput(inp);
+      const emailOut = inp.name === "email" ? outputsList.find((o) => o.name === "email") : null;
+      const roleTag =
+        inp.name === "email"
+          ? inp.enabled && emailOut?.enabled
+            ? "收 · 发"
+            : emailOut?.enabled
+            ? "仅发"
+            : "仅收"
+          : "仅收";
       return `<button class="md-item ${activeChannelId === inp.name ? "active" : ""}" data-ch-id="${esc(inp.name)}" type="button">
         <span class="md-icon">${icon}</span>
         <span class="md-label">${esc(inp.label || inp.name)}</span>
+        <span class="md-count">${esc(roleTag)}</span>
         <span class="md-dot ${dotCls}"></span>
       </button>`;
     })
     .join("");
 
   const archiveSection = htmlOut
-    ? `<div class="md-group">本地归档</div>
+    ? `<div class="md-group">网页输出</div>
        <button class="md-item ${activeChannelId === "html" ? "active" : ""}" data-ch-id="html" type="button">
          <span class="md-icon">${ICONS.globe}</span>
-         <span class="md-label">本地记录流</span>
+         <span class="md-label">网页简报</span>
+         <span class="md-count">输出</span>
          <span class="md-dot ${htmlOut.enabled ? "online" : "off"}"></span>
        </button>`
     : "";
 
   sidebar.innerHTML = `
     <div class="md-head">通道</div>
-    <div class="md-group">消息插件</div>
+    <div class="md-group">消息来源</div>
     ${pluginItems}
     ${archiveSection}
     <div class="md-sidebar-foot">
@@ -1226,10 +1246,9 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
 
   mountedPluginKey = "";
 
-  // Case B: Built-in Email channel (unified Input IMAP + Output SMTP)
+  // Case B: Built-in Email channel (multi-inbox receive + multi-target notify + real email preview)
   if (inp && inp.name === "email") {
     const emailOut = outputsList.find((o) => o.name === "email");
-    const accts: any[] = inp.accounts || [];
     if (!cachedEmailCfg) {
       try {
         cachedEmailCfg = await api("/api/channels/config");
@@ -1237,98 +1256,174 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
     }
     const presets: Record<string, any> = cachedEmailCfg?.mail_presets || {};
     const curEmail = cachedEmailCfg?.email || {};
+    const inboxes: any[] = curEmail.inboxes || [];
+    const targets: any[] = curEmail.targets || [];
     const presetOpts = Object.entries(presets)
       .map(([k, v]: [string, any]) => `<option value="${esc(k)}">${esc(v.label)}</option>`)
       .join("");
 
-    const acctRows = accts.length
-      ? accts
+    const inboxRows = inboxes.length
+      ? inboxes
           .map(
-            (a) => `<div class="kv-row">
+            (ib) => `<div class="kv-row">
               <div class="kv-left">
-                <div class="kv-name"><span class="md-dot ${a.status === "online" ? "online" : "idle"}"></span>${esc(a.label || a.id)}</div>
-                <div class="kv-desc">${esc(a.role || "")}</div>
+                <div class="kv-name"><span class="md-dot ${ib.enabled !== false ? "online" : "off"}"></span>${esc(ib.label || ib.email)}</div>
+                <div class="kv-desc">${esc(ib.email)}${ib.imap_host ? ` · ${esc(ib.imap_host)}` : ""}</div>
               </div>
-              <span class="kv-val">${esc(a.status === "online" ? "正常" : a.status || "")}</span>
+              <div class="kv-right">
+                <label class="sw" title="开启或暂停监听该收件箱">
+                  <input type="checkbox" data-inbox-sw="${esc(ib.id)}" ${ib.enabled !== false ? "checked" : ""}>
+                  <span class="sw-track"></span>
+                </label>
+                ${!ib.builtin ? `<button class="btn sm danger" data-inbox-del="${esc(ib.id)}" type="button">删除</button>` : ""}
+              </div>
             </div>`
           )
           .join("")
-      : `<div class="kv-row"><div class="kv-desc">尚未连接邮箱账号</div></div>`;
+      : `<div class="kv-row"><div class="kv-desc">尚未添加收件箱，点击右上角「+ 添加收件箱」</div></div>`;
+
+    const freqLabel = (f: string) => (f === "digest" ? "每日汇总" : f === "all" ? "全部重要" : "仅紧急");
+    const targetRows = targets.length
+      ? targets
+          .map(
+            (tg) => `<div class="kv-row">
+              <div class="kv-left">
+                <div class="kv-name"><span class="md-dot ${tg.enabled !== false ? "online" : "off"}"></span>${esc(tg.label || tg.email)}</div>
+                <div class="kv-desc">${esc(tg.email)} · ${esc(freqLabel(tg.frequency || "urgent"))}${tg.include_actions !== false ? " · 含快捷操作按钮" : ""}</div>
+              </div>
+              <div class="kv-right">
+                <label class="sw" title="开启或暂停向该邮箱发送提醒">
+                  <input type="checkbox" data-target-sw="${esc(tg.id)}" ${tg.enabled !== false ? "checked" : ""}>
+                  <span class="sw-track"></span>
+                </label>
+                ${!tg.builtin ? `<button class="btn sm danger" data-target-del="${esc(tg.id)}" type="button">删除</button>` : ""}
+              </div>
+            </div>`
+          )
+          .join("")
+      : `<div class="kv-row"><div class="kv-desc">尚未添加提醒接收邮箱，点击右上角「+ 添加提醒邮箱」</div></div>`;
+
+    const previewUrl = `${getServerUrl()}/api/channels/email/preview?actions=1&frequency=urgent`;
 
     detail.innerHTML = `
       <div class="detail-page">
         <div class="detail-head">
           <div>
             <div class="detail-title">邮箱</div>
-            <div class="detail-sub">收件箱 IMAP 监听与重要信号邮件提醒</div>
+            <div class="detail-sub">支持同时监听多个收件箱，并把需要跟进的事项发到指定提醒邮箱</div>
           </div>
-          <label class="sw" title="启用或暂停收件箱监听">
-            <input type="checkbox" id="em-sw-in" ${inp.enabled ? "checked" : ""}>
-            <span class="sw-track"></span>
-          </label>
         </div>
 
+        <!-- 1. Receive (Inboxes) -->
         <div class="detail-sec" style="margin-top:0;">
-          <div class="detail-sec-head">收发与提醒</div>
-          <div class="kv-row">
-            <div class="kv-left">
-              <div class="kv-name">邮件卡片推送</div>
-              <div class="kv-desc">将需要跟进的高优信号以结构化卡片发到邮箱</div>
-            </div>
-            <div class="kv-right">
-              ${emailOut?.configured ? `<button class="btn sm" id="em-btn-out-test" type="button">发送测试</button>` : ""}
-              <label class="sw">
-                <input type="checkbox" id="em-sw-out" ${emailOut?.enabled ? "checked" : ""}>
+          <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>帮我盯着（收件箱）</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button class="btn sm" id="btn-toggle-add-inbox" type="button">+ 添加收件箱</button>
+              <label class="sw" title="收件箱监听总开关">
+                <input type="checkbox" id="em-sw-in" ${inp.enabled ? "checked" : ""}>
                 <span class="sw-track"></span>
               </label>
             </div>
           </div>
-        </div>
-
-        <div class="detail-sec">
-          <div class="detail-sec-head">已连接账号</div>
-          ${acctRows}
-        </div>
-
-        <div class="detail-sec">
-          <div class="detail-sec-head">连接配置</div>
-          <div class="form-block">
-            <div>
-              <div class="field-lbl">邮箱服务商</div>
-              <select class="field-in" id="em-preset">${presetOpts}</select>
-              <div class="hint-box" id="em-hint"></div>
+          ${inboxRows}
+          <div class="form-block" id="inbox-add-form" style="display:none;margin-top:10px;">
+            <div class="form-row-2">
+              <div>
+                <div class="field-lbl">备注名称</div>
+                <input class="field-in" id="em-in-label" placeholder="如：公司邮箱 / 个人邮箱">
+              </div>
+              <div>
+                <div class="field-lbl">邮箱服务商</div>
+                <select class="field-in" id="em-preset">${presetOpts}</select>
+              </div>
             </div>
+            <div class="hint-box" id="em-hint"></div>
             <div class="form-row-2">
               <div>
                 <div class="field-lbl">邮箱地址</div>
-                <input class="field-in" id="em-addr" type="email" value="${esc(curEmail.address || "")}" placeholder="you@icloud.com">
+                <input class="field-in" id="em-addr" type="email" placeholder="you@example.com">
               </div>
               <div>
                 <div class="field-lbl">授权码 / 应用专用密码</div>
-                <input class="field-in" id="em-pass" type="password" placeholder="留空保持原密码">
+                <input class="field-in" id="em-pass" type="password" placeholder="填写授权码">
               </div>
             </div>
             <div id="em-custom-fields" style="display:none;">
               <div class="form-row-2">
                 <div>
-                  <div class="field-lbl">SMTP 主机</div>
-                  <input class="field-in" id="em-smtp-host" value="${esc(curEmail.smtp_host || "")}" placeholder="smtp.example.com">
+                  <div class="field-lbl">IMAP 主机</div>
+                  <input class="field-in" id="em-imap-host" placeholder="imap.example.com">
                 </div>
                 <div>
-                  <div class="field-lbl">SMTP 端口</div>
-                  <input class="field-in" id="em-smtp-port" value="${esc(curEmail.smtp_port || 465)}" placeholder="465">
+                  <div class="field-lbl">SMTP 主机</div>
+                  <input class="field-in" id="em-smtp-host" placeholder="smtp.example.com">
                 </div>
-              </div>
-              <div style="margin-top:10px;">
-                <div class="field-lbl">IMAP 主机</div>
-                <input class="field-in" id="em-imap-host" value="${esc(curEmail.imap_host || "")}" placeholder="imap.example.com">
               </div>
             </div>
             <div style="display:flex;gap:8px;justify-content:flex-end;">
               <button class="btn" id="em-btn-probe" type="button">测试连接</button>
-              <button class="btn primary" id="em-btn-save" type="button">保存并启用</button>
+              <button class="btn primary" id="em-btn-save-inbox" type="button">保存收件箱</button>
             </div>
             <div class="probe-out" id="em-probe"></div>
+          </div>
+        </div>
+
+        <!-- 2. Send (Targets) -->
+        <div class="detail-sec">
+          <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>有事发邮件给我（提醒邮箱）</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <button class="btn sm" id="btn-toggle-add-target" type="button">+ 添加提醒邮箱</button>
+              <label class="sw" title="邮件提醒总开关">
+                <input type="checkbox" id="em-sw-out" ${emailOut?.enabled ? "checked" : ""}>
+                <span class="sw-track"></span>
+              </label>
+            </div>
+          </div>
+          ${targetRows}
+          <div class="form-block" id="target-add-form" style="display:none;margin-top:10px;">
+            <div class="form-row-2">
+              <div>
+                <div class="field-lbl">备注名称</div>
+                <input class="field-in" id="tg-label" placeholder="如：个人提醒邮箱">
+              </div>
+              <div>
+                <div class="field-lbl">接收邮箱地址</div>
+                <input class="field-in" id="tg-email" type="email" placeholder="me@icloud.com">
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div>
+                <div class="field-lbl">发送方式</div>
+                <select class="field-in" id="tg-freq">
+                  <option value="urgent">仅紧急事项实时发</option>
+                  <option value="digest">每日汇总发一封</option>
+                  <option value="all">全部重要事项</option>
+                </select>
+              </div>
+              <div style="display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:4px;">
+                <div>
+                  <div class="field-lbl" style="margin:0;">附带快捷操作按钮</div>
+                  <div style="font-size:11px;color:var(--muted);">邮件内直接点「已完成 / 稍后提醒」</div>
+                </div>
+                <label class="sw">
+                  <input type="checkbox" id="tg-actions" checked>
+                  <span class="sw-track"></span>
+                </label>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="btn primary" id="em-btn-save-target" type="button">保存提醒邮箱</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Real Email Preview -->
+        <div class="detail-sec">
+          <div class="detail-sec-head">提醒邮件样式预览</div>
+          <div style="margin-top:10px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden;background:var(--surface-muted);">
+            <iframe id="em-preview-frame" src="${esc(previewUrl)}" style="width:100%;height:260px;border:0;display:block;" title="提醒邮件预览"></iframe>
           </div>
         </div>
       </div>
@@ -1343,10 +1438,28 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
     sel.addEventListener("change", syncHint);
     syncHint();
 
+    document.getElementById("btn-toggle-add-inbox")?.addEventListener("click", () => {
+      const f = document.getElementById("inbox-add-form")!;
+      f.style.display = f.style.display === "none" ? "flex" : "none";
+    });
+    document.getElementById("btn-toggle-add-target")?.addEventListener("click", () => {
+      const f = document.getElementById("target-add-form")!;
+      f.style.display = f.style.display === "none" ? "flex" : "none";
+    });
+
+    const syncPreview = () => {
+      const freq = (document.getElementById("tg-freq") as HTMLSelectElement | null)?.value || "urgent";
+      const acts = (document.getElementById("tg-actions") as HTMLInputElement | null)?.checked !== false ? "1" : "0";
+      const frame = document.getElementById("em-preview-frame") as HTMLIFrameElement | null;
+      if (frame) frame.src = `${getServerUrl()}/api/channels/email/preview?actions=${acts}&frequency=${encodeURIComponent(freq)}`;
+    };
+    document.getElementById("tg-freq")?.addEventListener("change", syncPreview);
+    document.getElementById("tg-actions")?.addEventListener("change", syncPreview);
+
     document.getElementById("em-sw-in")?.addEventListener("change", async (ev) => {
       const cb = ev.target as HTMLInputElement;
       inp.enabled = cb.checked;
-      toast(cb.checked ? "已开启邮箱监听" : "已暂停邮箱监听");
+      toast(cb.checked ? "已开启收件箱监听" : "已暂停收件箱监听");
       try {
         await api("/api/inputs/toggle", { name: "email", enabled: cb.checked });
       } catch (e: any) {
@@ -1359,7 +1472,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
     document.getElementById("em-sw-out")?.addEventListener("change", async (ev) => {
       const cb = ev.target as HTMLInputElement;
       if (emailOut) emailOut.enabled = cb.checked;
-      toast(cb.checked ? "已开启邮件推送" : "已关闭邮件推送");
+      toast(cb.checked ? "已开启邮件提醒" : "已关闭邮件提醒");
       try {
         await api("/api/outputs/toggle", { name: "email", enabled: cb.checked });
       } catch (e: any) {
@@ -1369,30 +1482,69 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
       }
     });
 
-    document.getElementById("em-btn-out-test")?.addEventListener("click", async () => {
-      try {
-        await api("/api/outputs/test", { name: "email" });
-        toast("已发送测试邮件");
-      } catch (e: any) {
-        toast(e.message);
-      }
-    });
+    detail.querySelectorAll<HTMLInputElement>("[data-inbox-sw]").forEach((cb) =>
+      cb.addEventListener("change", async () => {
+        try {
+          await api("/api/channels/email/inboxes/toggle", { id: cb.dataset.inboxSw, enabled: cb.checked });
+          cachedEmailCfg = null;
+        } catch (e: any) {
+          cb.checked = !cb.checked;
+          toast(e.message);
+        }
+      })
+    );
+    detail.querySelectorAll<HTMLButtonElement>("[data-inbox-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        try {
+          await api("/api/channels/email/inboxes/delete", { id: b.dataset.inboxDel });
+          cachedEmailCfg = null;
+          toast("已删除收件箱");
+          await loadAll();
+        } catch (e: any) {
+          toast(e.message);
+        }
+      })
+    );
 
-    const readForm = () => ({
+    detail.querySelectorAll<HTMLInputElement>("[data-target-sw]").forEach((cb) =>
+      cb.addEventListener("change", async () => {
+        try {
+          await api("/api/channels/email/targets/toggle", { id: cb.dataset.targetSw, enabled: cb.checked });
+          cachedEmailCfg = null;
+        } catch (e: any) {
+          cb.checked = !cb.checked;
+          toast(e.message);
+        }
+      })
+    );
+    detail.querySelectorAll<HTMLButtonElement>("[data-target-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        try {
+          await api("/api/channels/email/targets/delete", { id: b.dataset.targetDel });
+          cachedEmailCfg = null;
+          toast("已删除提醒邮箱");
+          await loadAll();
+        } catch (e: any) {
+          toast(e.message);
+        }
+      })
+    );
+
+    const readInboxForm = () => ({
+      label: (document.getElementById("em-in-label") as HTMLInputElement).value.trim(),
       mail_preset: (document.getElementById("em-preset") as HTMLSelectElement).value,
-      email: (document.getElementById("em-addr") as HTMLInputElement).value,
+      email: (document.getElementById("em-addr") as HTMLInputElement).value.trim(),
       password: (document.getElementById("em-pass") as HTMLInputElement).value,
-      smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value,
-      smtp_port: Number((document.getElementById("em-smtp-port") as HTMLInputElement).value) || 465,
-      imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value,
+      smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value.trim(),
+      imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value.trim(),
     });
 
     document.getElementById("em-btn-probe")?.addEventListener("click", async () => {
       const probe = document.getElementById("em-probe")!;
       probe.className = "probe-out";
-      probe.textContent = "正在连接 SMTP / IMAP…";
+      probe.textContent = "正在测试 SMTP / IMAP 连接…";
       try {
-        const res = await api("/api/channels/email/test", readForm());
+        const res = await api("/api/channels/email/test", readInboxForm());
         const s = res.smtp?.ok ? `✓ SMTP 正常 (${res.smtp.detail})` : `× SMTP: ${res.smtp?.detail || "失败"}`;
         const im = res.imap?.ok ? `✓ IMAP 正常 (${res.imap.detail})` : `× IMAP: ${res.imap?.detail || "失败"}`;
         probe.textContent = `${s}\n${im}`;
@@ -1403,12 +1555,28 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
       }
     });
 
-    document.getElementById("em-btn-save")?.addEventListener("click", async () => {
+    document.getElementById("em-btn-save-inbox")?.addEventListener("click", async () => {
       try {
-        await api("/api/channels/email/save", readForm());
+        await api("/api/channels/email/inboxes/save", readInboxForm());
         cachedEmailCfg = null;
-        toast("邮箱已保存并启用");
-        loadAll();
+        toast("已添加收件箱");
+        await loadAll();
+      } catch (e: any) {
+        toast(e.message);
+      }
+    });
+
+    document.getElementById("em-btn-save-target")?.addEventListener("click", async () => {
+      try {
+        await api("/api/channels/email/targets/save", {
+          label: (document.getElementById("tg-label") as HTMLInputElement).value.trim(),
+          email: (document.getElementById("tg-email") as HTMLInputElement).value.trim(),
+          frequency: (document.getElementById("tg-freq") as HTMLSelectElement).value,
+          include_actions: (document.getElementById("tg-actions") as HTMLInputElement).checked,
+        });
+        cachedEmailCfg = null;
+        toast("已添加提醒邮箱");
+        await loadAll();
       } catch (e: any) {
         toast(e.message);
       }
@@ -1416,28 +1584,51 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
     return;
   }
 
-  // Case C: Local HTML Archive output
+  // Case C: Web Digest output (real live preview + open in browser + clean config)
   if (activeChannelId === "html") {
     const htmlOut = outputsList.find((o) => o.name === "html");
+    if (!cachedEmailCfg) {
+      try {
+        cachedEmailCfg = await api("/api/channels/config");
+      } catch {}
+    }
+    const maxItems = cachedEmailCfg?.html_digest?.max_items || 200;
+    const digestUrl = `${getServerUrl()}/api/outputs/html/preview`;
+
     detail.innerHTML = `
       <div class="detail-page">
         <div class="detail-head">
           <div>
-            <div class="detail-title">本地记录流</div>
-            <div class="detail-sub">将每日重要信号沉淀为可离线查阅的静态 HTML 页面</div>
-          </div>
-          <label class="sw">
-            <input type="checkbox" id="html-sw" ${htmlOut?.enabled ? "checked" : ""}>
-            <span class="sw-track"></span>
-          </label>
-        </div>
-        <div class="kv-row" style="border-top:1px solid var(--border);">
-          <div class="kv-left">
-            <div class="kv-name">生成测试记录</div>
-            <div class="kv-desc">立即写入一条测试信号到本地静态页面</div>
+            <div class="detail-title">网页简报</div>
+            <div class="detail-sub">把筛出来的重点事项整理成一张本地网页，方便在浏览器里集中回看</div>
           </div>
           <div class="kv-right">
-            <button class="btn sm" id="html-btn-test" type="button">测试生成</button>
+            <a class="btn sm" href="${esc(digestUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">在浏览器打开 ↗</a>
+            <label class="sw" title="开启或关闭网页简报">
+              <input type="checkbox" id="html-sw" ${htmlOut?.enabled ? "checked" : ""}>
+              <span class="sw-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="kv-row" style="border-top:1px solid var(--border);">
+          <div class="kv-left">
+            <div class="kv-name">保留条数上限</div>
+            <div class="kv-desc">网页里最多保留最近多少条重要提醒</div>
+          </div>
+          <div class="kv-right">
+            <select class="field-in" id="html-max-sel" style="width:110px;">
+              ${[50, 100, 200, 500]
+                .map((n) => `<option value="${n}" ${n === maxItems ? "selected" : ""}>${n} 条</option>`)
+                .join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="detail-sec">
+          <div class="detail-sec-head">网页实时预览</div>
+          <div style="margin-top:10px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden;background:#fff;">
+            <iframe src="${esc(digestUrl)}" style="width:100%;height:340px;border:0;display:block;" title="网页简报预览"></iframe>
           </div>
         </div>
       </div>
@@ -1445,7 +1636,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
     document.getElementById("html-sw")?.addEventListener("change", async (ev) => {
       const cb = ev.target as HTMLInputElement;
       if (htmlOut) htmlOut.enabled = cb.checked;
-      toast(cb.checked ? "已开启本地记录流" : "已关闭本地记录流");
+      toast(cb.checked ? "已开启网页简报" : "已关闭网页简报");
       try {
         await api("/api/outputs/toggle", { name: "html", enabled: cb.checked });
       } catch (e: any) {
@@ -1453,10 +1644,12 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
         toast(e.message);
       }
     });
-    document.getElementById("html-btn-test")?.addEventListener("click", async () => {
+    document.getElementById("html-max-sel")?.addEventListener("change", async (ev) => {
+      const val = Number((ev.target as HTMLSelectElement).value) || 200;
       try {
-        await api("/api/outputs/test", { name: "html" });
-        toast("已生成测试记录");
+        await api("/api/outputs/html/config", { max_items: val });
+        cachedEmailCfg = null;
+        toast(`已设为最多保留 ${val} 条`);
       } catch (e: any) {
         toast(e.message);
       }
@@ -1613,15 +1806,6 @@ function renderSettingsDetail() {
           </div>
         </div>
 
-        <div class="kv-row">
-          <div class="kv-left">
-            <div class="kv-name">测试气泡</div>
-            <div class="kv-desc">立即在屏幕角落弹出一条测试气泡，确认位置与样式</div>
-          </div>
-          <div class="kv-right">
-            <button class="btn sm" id="set-pet-test" type="button">发送测试气泡</button>
-          </div>
-        </div>
       </div>
     `;
     document.getElementById("set-pet-vis")?.addEventListener("change", (ev) => {
@@ -1629,14 +1813,6 @@ function renderSettingsDetail() {
     });
     document.getElementById("set-mode-silent")?.addEventListener("click", () => setPetMode("silent"));
     document.getElementById("set-mode-comp")?.addEventListener("click", () => setPetMode("companion"));
-    document.getElementById("set-pet-test")?.addEventListener("click", async () => {
-      try {
-        await api("/api/outputs/test", { name: "pet" });
-        toast("已发送测试气泡");
-      } catch (e: any) {
-        toast(e.message);
-      }
-    });
     return;
   }
 
@@ -1761,23 +1937,22 @@ function renderEnginesView(harData: any) {
   const list: any[] = harData.harnesses || [];
   const active = String(harData.active || "");
   const sidebar = document.getElementById("eng-sidebar")!;
+  const visibleList = list.filter((h) => h.visible_in_sidebar !== false);
 
   if (
     !activeEngineId ||
-    (activeEngineId !== "__add_engine__" && !list.some((x) => x.name === activeEngineId))
+    (activeEngineId !== "__add_engine__" && !visibleList.some((x) => x.name === activeEngineId))
   ) {
-    activeEngineId = active || list[0]?.name || "__add_engine__";
+    activeEngineId =
+      (visibleList.some((x) => x.name === active) ? active : visibleList[0]?.name) || "__add_engine__";
   }
-
-  const apiItems = list.filter((h) => h.kind === "api");
-  const cliItems = list.filter((h) => h.kind !== "api");
 
   const mkRow = (h: any) => {
     const isAct = h.name === active;
     const ready = h.installed && h.authenticated;
     const dotCls = isAct ? "online" : ready ? "idle" : "off";
     return `<button class="md-item ${activeEngineId === h.name ? "active" : ""}" data-eng-id="${esc(h.name)}" type="button">
-      <span class="md-icon">${ICONS.cpu}</span>
+      <span class="md-icon">${engineIcon(h.name)}</span>
       <span class="md-label">${esc(h.label)}</span>
       <span class="md-dot ${dotCls}" title="${isAct ? "当前使用" : ready ? "已就绪" : "未就绪"}"></span>
     </button>`;
@@ -1785,10 +1960,12 @@ function renderEnginesView(harData: any) {
 
   sidebar.innerHTML = `
     <div class="md-head">引擎</div>
-    <div class="md-group">直连模型 API</div>
-    ${apiItems.map(mkRow).join("")}
-    <div class="md-group">本地 CLI 引擎</div>
-    ${cliItems.map(mkRow).join("")}
+    <div class="md-group">已启用 CLI</div>
+    ${
+      visibleList.length
+        ? visibleList.map(mkRow).join("")
+        : `<div style="padding:8px 10px;font-size:12px;color:var(--muted);">暂未在左侧显示引擎</div>`
+    }
     <div class="md-sidebar-foot">
       <button class="md-add-btn ${activeEngineId === "__add_engine__" ? "active" : ""}" id="btn-open-add-engine" type="button">
         <span>+ 添加引擎</span>
@@ -1813,122 +1990,84 @@ function renderEnginesView(harData: any) {
 function renderEngineDetail(harData: any) {
   const detail = document.getElementById("eng-detail")!;
   const list: any[] = harData.harnesses || [];
-  const presets: any[] = harData.presets || [];
 
-  // Add Engine (CC Switch style presets + CLI 1-click install)
+  // Engine Directory (CC Switch visibility toggles × Plugin Marketplace card grid)
   if (activeEngineId === "__add_engine__") {
-    const picked = presets.find((p) => p.id === addEnginePresetId) || presets[0] || {};
-    const uninstalledClis = list.filter((h) => h.kind === "cli" && h.can_install);
-
     detail.innerHTML = `
       <div class="detail-page">
         <div class="detail-head" style="margin-bottom:16px;">
           <div>
-            <div class="detail-title">添加引擎</div>
-            <div class="detail-sub">参考 CC Switch 预设流，添加任意 OpenAI 兼容模型接口，或一键安装本地 CLI 引擎</div>
+            <div class="detail-title">引擎目录</div>
+            <div class="detail-sub">选择要在左侧显示的本地 CLI 引擎，或一键安装新引擎</div>
+          </div>
+          <div class="kv-right">
+            <button class="btn sm" id="btn-eng-refresh-all" type="button">重新扫描</button>
           </div>
         </div>
 
-        <div class="detail-sec" style="margin-top:0;">
-          <div class="detail-sec-head">选择 API 服务商预设</div>
-          <div class="mkt-grid" style="margin-top:10px;">
-            ${presets
-              .map(
-                (p) => `<div class="mkt-card ${p.id === picked.id ? "active" : ""}" style="${
-                  p.id === picked.id ? "border-color:var(--accent-border);background:var(--accent-soft);" : ""
-                }" data-eng-preset="${esc(p.id)}">
-                  <div class="mkt-card-top">
-                    <div>
-                      <div class="mkt-card-name">${esc(p.label)}</div>
-                      <div class="mkt-card-tag">${esc(p.tagline)}</div>
+        <div class="mkt-grid">
+          ${list
+            .map((c) => {
+              const statusTxt = c.installed ? (c.version || "已安装") : "未安装";
+              return `<div class="mkt-card" style="cursor:default;">
+                <div class="mkt-card-top">
+                  <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;">
+                    <span class="md-icon" style="margin-top:2px;flex-shrink:0;">${engineIcon(c.name)}</span>
+                    <div style="min-width:0;">
+                      <div class="mkt-card-name">${esc(c.label)}</div>
+                      <div class="mkt-card-tag">${esc(c.tagline || "")}</div>
                     </div>
-                    <span class="tag ${p.supports_vision ? "ok" : ""}">${p.supports_vision ? "支持看图" : "纯文本"}</span>
                   </div>
-                </div>`
-              )
-              .join("")}
-          </div>
+                  ${
+                    c.installed
+                      ? `<label class="sw" title="在左侧栏显示或隐藏">
+                          <input type="checkbox" data-vis-cli="${esc(c.name)}" ${c.visible_in_sidebar !== false ? "checked" : ""}>
+                          <span class="sw-track"></span>
+                        </label>`
+                      : c.can_install
+                      ? `<button class="btn sm primary" data-inst-cli="${esc(c.name)}" type="button">安装</button>`
+                      : `<span class="tag">未安装</span>`
+                  }
+                </div>
+                <div class="mkt-card-foot">
+                  <span>${esc(statusTxt)}</span>
+                  <span>${c.installed ? (c.visible_in_sidebar !== false ? "左侧已显示" : "左侧已隐藏") : esc(c.install_hint || "")}</span>
+                </div>
+              </div>`;
+            })
+            .join("")}
         </div>
-
-        <div class="detail-sec">
-          <div class="detail-sec-head">填写连接配置（${esc(picked.label || "自定义")}）</div>
-          <div class="form-block">
-            <div class="form-row-2">
-              <div>
-                <div class="field-lbl">显示名称</div>
-                <input class="field-in" id="add-eng-label" value="${esc(picked.label || "")}" placeholder="如：百炼视觉模型">
-              </div>
-              <div>
-                <div class="field-lbl">模型名称</div>
-                <input class="field-in" id="add-eng-model" value="${esc(picked.default_model || "")}" placeholder="如：qwen-vl-max / gpt-4o-mini">
-              </div>
-            </div>
-            <div>
-              <div class="field-lbl">Base URL（OpenAI 兼容接口地址）</div>
-              <input class="field-in" id="add-eng-url" value="${esc(picked.base_url || "")}" placeholder="https://api.openai.com/v1">
-            </div>
-            <div>
-              <div class="field-lbl">API Key</div>
-              <input class="field-in" id="add-eng-key" type="password" placeholder="sk-...">
-            </div>
-            <div class="kv-row" style="padding:8px 0;">
-              <div class="kv-left">
-                <div class="kv-name">支持图片输入（多模态视觉）</div>
-                <div class="kv-desc">开启后允许在宠物对话中直接粘贴或上传图片发给该模型</div>
-              </div>
-              <label class="sw">
-                <input type="checkbox" id="add-eng-vis" ${picked.supports_vision ? "checked" : ""}>
-                <span class="sw-track"></span>
-              </label>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;">
-              <button class="btn" id="btn-add-eng-test" type="button">测试连通</button>
-              <button class="btn primary" id="btn-add-eng-save" type="button">添加并启用</button>
-            </div>
-            <div class="probe-out" id="add-eng-probe"></div>
-          </div>
-        </div>
-
-        ${
-          uninstalledClis.length
-            ? `<div class="detail-sec">
-                <div class="detail-sec-head">本地 CLI 引擎一键安装</div>
-                ${uninstalledClis
-                  .map(
-                    (c) => `<div class="kv-row">
-                      <div class="kv-left">
-                        <div class="kv-name">${esc(c.label)} <span class="tag ${c.installed ? "ok" : ""}">${c.installed ? "已安装" : "未安装"}</span></div>
-                        <div class="kv-desc">${esc(c.tagline)} · <code>${esc(c.install_hint)}</code></div>
-                      </div>
-                      <div class="kv-right">
-                        ${
-                          c.installed
-                            ? `<button class="btn sm" data-goto-eng="${esc(c.name)}" type="button">去配置</button>`
-                            : `<button class="btn sm primary" data-inst-cli="${esc(c.name)}" type="button">一键安装</button>`
-                        }
-                      </div>
-                    </div>`
-                  )
-                  .join("")}
-                <div class="probe-out" id="cli-inst-out"></div>
-              </div>`
-            : ""
-        }
+        <div class="probe-out" id="cli-inst-out" style="margin-top:14px;"></div>
       </div>
     `;
 
-    detail.querySelectorAll<HTMLElement>("[data-eng-preset]").forEach((card) =>
-      card.addEventListener("click", () => {
-        addEnginePresetId = card.dataset.engPreset || "custom";
-        renderEngineDetail(harData);
-      })
-    );
-    detail.querySelectorAll<HTMLButtonElement>("[data-goto-eng]").forEach((b) =>
-      b.addEventListener("click", () => {
-        activeEngineId = b.dataset.gotoEng!;
+    document.getElementById("btn-eng-refresh-all")?.addEventListener("click", async () => {
+      try {
+        await api("/api/harnesses/refresh", {});
+        toast("已重新扫描本地 CLI 与模型");
+        await loadAll();
+      } catch (e: any) {
+        toast(e.message);
+      }
+    });
+
+    detail.querySelectorAll<HTMLInputElement>("[data-vis-cli]").forEach((cb) =>
+      cb.addEventListener("change", async () => {
+        const name = cb.dataset.visCli!;
+        const visible = cb.checked;
+        const target = list.find((x) => x.name === name);
+        if (target) target.visible_in_sidebar = visible;
         renderEnginesView(harData);
+        try {
+          await api("/api/harnesses/visibility", { name, visible });
+        } catch (e: any) {
+          if (target) target.visible_in_sidebar = !visible;
+          renderEnginesView(harData);
+          toast(e.message);
+        }
       })
     );
+
     detail.querySelectorAll<HTMLButtonElement>("[data-inst-cli]").forEach((b) =>
       b.addEventListener("click", async () => {
         const name = b.dataset.instCli!;
@@ -1940,64 +2079,21 @@ function renderEngineDetail(harData: any) {
         try {
           const res = await api("/api/harnesses/install", { name });
           outEl.className = "probe-out ok";
-          outEl.textContent = `✓ ${res.message || "安装成功"}\n${res.output || ""}`;
+          outEl.textContent = `✓ ${res.message || "安装成功"}`;
           toast(`${name} 安装成功`);
           await loadAll();
         } catch (e: any) {
           outEl.className = "probe-out err";
           outEl.textContent = e.message;
           b.disabled = false;
-          b.textContent = "一键安装";
+          b.textContent = "安装";
         }
       })
     );
-
-    document.getElementById("btn-add-eng-test")?.addEventListener("click", async () => {
-      const probe = document.getElementById("add-eng-probe")!;
-      probe.className = "probe-out";
-      probe.textContent = "正在测试模型连通性…";
-      try {
-        const res = await api("/api/harnesses/test", {
-          base_url: (document.getElementById("add-eng-url") as HTMLInputElement).value.trim(),
-          api_key: (document.getElementById("add-eng-key") as HTMLInputElement).value.trim(),
-          model: (document.getElementById("add-eng-model") as HTMLInputElement).value.trim(),
-        });
-        probe.className = "probe-out ok";
-        probe.textContent = `✓ 连接成功（延迟 ${res.latency_ms}ms）：${res.reply || "OK"}`;
-      } catch (e: any) {
-        probe.className = "probe-out err";
-        probe.textContent = `× ${e.message}`;
-      }
-    });
-
-    document.getElementById("btn-add-eng-save")?.addEventListener("click", async () => {
-      const label = (document.getElementById("add-eng-label") as HTMLInputElement).value.trim();
-      const model = (document.getElementById("add-eng-model") as HTMLInputElement).value.trim();
-      const base_url = (document.getElementById("add-eng-url") as HTMLInputElement).value.trim();
-      const api_key = (document.getElementById("add-eng-key") as HTMLInputElement).value.trim();
-      const supports_vision = (document.getElementById("add-eng-vis") as HTMLInputElement).checked;
-      try {
-        const res = await api("/api/harnesses/add", {
-          label,
-          model,
-          base_url,
-          api_key,
-          supports_vision,
-          models: picked.models?.length ? picked.models : [model],
-          tagline: picked.tagline || "自定义 OpenAI 兼容接口",
-          activate: true,
-        });
-        toast(`已添加并启用「${label}」`);
-        activeEngineId = res.name || "";
-        await loadAll();
-      } catch (e: any) {
-        toast(e.message);
-      }
-    });
     return;
   }
 
-  // Existing Engine Detail (T3 Code-style Model Picker + Capability explanation)
+  // Clean CLI Engine Detail (Real discovered models, zero AI-smell tags)
   const eng = list.find((x) => x.name === activeEngineId);
   if (!eng) {
     detail.innerHTML = `<div class="detail-page"><div class="empty">请从左侧选择一个引擎</div></div>`;
@@ -2005,103 +2101,79 @@ function renderEngineDetail(harData: any) {
   }
   const isAct = eng.name === harData.active;
   const models: any[] = eng.models || [];
+  const rLevels: string[] = eng.reasoning_levels || [];
 
   detail.innerHTML = `
     <div class="detail-page">
       <div class="detail-head">
-        <div>
-          <div class="detail-title">${esc(eng.label)}</div>
-          <div class="detail-sub">${esc(eng.tagline || eng.detail || "")}</div>
+        <div style="display:flex;align-items:flex-start;gap:12px;">
+          <span class="md-icon" style="margin-top:4px;">${engineIcon(eng.name)}</span>
+          <div>
+            <div class="detail-title">${esc(eng.label)}</div>
+            <div class="detail-sub">${esc(eng.version || eng.detail || eng.tagline || "")}</div>
+          </div>
         </div>
         <div class="kv-right">
+          <button class="btn sm" id="eng-btn-refresh" type="button">刷新模型</button>
           ${
-            eng.kind === "api"
-              ? `<button class="btn sm" id="eng-btn-test" type="button">测试连通</button>`
-              : !eng.installed && eng.can_install
-              ? `<button class="btn sm primary" id="eng-btn-install" type="button">一键安装</button>`
-              : ""
-          }
-          ${
-            isAct
+            !eng.installed && eng.can_install
+              ? `<button class="btn sm primary" id="eng-btn-install" type="button">安装</button>`
+              : isAct
               ? `<span class="tag ok">当前使用中</span>`
               : `<button class="btn sm primary" id="eng-btn-use" type="button">设为当前引擎</button>`
           }
         </div>
       </div>
 
-      <div class="kv-row" style="border-top:1px solid var(--border);">
-        <div class="kv-left">
-          <div class="kv-name">当前模型能力</div>
-          <div class="kv-desc">${esc(eng.model_type_desc || "")}</div>
-        </div>
-        <div class="kv-right">
-          <span class="tag ${eng.supports_vision ? "ok" : ""}">${esc(eng.model_type || "纯文本")}</span>
-        </div>
-      </div>
+      ${
+        eng.supports_reasoning && rLevels.length
+          ? `<div class="kv-row" style="border-top:1px solid var(--border);">
+              <div class="kv-left">
+                <div class="kv-name">推理强度</div>
+                <div class="kv-desc">较低档位响应更快，适合日常实时伴聊</div>
+              </div>
+              <div class="kv-right">
+                <div class="mode-seg">
+                  ${rLevels
+                    .map(
+                      (lv) =>
+                        `<button class="mode-opt ${eng.reasoning === lv ? "active" : ""}" data-pick-reason="${esc(lv)}" type="button">${esc(lv)}</button>`
+                    )
+                    .join("")}
+                </div>
+              </div>
+            </div>`
+          : ""
+      }
 
       <div class="detail-sec">
-        <div class="detail-sec-head">选择模型（点击即选，支持自定义）</div>
+        <div class="detail-sec-head">可用模型${models.length ? `（${models.length}）` : ""}</div>
         ${
           models.length
             ? `<div class="model-opt-list">
                 ${models
                   .map(
-                    (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" data-pick-vis="${m.vision ? "1" : "0"}" type="button">
-                      <div>
-                        <div class="model-opt-id">${esc(m.id)}</div>
-                        <div class="model-opt-desc">${esc(m.desc || "")}</div>
-                      </div>
-                      <span class="tag ${m.vision ? "ok" : ""}">${esc(m.type || (m.vision ? "支持看图" : "纯文本"))}</span>
+                    (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" type="button">
+                      <span class="model-opt-id">${esc(m.id)}</span>
+                      ${m.id === eng.model ? `<span style="color:var(--accent);font-weight:600;font-size:13px;">✓</span>` : ""}
                     </button>`
                   )
                   .join("")}
               </div>`
-            : ""
+            : `<div class="kv-row">
+                <div class="kv-left">
+                  <div class="kv-desc">${
+                    eng.installed
+                      ? "未自动读到模型列表，可在下方手动填写模型名，或点击右上角「刷新模型」。"
+                      : `尚未安装 ${esc(eng.label)}，请先安装并完成登录后使用。`
+                  }</div>
+                </div>
+              </div>`
         }
-        <div class="form-block">
-          <div class="form-row-2">
-            <div>
-              <div class="field-lbl">当前生效模型名</div>
-              <input class="field-in" id="eng-in-model" value="${esc(eng.model || "")}" placeholder="输入任意模型 ID">
-            </div>
-            <div style="display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:4px;">
-              <div>
-                <div class="field-lbl" style="margin:0;">支持看图（多模态）</div>
-                <div style="font-size:11px;color:var(--muted);">关闭时禁止发图片</div>
-              </div>
-              <label class="sw">
-                <input type="checkbox" id="eng-in-vis" ${eng.supports_vision ? "checked" : ""}>
-                <span class="sw-track"></span>
-              </label>
-            </div>
-          </div>
-
-          ${
-            eng.kind === "api"
-              ? `<div class="form-row-2">
-                  <div>
-                    <div class="field-lbl">Base URL</div>
-                    <input class="field-in" id="eng-in-url" value="${esc(eng.base_url || "")}" placeholder="https://...">
-                  </div>
-                  <div>
-                    <div class="field-lbl">API Key（留空保持不变）</div>
-                    <input class="field-in" id="eng-in-key" type="password" placeholder="${eng.has_api_key ? "已配置（留空保持）" : "填写 API Key"}">
-                  </div>
-                </div>`
-              : `<div class="kv-row" style="padding:8px 0;">
-                  <div class="kv-left">
-                    <div class="kv-name">本地环境状态</div>
-                    <div class="kv-desc">${esc(eng.detail || (eng.installed ? "已检测到本地 CLI" : `未安装，安装命令：${eng.install_hint}`))}</div>
-                  </div>
-                  <span class="tag ${eng.installed && eng.authenticated ? "ok" : "warn"}">${
-                    eng.installed ? (eng.authenticated ? "已就绪" : "待登录") : "未安装"
-                  }</span>
-                </div>`
-          }
-
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            ${eng.custom ? `<button class="btn danger sm" id="eng-btn-del" type="button">删除引擎</button>` : `<span></span>`}
-            <button class="btn primary" id="eng-btn-save" type="button">保存模型配置</button>
+        <div class="form-block" style="margin-top:12px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input class="field-in" id="eng-in-model" value="${esc(eng.model || "")}" placeholder="自定义模型 ID">
+            <button class="btn primary" id="eng-btn-save" type="button" style="flex-shrink:0;">保存</button>
           </div>
           <div class="probe-out" id="eng-probe"></div>
         </div>
@@ -2110,19 +2182,50 @@ function renderEngineDetail(harData: any) {
   `;
 
   detail.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      (document.getElementById("eng-in-model") as HTMLInputElement).value = btn.dataset.pickModel || "";
-      (document.getElementById("eng-in-vis") as HTMLInputElement).checked = btn.dataset.pickVis === "1";
-      detail.querySelectorAll(".model-opt-row").forEach((r) => r.classList.toggle("active", r === btn));
+    btn.addEventListener("click", async () => {
+      const mId = btn.dataset.pickModel || "";
+      eng.model = mId;
+      if (isAct) harData.active_model = mId;
+      renderEngineDetail(harData);
+      try {
+        await api("/api/harnesses/model", { name: eng.name, model: mId });
+        toast(`已切换模型：${mId}`);
+        loadAll();
+      } catch (e: any) {
+        toast(e.message);
+      }
     })
   );
+
+  detail.querySelectorAll<HTMLButtonElement>("[data-pick-reason]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const lv = btn.dataset.pickReason || "";
+      eng.reasoning = lv;
+      renderEngineDetail(harData);
+      try {
+        await api("/api/harnesses/model", { name: eng.name, reasoning: lv });
+        toast(`推理强度已设为 ${lv}`);
+      } catch (e: any) {
+        toast(e.message);
+      }
+    })
+  );
+
+  document.getElementById("eng-btn-refresh")?.addEventListener("click", async () => {
+    try {
+      await api("/api/harnesses/refresh", {});
+      toast("已刷新模型列表");
+      await loadAll();
+    } catch (e: any) {
+      toast(e.message);
+    }
+  });
 
   document.getElementById("eng-btn-use")?.addEventListener("click", async () => {
     harData.active = eng.name;
     harData.active_label = eng.label;
     harData.active_model = eng.model;
     harData.active_vision = eng.supports_vision;
-    harData.active_model_type = eng.model_type;
     renderEnginesView(harData);
     toast(`已切换至 ${eng.label}`);
     try {
@@ -2136,63 +2239,29 @@ function renderEngineDetail(harData: any) {
 
   document.getElementById("eng-btn-save")?.addEventListener("click", async () => {
     const model = (document.getElementById("eng-in-model") as HTMLInputElement).value.trim();
-    const supports_vision = (document.getElementById("eng-in-vis") as HTMLInputElement).checked;
-    const body: Record<string, unknown> = { name: eng.name, model, supports_vision };
-    const urlEl = document.getElementById("eng-in-url") as HTMLInputElement | null;
-    const keyEl = document.getElementById("eng-in-key") as HTMLInputElement | null;
-    if (urlEl) body.base_url = urlEl.value.trim();
-    if (keyEl && keyEl.value.trim()) body.api_key = keyEl.value.trim();
+    if (!model) return;
     try {
-      await api("/api/harnesses/model", body);
-      toast("模型配置已保存");
+      await api("/api/harnesses/model", { name: eng.name, model });
+      toast("已保存模型");
       await loadAll();
     } catch (e: any) {
       toast(e.message);
-    }
-  });
-
-  document.getElementById("eng-btn-test")?.addEventListener("click", async () => {
-    const probe = document.getElementById("eng-probe")!;
-    probe.className = "probe-out";
-    probe.textContent = "正在测试连通性…";
-    try {
-      const res = await api("/api/harnesses/test", {
-        base_url: (document.getElementById("eng-in-url") as HTMLInputElement | null)?.value.trim() || eng.base_url,
-        api_key: (document.getElementById("eng-in-key") as HTMLInputElement | null)?.value.trim() || "",
-        model: (document.getElementById("eng-in-model") as HTMLInputElement).value.trim() || eng.model,
-      });
-      probe.className = "probe-out ok";
-      probe.textContent = `✓ 连接成功（延迟 ${res.latency_ms}ms）：${res.reply || "OK"}`;
-    } catch (e: any) {
-      probe.className = "probe-out err";
-      probe.textContent = `× ${e.message}`;
     }
   });
 
   document.getElementById("eng-btn-install")?.addEventListener("click", async () => {
     const probe = document.getElementById("eng-probe")!;
     probe.className = "probe-out";
-    probe.textContent = `正在一键安装 ${eng.label}…`;
+    probe.textContent = `正在安装 ${eng.label}…`;
     try {
       const res = await api("/api/harnesses/install", { name: eng.name });
       probe.className = "probe-out ok";
-      probe.textContent = `✓ ${res.message || "安装成功"}\n${res.output || ""}`;
+      probe.textContent = `✓ ${res.message || "安装成功"}`;
       toast(`${eng.label} 安装成功`);
       await loadAll();
     } catch (e: any) {
       probe.className = "probe-out err";
       probe.textContent = `× ${e.message}`;
-    }
-  });
-
-  document.getElementById("eng-btn-del")?.addEventListener("click", async () => {
-    try {
-      await api("/api/harnesses/delete", { name: eng.name });
-      toast(`已删除 ${eng.label}`);
-      activeEngineId = "";
-      await loadAll();
-    } catch (e: any) {
-      toast(e.message);
     }
   });
 }

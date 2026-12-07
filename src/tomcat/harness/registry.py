@@ -8,13 +8,14 @@ from tomcat.harness.base import HarnessAdapter, HarnessError, HarnessInfo
 from tomcat.harness.claude import ClaudeCodeHarness
 from tomcat.harness.codex import CodexHarness
 from tomcat.harness.direct import DirectAPIHarness
+from tomcat.harness.gemini import GeminiHarness
 from tomcat.harness.hermes import HermesHarness
 from tomcat.harness.opencode import OpenCodeHarness
 
 if TYPE_CHECKING:
     from tomcat.config import Config
 
-BUILT_IN_HARNESSES: tuple[str, ...] = ("codex", "opencode", "hermes", "claude", "direct-api")
+BUILT_IN_HARNESSES: tuple[str, ...] = ("hermes", "codex", "opencode", "claude", "gemini", "direct-api")
 
 _ALIASES: dict[str, str] = {
     "openai": "direct-api",
@@ -22,6 +23,7 @@ _ALIASES: dict[str, str] = {
     "api": "direct-api",
     "claude-code": "claude",
     "hermes-agent": "hermes",
+    "gemini-cli": "gemini",
 }
 
 
@@ -55,6 +57,11 @@ def build_harness(name: str, config: Config) -> HarnessAdapter:
     if norm == "claude":
         return ClaudeCodeHarness(
             binary=hcfg.claude_bin,
+            model=hcfg.model,
+        )
+    if norm == "gemini":
+        return GeminiHarness(
+            binary=hcfg.gemini_bin,
             model=hcfg.model,
         )
     if norm == "direct-api":

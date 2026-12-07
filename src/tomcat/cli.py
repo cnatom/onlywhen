@@ -420,8 +420,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "wechat_account_delete": "/api/plugins/wechat/accounts/delete",
                     "harness_use": "/api/harnesses/use",
                     "harness_model": "/api/harnesses/model",
-                    "harness_add": "/api/harnesses/add",
-                    "harness_delete": "/api/harnesses/delete",
+                    "harness_visibility": "/api/harnesses/visibility",
+                    "harness_refresh": "/api/harnesses/refresh",
+                    "email_inbox_save": "/api/channels/email/inboxes/save",
+                    "email_inbox_toggle": "/api/channels/email/inboxes/toggle",
+                    "email_inbox_delete": "/api/channels/email/inboxes/delete",
+                    "email_target_save": "/api/channels/email/targets/save",
+                    "email_target_toggle": "/api/channels/email/targets/toggle",
+                    "email_target_delete": "/api/channels/email/targets/delete",
                 }
                 ctrl = str(ev_payload.get("_control") or "")
                 endpoint = ctrl_routes.get(ctrl, "/api/events/ingest")

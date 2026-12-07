@@ -94,6 +94,7 @@ class HarnessConfig:
     opencode_server_url: str = ""
     hermes_bin: str = "hermes"
     claude_bin: str = "claude"
+    gemini_bin: str = "gemini"
 
 
 @dataclass(frozen=True)

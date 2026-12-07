@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from tomcat.harness.base import (
@@ -13,7 +14,7 @@ from tomcat.harness.base import (
     HarnessInfo,
     combine_prompt,
     probe_version,
-    subprocess_hidden_kwargs,
+    run_streaming_cli,
 )
 
 
@@ -131,6 +132,8 @@ class OpenCodeHarness:
         *,
         budget: int = 60,
         model: str | None = None,
+        images: list[str] | None = None,
+        on_delta: Callable[[str], None] | None = None,
     ) -> str:
         path = shutil.which(self.binary)
         if not path:
@@ -141,31 +144,30 @@ class OpenCodeHarness:
         target_model = model or self.model
         if target_model:
             cmd.extend(["-m", target_model])
+        for img in images or []:
+            cmd.extend(["-f", img])
         cmd.extend(self.extra_args)
 
         prompt = combine_prompt(system_prompt, user_text)
         try:
-            proc = subprocess.run(
+            rc, stdout, stderr = run_streaming_cli(
                 cmd,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                input_text=prompt,
                 timeout=max(15, int(budget)),
-                **subprocess_hidden_kwargs(),
+                line_parser=_extract_opencode_text,
+                on_delta=on_delta,
             )
         except subprocess.TimeoutExpired as exc:
             raise HarnessError(f"OpenCode timed out after {budget}s") from exc
         except Exception as exc:
             raise HarnessError(f"OpenCode invocation failed: {exc}") from exc
 
-        text = _extract_opencode_text(proc.stdout or "")
-        if proc.returncode != 0 and not text:
-            structured_err = _extract_opencode_error(proc.stdout or "")
-            err = structured_err or (proc.stderr or proc.stdout or "").strip()[:300]
-            raise HarnessError(f"OpenCode exited with {proc.returncode}: {err}")
+        text = _extract_opencode_text(stdout or "")
+        if rc != 0 and not text:
+            structured_err = _extract_opencode_error(stdout or "")
+            err = structured_err or (stderr or stdout or "").strip()[:300]
+            raise HarnessError(f"OpenCode exited with {rc}: {err}")
         if not text:
-            structured_err = _extract_opencode_error(proc.stdout or "")
+            structured_err = _extract_opencode_error(stdout or "")
             raise HarnessError(f"OpenCode error: {structured_err}" if structured_err else "OpenCode returned empty response")
         return text

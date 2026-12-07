@@ -6,13 +6,14 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from tomcat.harness.base import (
     HarnessError,
     HarnessInfo,
     probe_version,
-    subprocess_hidden_kwargs,
+    run_streaming_cli,
 )
 
 
@@ -103,6 +104,8 @@ class ClaudeCodeHarness:
         *,
         budget: int = 60,
         model: str | None = None,
+        images: list[str] | None = None,
+        on_delta: Callable[[str], None] | None = None,
     ) -> str:
         path = shutil.which(self.binary)
         if not path:
@@ -123,26 +126,27 @@ class ClaudeCodeHarness:
             cmd.extend(["--model", target_model])
         cmd.extend(self.extra_args)
 
+        payload_text = user_text
+        if images:
+            payload_text += "\n\nAttached image files:\n" + "\n".join(f"- {p}" for p in images)
+
         try:
-            proc = subprocess.run(
+            rc, stdout, stderr = run_streaming_cli(
                 cmd,
-                input=user_text,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+                input_text=payload_text,
                 timeout=max(15, int(budget)),
-                **subprocess_hidden_kwargs(),
+                line_parser=_extract_claude_text,
+                on_delta=on_delta,
             )
         except subprocess.TimeoutExpired as exc:
             raise HarnessError(f"Claude Code timed out after {budget}s") from exc
         except Exception as exc:
             raise HarnessError(f"Claude Code invocation failed: {exc}") from exc
 
-        text = _extract_claude_text(proc.stdout or "")
-        if proc.returncode != 0 and not text:
-            err = (proc.stderr or proc.stdout or "").strip()[:300]
-            raise HarnessError(f"Claude Code exited with {proc.returncode}: {err}")
+        text = _extract_claude_text(stdout or "")
+        if rc != 0 and not text:
+            err = (stderr or stdout or "").strip()[:300]
+            raise HarnessError(f"Claude Code exited with {rc}: {err}")
         if not text:
             raise HarnessError("Claude Code returned empty response")
         return text

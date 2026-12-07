@@ -238,33 +238,25 @@
       </div>
     </div>
 
-    <!-- Ingest & Push -->
+    <!-- Ingest Info (Read-only receive channel; no test buttons) -->
     <div class="sec">
       <div class="sec-head">
-        <span class="sec-title">实时接入与推送</span>
+        <span class="sec-title">说明与接入地址</span>
       </div>
       <div class="kv-row">
         <div class="kv-left">
-          <div class="kv-name">事件接入地址</div>
-          <div class="kv-desc">本机或局域网桥接脚本将解码后的新消息 POST 到此接口</div>
+          <div class="kv-name">只读监听，不代发消息</div>
+          <div class="kv-desc">微信通道仅负责读取已接入账号的聊天记录；筛选出的重点会通过桌面气泡和「信号」提醒你。</div>
+        </div>
+      </div>
+      <div class="kv-row">
+        <div class="kv-left">
+          <div class="kv-name">本地事件接入地址</div>
+          <div class="kv-desc">桥接脚本将解码后的新消息推送到此地址</div>
           <div class="row" style="margin-top:8px;">
             <input class="in" id="ingest-url" readonly>
             <button class="btn sm" id="btn-copy-url" type="button">复制</button>
-            <button class="btn sm" id="btn-sim" type="button">模拟消息</button>
           </div>
-        </div>
-      </div>
-      <div class="kv-row">
-        <div class="kv-left">
-          <div class="kv-name">外部微信推送</div>
-          <div class="kv-desc">允许通过已配置的外部微信通道主动转发重要提醒</div>
-        </div>
-        <div class="kv-right">
-          <button class="btn sm" id="btn-test-out" type="button">测试推送</button>
-          <label class="sw">
-            <input type="checkbox" id="sw-output">
-            <span class="sw-track"></span>
-          </label>
         </div>
       </div>
     </div>
@@ -390,8 +382,6 @@
       localSkillUrl = data.local_skill_url || "/plugins/wechat/skill.md";
       document.getElementById("prompt-line").textContent = setupPromptText;
       document.getElementById("sw-input").checked = Boolean(data.input_enabled);
-      document.getElementById("sw-output").checked = Boolean(data.output_enabled);
-      document.getElementById("btn-test-out").style.display = data.output_configured ? "inline-block" : "none";
       accountsCache = data.accounts || [];
       renderFocus(data.focus || {}, data.pet_mode || "silent");
       renderAccounts();
@@ -442,35 +432,6 @@
       }
     });
 
-    document.getElementById("sw-output").addEventListener("change", async (ev) => {
-      const enabled = ev.target.checked;
-      notifyHost(enabled ? "已开启外部微信推送" : "已关闭外部微信推送", true);
-      try {
-        await fetch("/api/outputs/toggle", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: "weixin", enabled })
-        });
-      } catch {
-        ev.target.checked = !enabled;
-      }
-    });
-
-    document.getElementById("btn-test-out").addEventListener("click", async () => {
-      try {
-        const res = await fetch("/api/outputs/test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: "weixin" })
-        });
-        const d = await res.json();
-        if (!res.ok || d.ok === false) throw new Error(d.error || "发送失败");
-        notifyHost("已发送微信测试提醒");
-      } catch (e) {
-        notifyHost(e.message || "发送失败");
-      }
-    });
-
     document.getElementById("btn-clear-focus").addEventListener("click", async () => {
       renderFocus({}, "silent");
       notifyHost("已退出当前伴聊焦点");
@@ -507,29 +468,6 @@
     document.getElementById("btn-copy-url").addEventListener("click", () => {
       const v = document.getElementById("ingest-url").value;
       if (v) { navigator.clipboard.writeText(v); notifyHost("已复制接入地址"); }
-    });
-    document.getElementById("btn-sim").addEventListener("click", async () => {
-      try {
-        const res = await fetch("/api/events/ingest", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            source: "wechat",
-            account: "work",
-            account_label: "工作号",
-            chat: "测试群",
-            sender: "同事",
-            text: "明天上午 10:00 的评审提前到 9:30 了，记得确认一下。",
-            urgent: true
-          })
-        });
-        const d = await res.json();
-        if (!res.ok || d.ok === false) throw new Error(d.error || "发送失败");
-        notifyHost("已发送模拟微信消息，请看桌面气泡", true);
-        load();
-      } catch (e) {
-        notifyHost(e.message || "发送失败");
-      }
     });
     document.getElementById("btn-install").addEventListener("click", async () => {
       const pkg = document.getElementById("pkg").value.trim();

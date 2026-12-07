@@ -108,9 +108,11 @@ def make_handler(
     logger: logging.Logger | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     from tomcat.companion import CompanionEngine
+    from tomcat.harness.realtime import StaleRequestTracker
 
     timer_svc = timers or TimerService(store, tz)
     companion_engine = CompanionEngine()
+    stale_tracker = StaleRequestTracker()
 
     def _relay_control(cmd: str, payload: dict[str, Any]) -> bool:
         import threading as _th
@@ -247,92 +249,66 @@ def make_handler(
         (_media_dir() / fname).write_bytes(blob)
         return f"/api/media/{fname}"
 
-    def _build_harnesses_payload(cfg_obj: Any) -> dict[str, Any]:
-        from tomcat.harness.catalog import API_ENGINE_PRESETS, CLI_ENGINE_META, describe_model_type
+    def _build_harnesses_payload(cfg_obj: Any, *, refresh_models: bool = False) -> dict[str, Any]:
+        from tomcat.harness.catalog import CLI_ENGINE_META, discover_cli_models, infer_model_vision
         from tomcat.harness.registry import summarize_harnesses
 
         active_ov = store.get("harness_override")
         ov_str = str(active_ov) if isinstance(active_ov, str) and active_ov else None
+        if ov_str == "direct-api" or (ov_str and ov_str.startswith("custom:")):
+            ov_str = None
         raw_models = store.get("harness_models")
         model_map = dict(raw_models) if isinstance(raw_models, dict) else {}
-        raw_vis = store.get("harness_vision")
-        vis_map = dict(raw_vis) if isinstance(raw_vis, dict) else {}
-        raw_custom = store.get("custom_engines")
-        custom_list = list(raw_custom) if isinstance(raw_custom, list) else []
-        raw_direct = store.get("direct_override")
-        direct_ov = dict(raw_direct) if isinstance(raw_direct, dict) else {}
+        raw_reason = store.get("harness_reasoning")
+        reason_map = dict(raw_reason) if isinstance(raw_reason, dict) else {}
+        raw_vis_sidebar = store.get("harness_sidebar_visibility")
+        sidebar_map = dict(raw_vis_sidebar) if isinstance(raw_vis_sidebar, dict) else {}
 
-        base_sum = summarize_harnesses(
-            cfg_obj,
-            active_override=ov_str if (ov_str and not ov_str.startswith("custom:")) else None,
-        )
-        active_name = ov_str if (ov_str and ov_str.startswith("custom:")) else base_sum["active"]
+        base_sum = summarize_harnesses(cfg_obj, active_override=ov_str)
 
         enriched: list[dict[str, Any]] = []
         for h in base_sum.get("harnesses") or []:
             name = str(h.get("name") or "")
-            meta = CLI_ENGINE_META.get(name, {})
-            cur_model = str(model_map.get(name) or "")
-            if not cur_model:
-                if name == "direct-api":
-                    cur_model = str(direct_ov.get("model") or cfg_obj.model.model or "")
-                else:
-                    cur_model = str(cfg_obj.harness.model or (meta.get("models") or [{}])[0].get("id") or "")
-            vis_ov = vis_map.get(name) if name in vis_map else None
-            vis, m_type, m_desc = describe_model_type(cur_model, vis_ov)
-            item = {
-                **h,
-                "kind": meta.get("kind", "cli"),
-                "tagline": meta.get("tagline", ""),
-                "model": cur_model,
-                "supports_vision": vis,
-                "model_type": m_type,
-                "model_type_desc": m_desc,
-                "models": meta.get("models") or [],
-                "install_hint": meta.get("install_hint", ""),
-                "can_install": bool(meta.get("install_cmd")),
-                "custom": False,
-            }
-            if name == "direct-api":
-                item["base_url"] = str(direct_ov.get("base_url") or cfg_obj.model.base_url or "")
-                item["has_api_key"] = bool(direct_ov.get("api_key") or cfg_obj.model.api_key)
-                if item["has_api_key"]:
-                    item["authenticated"] = True
-            enriched.append(item)
-
-        for c in custom_list:
-            if not isinstance(c, dict) or not c.get("id"):
+            if name not in CLI_ENGINE_META:
                 continue
-            cid = f"custom:{c['id']}"
-            cm = str(c.get("model") or "")
-            vis, m_type, m_desc = describe_model_type(cm, c.get("supports_vision"))
+            meta = CLI_ENGINE_META[name]
+            installed = bool(h.get("installed"))
+            disc = discover_cli_models(name, force=refresh_models) if installed else {"models": [], "default_model": "", "default_reasoning": ""}
+            real_models = list(disc.get("models") or [])
+            cur_model = str(model_map.get(name) or disc.get("default_model") or "")
+            if not cur_model and real_models:
+                cur_model = str(real_models[0].get("id") or "")
+            if cur_model and not any(str(m.get("id")) == cur_model for m in real_models):
+                real_models.insert(0, {"id": cur_model, "vision": infer_model_vision(cur_model)})
+
+            matched = next((m for m in real_models if str(m.get("id")) == cur_model), None)
+            supports_vis = bool(matched.get("vision")) if isinstance(matched, dict) and "vision" in matched else infer_model_vision(cur_model)
+            cur_reasoning = str(reason_map.get(name) or disc.get("default_reasoning") or ("low" if meta.get("supports_reasoning") else ""))
+            visible_sidebar = bool(sidebar_map[name]) if name in sidebar_map else installed
+
             enriched.append(
                 {
-                    "name": cid,
-                    "custom_id": str(c["id"]),
-                    "label": str(c.get("label") or c["id"]),
-                    "installed": True,
-                    "authenticated": bool(c.get("base_url") and cm),
-                    "binary_path": str(c.get("base_url") or ""),
-                    "version": cm,
-                    "detail": f"{cm} @ {c.get('base_url') or ''}",
-                    "kind": "api",
-                    "tagline": str(c.get("tagline") or "自定义 OpenAI 兼容模型接口"),
-                    "model": cm,
-                    "base_url": str(c.get("base_url") or ""),
-                    "has_api_key": bool(c.get("api_key")),
-                    "supports_vision": vis,
-                    "model_type": m_type,
-                    "model_type_desc": m_desc,
-                    "models": [
-                        {"id": m, "type": describe_model_type(m)[1], "vision": describe_model_type(m)[0], "desc": describe_model_type(m)[2]}
-                        for m in (c.get("models") or ([cm] if cm else []))
-                    ],
-                    "install_hint": "",
-                    "can_install": False,
-                    "custom": True,
+                    **h,
+                    "label": meta.get("label") or h.get("label") or name,
+                    "kind": "cli",
+                    "tagline": meta.get("tagline", ""),
+                    "model": cur_model,
+                    "supports_vision": supports_vis,
+                    "models": real_models,
+                    "reasoning": cur_reasoning,
+                    "supports_reasoning": bool(meta.get("supports_reasoning")),
+                    "reasoning_levels": list(meta.get("reasoning_levels") or []),
+                    "install_hint": meta.get("install_hint", ""),
+                    "can_install": bool(meta.get("install_cmd")),
+                    "visible_in_sidebar": visible_sidebar,
                 }
             )
+
+        active_name = ov_str or str(base_sum.get("active") or "")
+        if active_name not in CLI_ENGINE_META:
+            ready = next((x for x in enriched if x["installed"] and x["authenticated"]), None)
+            any_inst = next((x for x in enriched if x["installed"]), None)
+            active_name = (ready or any_inst or (enriched[0] if enriched else {})).get("name", "hermes")
 
         active_entry = next((x for x in enriched if x["name"] == active_name), None)
         return {
@@ -340,49 +316,26 @@ def make_handler(
             "active_label": (active_entry or {}).get("label") or active_name,
             "active_model": (active_entry or {}).get("model") or "",
             "active_vision": bool((active_entry or {}).get("supports_vision", False)),
-            "active_model_type": (active_entry or {}).get("model_type") or "纯文本",
             "dream_active": base_sum.get("dream_active"),
             "configured_provider": base_sum.get("configured_provider"),
             "harnesses": enriched,
-            "presets": API_ENGINE_PRESETS,
         }
 
     def _resolve_fast_runner(cfg_obj: Any) -> tuple[Any, str | None, bool, str]:
-        """Return ``(runner, model_override, supports_vision, engine_label)`` for fast-lane chat."""
-        from tomcat.config import ModelConfig
-        from tomcat.harness.direct import DirectAPIHarness
+        """Return ``(runner, model_override, supports_vision, engine_label)`` for the active CLI."""
         from tomcat.harness.registry import resolve_harness
 
         payload = _build_harnesses_payload(cfg_obj)
-        active = str(payload.get("active") or "direct-api")
+        active = str(payload.get("active") or "hermes")
         entry = next((x for x in payload["harnesses"] if x["name"] == active), None)
-        if entry and entry.get("custom"):
-            raw_custom = store.get("custom_engines") or []
-            cobj = next((c for c in raw_custom if isinstance(c, dict) and f"custom:{c.get('id')}" == active), None)
-            if cobj:
-                mcfg = ModelConfig(
-                    backend="openai",
-                    base_url=str(cobj.get("base_url") or ""),
-                    model=str(cobj.get("model") or ""),
-                    api_key_inline=str(cobj.get("api_key") or ""),
-                    api_key_env="",
-                )
-                return DirectAPIHarness(mcfg), mcfg.model, bool(entry["supports_vision"]), str(entry["label"])
-
-        if active == "direct-api" or (entry is None and (cfg_obj.model.base_url or cfg_obj.model.model)):
-            raw_direct = store.get("direct_override")
-            dov = dict(raw_direct) if isinstance(raw_direct, dict) else {}
-            mcfg = ModelConfig(
-                backend="openai",
-                base_url=str(dov.get("base_url") or cfg_obj.model.base_url or ""),
-                model=str(dov.get("model") or (entry or {}).get("model") or cfg_obj.model.model or ""),
-                api_key_inline=str(dov.get("api_key") or cfg_obj.model.api_key or ""),
-                api_key_env=cfg_obj.model.api_key_env,
-            )
-            return DirectAPIHarness(mcfg), mcfg.model, bool((entry or {}).get("supports_vision", False)), str((entry or {}).get("label") or "Direct API")
-
         runner = resolve_harness(cfg_obj, role="judge", override_provider=active)
         m_ov = str((entry or {}).get("model") or "").strip() or None
+        reasoning = str((entry or {}).get("reasoning") or "").strip()
+        if reasoning and hasattr(runner, "extra_args"):
+            if active == "codex" and "-c" not in runner.extra_args:
+                runner.extra_args.extend(["-c", f'model_reasoning_effort="{reasoning}"'])
+            elif active == "hermes" and "--reasoning" not in runner.extra_args:
+                runner.extra_args.extend(["--reasoning", reasoning])
         return runner, m_ov, bool((entry or {}).get("supports_vision", False)), str((entry or {}).get("label") or active)
 
     def _append_secretary_memo(memo: str) -> None:
@@ -576,30 +529,53 @@ def make_handler(
         ingest_url = f"http://{host_str}:{port_num}/api/events/ingest"
         host_label = cfg_obj.persona.host_name if cfg_obj is not None else ""
 
-        email_accounts: list[dict[str, Any]] = []
+        inboxes: list[dict[str, Any]] = []
+        raw_inboxes = store.get("email_inboxes")
+        stored_inboxes = [dict(x) for x in raw_inboxes if isinstance(x, dict)] if isinstance(raw_inboxes, list) else []
         if mcfg and mcfg.imap_host and mcfg.imap_user:
-            email_accounts.append(
-                {
-                    "id": f"imap:{mcfg.imap_user}",
-                    "label": mcfg.imap_user,
-                    "role": "收件 IMAP",
-                    "device": host_label,
-                    "status": "online",
-                    "detail": mcfg.imap_host,
-                }
-            )
+            if not any(str(x.get("email") or "").lower() == mcfg.imap_user.lower() for x in stored_inboxes):
+                inboxes.append(
+                    {
+                        "id": "inbox:primary",
+                        "label": "主收件箱",
+                        "email": mcfg.imap_user,
+                        "imap_host": mcfg.imap_host,
+                        "imap_port": mcfg.imap_port or 993,
+                        "enabled": True,
+                        "device": host_label,
+                        "builtin": True,
+                    }
+                )
+        inboxes.extend(stored_inboxes)
+
+        targets: list[dict[str, Any]] = []
+        raw_targets = store.get("email_targets")
+        stored_targets = [dict(x) for x in raw_targets if isinstance(x, dict)] if isinstance(raw_targets, list) else []
         if mcfg and mcfg.smtp_host and (mcfg.email_to or mcfg.smtp_user):
             out_addr = mcfg.email_to or mcfg.smtp_user
-            email_accounts.append(
-                {
-                    "id": f"smtp:{out_addr}",
-                    "label": out_addr,
-                    "role": "发件 SMTP",
-                    "device": host_label,
-                    "status": "online",
-                    "detail": mcfg.smtp_host,
-                }
-            )
+            if not any(str(x.get("email") or "").lower() == out_addr.lower() for x in stored_targets):
+                targets.append(
+                    {
+                        "id": "target:primary",
+                        "label": "默认提醒邮箱",
+                        "email": out_addr,
+                        "smtp_host": mcfg.smtp_host,
+                        "smtp_port": mcfg.smtp_port or 465,
+                        "frequency": "urgent",
+                        "include_actions": True,
+                        "enabled": True,
+                        "builtin": True,
+                    }
+                )
+        targets.extend(stored_targets)
+
+        email_accounts: list[dict[str, Any]] = [
+            {"id": x["id"], "label": x["email"], "role": "收件箱", "status": "online" if x.get("enabled", True) else "off"}
+            for x in inboxes
+        ] + [
+            {"id": x["id"], "label": x["email"], "role": "提醒邮箱", "status": "online" if x.get("enabled", True) else "off"}
+            for x in targets
+        ]
 
         wx_cfg = cfg_obj.plugins.get("wechat", {}) if cfg_obj is not None else {}
         wx_accounts = list_wechat_accounts(store, wx_cfg)
@@ -607,16 +583,24 @@ def make_handler(
             if not a.get("device") and host_label:
                 a["device"] = host_label
         wx_prompt = build_wechat_setup_prompt(ingest_url, accounts=wx_accounts)
+        html_cfg = store.get("html_digest_config")
+        html_max = int(html_cfg.get("max_items") or 200) if isinstance(html_cfg, dict) else 200
         return {
             "email": {
                 "config_mode": "form",
-                "configured": bool(email_accounts),
+                "configured": bool(inboxes or targets),
                 "address": mcfg.email_to if mcfg else "",
                 "imap_user": mcfg.imap_user if mcfg else "",
                 "smtp_host": mcfg.smtp_host if mcfg else "",
                 "smtp_port": mcfg.smtp_port if mcfg else 465,
                 "imap_host": mcfg.imap_host if mcfg else "",
                 "accounts": email_accounts,
+                "inboxes": inboxes,
+                "targets": targets,
+            },
+            "html_digest": {
+                "max_items": html_max,
+                "preview_url": "/api/outputs/html/preview",
             },
             "wechat": {
                 "config_mode": "prompt",
@@ -973,6 +957,73 @@ def make_handler(
                             )
                 self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs, "channels": eff_ch})
                 return
+            if path == "/api/channels/email/preview":
+                from urllib.parse import parse_qs as _pqs
+                from urllib.parse import urlparse as _up
+
+                qs = _pqs(_up(self.path).query)
+                include_actions = (qs.get("actions", ["1"])[0] or "1") != "0"
+                freq = (qs.get("frequency", ["urgent"])[0] or "urgent").strip()
+                subject = "【OnlyWhen 每日汇总】今日 2 条重点事项" if freq == "digest" else "【OnlyWhen 提醒】财务部发来 12 月付款计划确认"
+                actions_html = (
+                    '<div style="margin-top:16px;padding-top:14px;border-top:1px solid #ececef;display:flex;gap:8px;">'
+                    '<span style="display:inline-block;padding:6px 12px;border-radius:6px;background:#18181b;color:#fff;font-size:12px;">标记已完成</span>'
+                    '<span style="display:inline-block;padding:6px 12px;border-radius:6px;background:#f4f4f5;color:#18181b;border:1px solid #e4e4e7;font-size:12px;">稍后提醒（2 小时后）</span>'
+                    '<span style="display:inline-block;padding:6px 12px;border-radius:6px;background:#f4f4f5;color:#71717a;border:1px solid #e4e4e7;font-size:12px;">忽略</span>'
+                    "</div>"
+                    if include_actions
+                    else ""
+                )
+                sample_html = (
+                    "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
+                    "<style>body{margin:0;padding:16px;background:#f6f6f7;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:13px;line-height:1.6;}"
+                    ".mail{max-width:560px;margin:0 auto;background:#fff;border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;}"
+                    ".mhead{padding:12px 16px;background:#fafafa;border-bottom:1px solid #ececef;}"
+                    ".msubj{font-weight:600;font-size:14px;margin-bottom:3px;}"
+                    ".mmeta{font-size:11.5px;color:#71717a;}"
+                    ".mbody{padding:16px;}"
+                    ".mquote{margin:10px 0;padding:8px 12px;background:#f4f4f5;border-left:2px solid #d4d4d8;border-radius:6px;font-size:12px;color:#52525b;}"
+                    "</style></head><body><div class='mail'>"
+                    f"<div class='mhead'><div class='msubj'>{html.escape(subject)}</div>"
+                    "<div class='mmeta'>发件人：OnlyWhen · 来源：收件箱 / 微信工作号</div></div>"
+                    "<div class='mbody'>"
+                    "<p style='margin:0 0 8px;'>财务部刚发邮件确认本月是否有新增付款计划，截止时间今天 17:00，如无新增可不填。</p>"
+                    "<div class='mquote'>原文摘录：请各室于今日 17:00 前确认 12 月新增付款计划并在在线表中登记…</div>"
+                    f"{actions_html}"
+                    "</div></div></body></html>"
+                )
+                self._send_html(200, sample_html.encode("utf-8"))
+                return
+            if path == "/api/outputs/html/preview":
+                from tomcat.outputs.html_feed import render_feed_html
+
+                html_file = (home / "state" / "feed.html") if home else None
+                if html_file and html_file.is_file():
+                    self._send_html(200, html_file.read_bytes())
+                    return
+                # Build live preview from current signals/loops so user sees real content immediately
+                items: list[dict[str, Any]] = []
+                for lp in store.list_open_loops(limit=12):
+                    items.append(
+                        {
+                            "subject": lp.get("what") or "待处理事项",
+                            "urgency": "normal",
+                            "ts_iso": str(lp.get("due_at") or "待处理"),
+                            "text_body": f"来源：{lp.get('owner') or 'OnlyWhen'}",
+                        }
+                    )
+                for d in store.recent_decisions(limit=12):
+                    if d.get("decision") == "speak":
+                        items.append(
+                            {
+                                "subject": d.get("event_id") or "重点提醒",
+                                "urgency": "normal",
+                                "ts_iso": str(d.get("decided_at") or ""),
+                                "text_body": str(d.get("reason") or ""),
+                            }
+                        )
+                self._send_html(200, render_feed_html(items, title="OnlyWhen · 网页简报").encode("utf-8"))
+                return
             if path == "/api/channels/config":
                 if not self._require_local():
                     return
@@ -996,6 +1047,7 @@ def make_handler(
                         "ok": True,
                         "mail_presets": MAIL_PRESETS,
                         "email": eff_email,
+                        "html_digest": local_ch.get("html_digest") or {"max_items": 200, "preview_url": "/api/outputs/html/preview"},
                         "wechat": eff_wx,
                         "link": {
                             "paired": bool(pairing),
@@ -1276,21 +1328,38 @@ def make_handler(
                                     "   这些方括号指令会被系统自动执行并隐藏，不要在正文里提及它们。"
                                 )
 
-                                def _call_runner(model_arg: str | None) -> str:
-                                    if clean_data_uris and hasattr(runner, "run"):
-                                        try:
-                                            return runner.run(sys_p, ctx_block, budget=25, model=model_arg, images=clean_data_uris).strip()
-                                        except TypeError:
-                                            return runner.run(sys_p, ctx_block, budget=25, model=model_arg).strip()
-                                    return runner.run(sys_p, ctx_block, budget=20, model=model_arg).strip()
+                                from tomcat.harness.realtime import run_harness_realtime
+
+                                streamed_buf: list[str] = []
+
+                                def _on_delta(chunk: str) -> None:
+                                    streamed_buf.append(chunk)
+                                    preview = "".join(streamed_buf).split("[MEMO:")[0].split("[CLOSE_LOOP:")[0].strip()
+                                    if preview:
+                                        broker.publish({"type": "chat_delta", "text": preview[:500]})
 
                                 try:
-                                    raw_out = _call_runner(m_ov)
+                                    raw_out = run_harness_realtime(
+                                        runner,
+                                        sys_p,
+                                        ctx_block,
+                                        budget=25,
+                                        model=m_ov,
+                                        images=clean_data_uris or None,
+                                        on_delta=_on_delta,
+                                    )
                                 except Exception as first_exc:
-                                    base_m = str(cfg_obj.model.model or "").strip() or None
-                                    if m_ov and base_m and m_ov != base_m:
-                                        log.warning("pet_reply_model_override_failed model=%s err=%s; retrying base=%s", m_ov, first_exc, base_m)
-                                        raw_out = _call_runner(base_m)
+                                    if m_ov:
+                                        log.warning("pet_reply_model_override_failed model=%s err=%s; retrying default", m_ov, first_exc)
+                                        raw_out = run_harness_realtime(
+                                            runner,
+                                            sys_p,
+                                            ctx_block,
+                                            budget=25,
+                                            model=None,
+                                            images=clean_data_uris or None,
+                                            on_delta=_on_delta,
+                                        )
                                     else:
                                         raise
                                 reply_text = _apply_pet_sync_actions(raw_out)
@@ -1454,7 +1523,10 @@ def make_handler(
                                 "account": acct_tag,
                             }
                             if config is not None and not body.get("no_ai"):
+                                gen = stale_tracker.next_gen(f"chat:{chat_key}")
                                 try:
+                                    from tomcat.harness.realtime import run_harness_realtime
+
                                     runner, m_ov, _vis, _lbl = _resolve_fast_runner(config)
                                     ctx_block = _build_pet_live_context(include_pet_chat=True)
                                     dialog = "\n".join(f"{m['sender']}：{m['text']}" for m in ctx[-6:])
@@ -1466,19 +1538,21 @@ def make_handler(
                                     )
                                     usr_p = f"{ctx_block}\n\n【当前聊天窗口（{bubble_title}）最近对话】\n{dialog}"
                                     try:
-                                        raw_out = runner.run(sys_p, usr_p, budget=15, model=m_ov).strip()
+                                        raw_out = run_harness_realtime(runner, sys_p, usr_p, budget=20, model=m_ov)
                                     except Exception as first_exc:
-                                        base_m = str(config.model.model or "").strip() or None
-                                        if m_ov and base_m and m_ov != base_m:
-                                            log.warning("companion_model_override_failed model=%s err=%s; retrying base=%s", m_ov, first_exc, base_m)
-                                            raw_out = runner.run(sys_p, usr_p, budget=15, model=base_m).strip()
+                                        if m_ov:
+                                            log.warning("companion_model_override_failed model=%s err=%s; retrying default", m_ov, first_exc)
+                                            raw_out = run_harness_realtime(runner, sys_p, usr_p, budget=20, model=None)
                                         else:
                                             raise
+                                    if not stale_tracker.is_latest(f"chat:{chat_key}", gen):
+                                        return
                                     reply = raw_out.splitlines()[0][:120] if raw_out else ""
                                     _emit_pet(bubble_title, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal", quote_obj)
                                 except Exception as exc:
                                     log.warning("companion_whisper_failed err=%s", exc)
-                                    _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal", quote_obj)
+                                    if stale_tracker.is_latest(f"chat:{chat_key}", gen):
+                                        _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal", quote_obj)
                             else:
                                 _emit_pet(title_s, str(last_ev.get("text") or "")[:140], "waving" if is_urg else "waiting", "urgent" if is_urg else "normal", quote_obj)
 
@@ -1732,105 +1806,58 @@ def make_handler(
                 if path == "/api/harnesses/model":
                     name = str(body.get("name") or "").strip()
                     model = str(body.get("model") or "").strip()
-                    vis = body.get("supports_vision")
-                    base_url = str(body.get("base_url") or "").strip()
-                    api_key = str(body.get("api_key") or "").strip()
+                    reasoning = str(body.get("reasoning") or "").strip()
                     if not name:
                         self._send_json(400, {"ok": False, "error": "name is required"})
                         return
-                    if name.startswith("custom:"):
-                        cid = name[len("custom:") :]
-                        raw_c = list(store.get("custom_engines") or [])
-                        for item in raw_c:
-                            if isinstance(item, dict) and str(item.get("id")) == cid:
-                                if model:
-                                    item["model"] = model
-                                if base_url:
-                                    item["base_url"] = base_url
-                                if api_key:
-                                    item["api_key"] = api_key
-                                if isinstance(vis, bool):
-                                    item["supports_vision"] = vis
-                        store.put("custom_engines", raw_c)
-                    else:
+                    if model:
                         mm = dict(store.get("harness_models") or {})
-                        if model:
-                            mm[name] = model
+                        mm[name] = model
                         store.put("harness_models", mm)
-                        if isinstance(vis, bool):
-                            vm = dict(store.get("harness_vision") or {})
-                            vm[name] = vis
-                            store.put("harness_vision", vm)
-                        if name == "direct-api":
-                            dov = dict(store.get("direct_override") or {})
-                            if model:
-                                dov["model"] = model
-                            if base_url:
-                                dov["base_url"] = base_url
-                            if api_key:
-                                dov["api_key"] = api_key
-                            store.put("direct_override", dov)
+                    if reasoning:
+                        rm = dict(store.get("harness_reasoning") or {})
+                        rm[name] = reasoning
+                        store.put("harness_reasoning", rm)
                     _relay_control("harness_model", body)
-                    self._send_json(200, {"ok": True, "name": name, "model": model})
+                    self._send_json(200, {"ok": True, "name": name, "model": model, "reasoning": reasoning})
                     return
-                if path == "/api/harnesses/add":
-                    import re as _re
-                    import time as _t
-
-                    label = str(body.get("label") or "").strip()
-                    base_url = str(body.get("base_url") or "").strip()
-                    api_key = str(body.get("api_key") or "").strip()
-                    model = str(body.get("model") or "").strip()
-                    supports_vision = bool(body.get("supports_vision", False))
-                    if not label or not base_url or not model:
-                        self._send_json(400, {"ok": False, "error": "请填写引擎名称、Base URL 和模型名"})
-                        return
-                    slug = _re.sub(r"[^a-z0-9_-]+", "-", label.lower()).strip("-") or f"eng-{int(_t.time())}"
-                    cid = f"{slug}-{int(_t.time()) % 10000}"
-                    raw_c = list(store.get("custom_engines") or [])
-                    entry = {
-                        "id": cid,
-                        "label": label,
-                        "base_url": base_url,
-                        "api_key": api_key,
-                        "model": model,
-                        "supports_vision": supports_vision,
-                        "models": body.get("models") if isinstance(body.get("models"), list) else [model],
-                        "tagline": str(body.get("tagline") or "自定义 OpenAI 兼容接口"),
-                    }
-                    raw_c.append(entry)
-                    store.put("custom_engines", raw_c)
-                    if body.get("activate", True):
-                        store.put("harness_override", f"custom:{cid}")
-                    _relay_control("harness_add", entry)
-                    self._send_json(200, {"ok": True, "name": f"custom:{cid}", "engine": entry})
-                    return
-                if path == "/api/harnesses/delete":
+                if path == "/api/harnesses/visibility":
                     name = str(body.get("name") or "").strip()
-                    cid = name[len("custom:") :] if name.startswith("custom:") else name
-                    raw_c = [c for c in (store.get("custom_engines") or []) if not (isinstance(c, dict) and str(c.get("id")) == cid)]
-                    store.put("custom_engines", raw_c)
-                    if str(store.get("harness_override") or "") == f"custom:{cid}":
-                        store.put("harness_override", "direct-api")
-                    _relay_control("harness_delete", {"name": name})
-                    self._send_json(200, {"ok": True})
+                    visible = bool(body.get("visible", True))
+                    if not name:
+                        self._send_json(400, {"ok": False, "error": "name is required"})
+                        return
+                    vm = dict(store.get("harness_sidebar_visibility") or {})
+                    vm[name] = visible
+                    store.put("harness_sidebar_visibility", vm)
+                    if _relay_control("harness_visibility", {"name": name, "visible": visible}):
+                        snap = store.get("remote_overview")
+                        if isinstance(snap, dict) and isinstance(snap.get("harnesses"), dict):
+                            for h_item in snap["harnesses"].get("harnesses") or []:
+                                if h_item.get("name") == name:
+                                    h_item["visible_in_sidebar"] = visible
+                            store.put("remote_overview", snap)
+                    self._send_json(200, {"ok": True, "name": name, "visible": visible})
+                    return
+                if path == "/api/harnesses/refresh":
+                    from tomcat.config import load_config
+
+                    cfg_obj = config or load_config(home=home)
+                    if _relay_control("harness_refresh", {}):
+                        self._send_json(200, {"ok": True, "relayed": True})
+                        return
+                    payload = _build_harnesses_payload(cfg_obj, refresh_models=True)
+                    self._send_json(200, {"ok": True, **payload})
                     return
                 if path == "/api/harnesses/install":
                     from tomcat.harness.catalog import install_cli_engine
 
                     name = str(body.get("name") or "").strip()
                     code, resp = install_cli_engine(name)
-                    self._send_json(code, resp)
-                    return
-                if path == "/api/harnesses/test":
-                    from tomcat.config import load_config
-                    from tomcat.harness.catalog import test_direct_engine
-
-                    cfg_obj = config or load_config(home=home)
-                    base_url = str(body.get("base_url") or cfg_obj.model.base_url or "").strip()
-                    api_key = str(body.get("api_key") or cfg_obj.model.api_key or "").strip()
-                    model = str(body.get("model") or cfg_obj.model.model or "").strip()
-                    code, resp = test_direct_engine(base_url, api_key, model)
+                    if code == 200:
+                        vm = dict(store.get("harness_sidebar_visibility") or {})
+                        vm[name] = True
+                        store.put("harness_sidebar_visibility", vm)
                     self._send_json(code, resp)
                     return
                 if path == "/api/outputs/toggle":
@@ -1879,6 +1906,177 @@ def make_handler(
                     in_map[name] = bool(body.get("enabled", False))
                     store.put("input_switches", in_map)
                     self._send_json(200, {"ok": True, "name": name, "enabled": in_map[name]})
+                    return
+                if path == "/api/channels/email/inboxes/save":
+                    import time as _t
+
+                    addr = str(body.get("email") or "").strip()
+                    if not addr:
+                        self._send_json(400, {"ok": False, "error": "请填写收件邮箱地址"})
+                        return
+                    preset_key = str(body.get("mail_preset") or "")
+                    mp = MAIL_PRESETS.get(preset_key, {}) if preset_key else {}
+                    imap_host = str(body.get("imap_host") or mp.get("imap_host") or "").strip()
+                    imap_port = int(body.get("imap_port") or mp.get("imap_port") or 993)
+                    label = str(body.get("label") or addr.split("@")[0]).strip()
+                    iid = str(body.get("id") or f"inbox:{int(_t.time() * 1000) % 1000000}")
+                    raw_list = list(store.get("email_inboxes") or [])
+                    entry = {
+                        "id": iid,
+                        "label": label,
+                        "email": addr,
+                        "imap_host": imap_host,
+                        "imap_port": imap_port,
+                        "preset": preset_key,
+                        "enabled": bool(body.get("enabled", True)),
+                        "has_password": bool(body.get("password")),
+                    }
+                    updated = False
+                    for idx, x in enumerate(raw_list):
+                        if isinstance(x, dict) and str(x.get("id")) == iid:
+                            entry["has_password"] = bool(body.get("password") or x.get("has_password"))
+                            raw_list[idx] = entry
+                            updated = True
+                            break
+                    if not updated:
+                        raw_list.append(entry)
+                    store.put("email_inboxes", raw_list)
+                    # Also sync primary config.toml if password + imap_host provided and no primary yet
+                    if home is not None and body.get("password") and imap_host:
+                        from tomcat.config import load_config
+
+                        cur_cfg = load_config(home=home)
+                        if not cur_cfg.mail.imap_user or cur_cfg.mail.imap_user.lower() == addr.lower():
+                            apply_web_setup(
+                                home,
+                                {
+                                    "mail_preset": preset_key or "icloud",
+                                    "email": addr,
+                                    "mail_password": str(body.get("password")),
+                                    "smtp_host": str(body.get("smtp_host") or mp.get("smtp_host") or cur_cfg.mail.smtp_host or ""),
+                                    "smtp_port": int(body.get("smtp_port") or mp.get("smtp_port") or cur_cfg.mail.smtp_port or 465),
+                                    "imap_host": imap_host,
+                                    "enable_imap": True,
+                                    "harness_provider": cur_cfg.harness.provider or "auto",
+                                    "user_name": cur_cfg.persona.user_name,
+                                    "bot_name": cur_cfg.persona.bot_name,
+                                },
+                            )
+                    _relay_control("email_inbox_save", body)
+                    self._send_json(200, {"ok": True, "inbox": entry})
+                    return
+                if path == "/api/channels/email/inboxes/toggle":
+                    iid = str(body.get("id") or "").strip()
+                    enabled = bool(body.get("enabled", True))
+                    raw_list = list(store.get("email_inboxes") or [])
+                    found = False
+                    for x in raw_list:
+                        if isinstance(x, dict) and str(x.get("id")) == iid:
+                            x["enabled"] = enabled
+                            found = True
+                    if not found and iid == "inbox:primary":
+                        from tomcat.config import load_config
+
+                        c0 = load_config(home=home) if home else config
+                        if c0 and c0.mail.imap_user:
+                            raw_list.append(
+                                {
+                                    "id": "inbox:primary",
+                                    "label": "主收件箱",
+                                    "email": c0.mail.imap_user,
+                                    "imap_host": c0.mail.imap_host,
+                                    "imap_port": c0.mail.imap_port or 993,
+                                    "enabled": enabled,
+                                    "builtin": True,
+                                }
+                            )
+                    store.put("email_inboxes", raw_list)
+                    _relay_control("email_inbox_toggle", {"id": iid, "enabled": enabled})
+                    self._send_json(200, {"ok": True, "id": iid, "enabled": enabled})
+                    return
+                if path == "/api/channels/email/inboxes/delete":
+                    iid = str(body.get("id") or "").strip()
+                    raw_list = [x for x in (store.get("email_inboxes") or []) if not (isinstance(x, dict) and str(x.get("id")) == iid)]
+                    store.put("email_inboxes", raw_list)
+                    _relay_control("email_inbox_delete", {"id": iid})
+                    self._send_json(200, {"ok": True})
+                    return
+                if path == "/api/channels/email/targets/save":
+                    import time as _t
+
+                    addr = str(body.get("email") or "").strip()
+                    if not addr:
+                        self._send_json(400, {"ok": False, "error": "请填写提醒接收邮箱地址"})
+                        return
+                    tid = str(body.get("id") or f"target:{int(_t.time() * 1000) % 1000000}")
+                    preset_key = str(body.get("mail_preset") or "")
+                    mp = MAIL_PRESETS.get(preset_key, {}) if preset_key else {}
+                    raw_list = list(store.get("email_targets") or [])
+                    entry = {
+                        "id": tid,
+                        "label": str(body.get("label") or addr.split("@")[0]).strip(),
+                        "email": addr,
+                        "smtp_host": str(body.get("smtp_host") or mp.get("smtp_host") or "").strip(),
+                        "smtp_port": int(body.get("smtp_port") or mp.get("smtp_port") or 465),
+                        "frequency": str(body.get("frequency") or "urgent"),
+                        "include_actions": bool(body.get("include_actions", True)),
+                        "enabled": bool(body.get("enabled", True)),
+                    }
+                    updated = False
+                    for idx, x in enumerate(raw_list):
+                        if isinstance(x, dict) and str(x.get("id")) == tid:
+                            raw_list[idx] = entry
+                            updated = True
+                            break
+                    if not updated:
+                        raw_list.append(entry)
+                    store.put("email_targets", raw_list)
+                    _relay_control("email_target_save", body)
+                    self._send_json(200, {"ok": True, "target": entry})
+                    return
+                if path == "/api/channels/email/targets/toggle":
+                    tid = str(body.get("id") or "").strip()
+                    enabled = bool(body.get("enabled", True))
+                    raw_list = list(store.get("email_targets") or [])
+                    found = False
+                    for x in raw_list:
+                        if isinstance(x, dict) and str(x.get("id")) == tid:
+                            x["enabled"] = enabled
+                            found = True
+                    if not found and tid == "target:primary":
+                        from tomcat.config import load_config
+
+                        c0 = load_config(home=home) if home else config
+                        out_addr = (c0.mail.email_to or c0.mail.smtp_user) if c0 else ""
+                        if out_addr:
+                            raw_list.append(
+                                {
+                                    "id": "target:primary",
+                                    "label": "默认提醒邮箱",
+                                    "email": out_addr,
+                                    "smtp_host": c0.mail.smtp_host if c0 else "",
+                                    "smtp_port": (c0.mail.smtp_port or 465) if c0 else 465,
+                                    "frequency": "urgent",
+                                    "include_actions": True,
+                                    "enabled": enabled,
+                                    "builtin": True,
+                                }
+                            )
+                    store.put("email_targets", raw_list)
+                    _relay_control("email_target_toggle", {"id": tid, "enabled": enabled})
+                    self._send_json(200, {"ok": True, "id": tid, "enabled": enabled})
+                    return
+                if path == "/api/channels/email/targets/delete":
+                    tid = str(body.get("id") or "").strip()
+                    raw_list = [x for x in (store.get("email_targets") or []) if not (isinstance(x, dict) and str(x.get("id")) == tid)]
+                    store.put("email_targets", raw_list)
+                    _relay_control("email_target_delete", {"id": tid})
+                    self._send_json(200, {"ok": True})
+                    return
+                if path == "/api/outputs/html/config":
+                    max_items = max(10, min(1000, int(body.get("max_items") or 200)))
+                    store.put("html_digest_config", {"max_items": max_items})
+                    self._send_json(200, {"ok": True, "max_items": max_items})
                     return
                 if path == "/api/channels/email/save":
                     if home is None:

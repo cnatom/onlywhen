@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -96,3 +98,91 @@ def combine_prompt(system_prompt: str, user_text: str) -> str:
         "</input>\n\n"
         "Respond strictly following the system instructions. Do not run shell commands or modify files."
     )
+
+
+def run_streaming_cli(
+    cmd: list[str],
+    *,
+    input_text: str | None = None,
+    timeout: int = 60,
+    line_parser: Callable[[str], str] | None = None,
+    on_delta: Callable[[str], None] | None = None,
+) -> tuple[int, str, str]:
+    """Run a CLI subprocess while streaming stdout lines to ``on_delta`` in real time.
+
+    When ``on_delta`` is omitted, uses ``subprocess.run`` directly for minimal overhead.
+    """
+    if on_delta is None:
+        proc_r = subprocess.run(
+            cmd,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=max(15, int(timeout)),
+            **subprocess_hidden_kwargs(),
+        )
+        return proc_r.returncode, proc_r.stdout or "", proc_r.stderr or ""
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **subprocess_hidden_kwargs(),
+    )
+    stderr_chunks: list[str] = []
+
+    def _drain_stderr() -> None:
+        if proc.stderr:
+            try:
+                stderr_chunks.append(proc.stderr.read())
+            except Exception:
+                pass
+
+    err_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    err_thread.start()
+
+    if input_text is not None and proc.stdin:
+        try:
+            proc.stdin.write(input_text)
+            proc.stdin.close()
+        except Exception:
+            pass
+
+    stdout_lines: list[str] = []
+    timed_out = threading.Event()
+
+    def _kill_on_timeout() -> None:
+        timed_out.set()
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+    timer = threading.Timer(max(15, int(timeout)), _kill_on_timeout)
+    timer.daemon = True
+    timer.start()
+    try:
+        if proc.stdout:
+            for line in proc.stdout:
+                stdout_lines.append(line)
+                if on_delta and line_parser:
+                    try:
+                        chunk = line_parser(line)
+                        if chunk:
+                            on_delta(chunk)
+                    except Exception:
+                        pass
+        proc.wait()
+    finally:
+        timer.cancel()
+    err_thread.join(timeout=2)
+
+    if timed_out.is_set():
+        raise subprocess.TimeoutExpired(cmd, timeout)
+    return proc.returncode, "".join(stdout_lines), "".join(stderr_chunks)

@@ -69,13 +69,11 @@ def test_plugin_marketplace_catalog_and_install(tmp_path: Path) -> None:
 
 
 def test_engine_vision_detection_and_pet_message_images(tmp_path: Path) -> None:
-    from tomcat.harness.catalog import describe_model_type, infer_model_vision
+    from tomcat.harness.catalog import infer_model_vision
 
     assert infer_model_vision("qwen-vl-max") is True
     assert infer_model_vision("gpt-4o-mini") is True
     assert infer_model_vision("deepseek-v4.1-flash") is False
-    vis, mtype, _ = describe_model_type("qwen-vl-max")
-    assert vis is True and "看图" in mtype
 
     store = Store(tmp_path / "state.sqlite3")
     saved = store.add_pet_message("user", "看看这张图", images=["/api/media/img_1.jpg"])

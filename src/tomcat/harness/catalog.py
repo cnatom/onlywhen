@@ -1,15 +1,22 @@
-"""Engine catalog, CC Switch-style API presets, T3 Code-style CLI model picker, and 1-click CLI install."""
+"""Pure-CLI engine catalog, real local model discovery, and 1-click CLI installation.
+
+Every model list is discovered dynamically from the user's real installed CLI
+(never hardcoded demo placeholders). Vision capability is inferred silently from
+real CLI metadata or model family so the UI stays clean and uncluttered.
+"""
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
-from tomcat.config import ModelConfig
-from tomcat.harness.direct import DirectAPIHarness
+from tomcat.harness.base import subprocess_hidden_kwargs
 
 VISION_HINTS = (
     "vl",
@@ -17,12 +24,10 @@ VISION_HINTS = (
     "gpt-4o",
     "gpt-4.1",
     "gpt-5",
-    "o4-mini",
-    "claude-3",
-    "claude-4",
-    "claude-sonnet",
-    "claude-opus",
-    "claude-haiku",
+    "gpt-6",
+    "o3",
+    "o4",
+    "claude",
     "gemini",
     "pixtral",
     "llava",
@@ -38,138 +43,321 @@ def infer_model_vision(model_name: str) -> bool:
     return any(h in low for h in VISION_HINTS)
 
 
-def describe_model_type(model_name: str, supports_vision: bool | None = None) -> tuple[bool, str, str]:
-    vis = infer_model_vision(model_name) if supports_vision is None else bool(supports_vision)
-    low = (model_name or "").lower()
-    is_reason = any(k in low for k in ("reasoner", "o3", "o4", "opus", "r1", "thinking"))
-    if vis and is_reason:
-        return True, "多模态 · 深度推理", "支持文字与图片直接输入，擅长复杂分析与长链路判断"
-    if vis:
-        return True, "多模态（支持看图）", "支持文字与图片直接发送给模型，适合日常对话与识图"
-    if is_reason:
-        return False, "纯文本 · 深度推理", "仅支持文字输入，不支持看图；适合复杂逻辑推演"
-    return False, "纯文本 · 极速", "仅支持文字输入，不支持直接发图；延迟低，适合高频文字伴聊"
-
-
 CLI_ENGINE_META: dict[str, dict[str, Any]] = {
+    "hermes": {
+        "kind": "cli",
+        "label": "Hermes Agent",
+        "tagline": "Nous Research 本地多工具 Agent CLI",
+        "install_cmd": [sys.executable, "-m", "pip", "install", "hermes-agent"],
+        "install_hint": "pip install hermes-agent",
+        "supports_reasoning": True,
+        "reasoning_levels": ["low", "medium", "high"],
+    },
     "codex": {
         "kind": "cli",
-        "tagline": "OpenAI 官方终端编码与判断引擎",
+        "label": "Codex CLI",
+        "tagline": "OpenAI 官方终端 Agent",
         "install_cmd": ["npm", "install", "-g", "@openai/codex"],
         "install_hint": "npm install -g @openai/codex",
-        "models": [
-            {"id": "gpt-5.4", "type": "多模态（支持看图）", "vision": True, "desc": "均衡旗舰，支持图片与复杂任务"},
-            {"id": "gpt-5.3-codex", "type": "多模态 · 代码专精", "vision": True, "desc": "代码与工具执行优化"},
-            {"id": "o3", "type": "多模态 · 深度推理", "vision": True, "desc": "高难度推理分析"},
-        ],
-    },
-    "claude": {
-        "kind": "cli",
-        "tagline": "Anthropic Claude Code 引擎",
-        "install_cmd": ["npm", "install", "-g", "@anthropic-ai/claude-code"],
-        "install_hint": "npm install -g @anthropic-ai/claude-code",
-        "models": [
-            {"id": "claude-sonnet-4-6", "type": "多模态（支持看图）", "vision": True, "desc": "速度与质量兼备的默认主力"},
-            {"id": "claude-opus-4-6", "type": "多模态 · 深度推理", "vision": True, "desc": "最强深度判断与复杂任务"},
-            {"id": "claude-haiku-4-5", "type": "多模态 · 极速", "vision": True, "desc": "超低延迟，适合实时伴聊"},
-        ],
+        "supports_reasoning": True,
+        "reasoning_levels": ["low", "medium", "high"],
     },
     "opencode": {
         "kind": "cli",
-        "tagline": "开源多模型终端引擎（支持自定义路由）",
+        "label": "OpenCode",
+        "tagline": "开源多模型终端 Agent（支持本地与多厂商路由）",
         "install_cmd": ["npm", "install", "-g", "opencode-ai"],
         "install_hint": "npm install -g opencode-ai",
-        "models": [
-            {"id": "deepseek-v4.1-flash", "type": "纯文本 · 极速", "vision": False, "desc": "极速低成本文字响应（不支持看图）"},
-            {"id": "qwen3.5-plus", "type": "多模态（支持看图）", "vision": True, "desc": "中文理解强，支持图片输入"},
-            {"id": "gpt-4o-mini", "type": "多模态 · 极速", "vision": True, "desc": "轻量多模态，支持看图"},
-        ],
+        "supports_reasoning": False,
+        "reasoning_levels": [],
     },
-    "hermes": {
+    "claude": {
         "kind": "cli",
-        "tagline": "Hermes Agent 本地引擎",
-        "install_cmd": [sys.executable, "-m", "pip", "install", "hermes-agent"],
-        "install_hint": "pip install hermes-agent",
-        "models": [
-            {"id": "default", "type": "随 Hermes 配置", "vision": False, "desc": "复用本机 Hermes 默认模型配置"},
-        ],
+        "label": "Claude Code",
+        "tagline": "Anthropic 官方终端 Agent",
+        "install_cmd": ["npm", "install", "-g", "@anthropic-ai/claude-code"],
+        "install_hint": "npm install -g @anthropic-ai/claude-code",
+        "supports_reasoning": False,
+        "reasoning_levels": [],
     },
-    "direct-api": {
-        "kind": "api",
-        "tagline": "直连 OpenAI 兼容 HTTP 接口（快车道首选）",
-        "install_cmd": [],
-        "install_hint": "",
-        "models": [
-            {"id": "deepseek-v4.1-flash", "type": "纯文本 · 极速", "vision": False, "desc": "1 秒级极速文字响应（不支持看图）"},
-            {"id": "qwen-vl-max", "type": "多模态（支持看图）", "vision": True, "desc": "阿里云百炼视觉旗舰，支持直接发图"},
-            {"id": "gpt-4o-mini", "type": "多模态 · 极速", "vision": True, "desc": "轻量快速且支持图片理解"},
-            {"id": "gemini-2.5-flash", "type": "多模态 · 极速", "vision": True, "desc": "高性价比多模态快模型"},
-        ],
+    "gemini": {
+        "kind": "cli",
+        "label": "Gemini CLI",
+        "tagline": "Google 官方终端 Agent",
+        "install_cmd": ["npm", "install", "-g", "@google/gemini-cli"],
+        "install_hint": "npm install -g @google/gemini-cli",
+        "supports_reasoning": False,
+        "reasoning_levels": [],
     },
 }
 
-API_ENGINE_PRESETS: list[dict[str, Any]] = [
-    {
-        "id": "bailian",
-        "label": "阿里云百炼 (DashScope)",
-        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "default_model": "qwen-vl-max",
-        "supports_vision": True,
-        "tagline": "通义千问系列，qwen-vl-max 原生支持看图",
-        "models": ["qwen-vl-max", "qwen3.5-plus", "qwen-plus", "qwen-turbo"],
-    },
-    {
-        "id": "deepseek",
-        "label": "DeepSeek",
-        "base_url": "https://api.deepseek.com/v1",
-        "default_model": "deepseek-chat",
-        "supports_vision": False,
-        "tagline": "高性价比纯文本模型（不支持直接发图）",
-        "models": ["deepseek-chat", "deepseek-reasoner"],
-    },
-    {
-        "id": "openai",
-        "label": "OpenAI",
-        "base_url": "https://api.openai.com/v1",
-        "default_model": "gpt-4o-mini",
-        "supports_vision": True,
-        "tagline": "GPT-4o / GPT-4.1 系列，原生支持图文多模态",
-        "models": ["gpt-4o-mini", "gpt-4.1", "o4-mini"],
-    },
-    {
-        "id": "gemini",
-        "label": "Google Gemini",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-        "default_model": "gemini-2.5-flash",
-        "supports_vision": True,
-        "tagline": "极速多模态，支持图片与长上下文",
-        "models": ["gemini-2.5-flash", "gemini-2.5-pro"],
-    },
-    {
-        "id": "ollama",
-        "label": "Ollama 本地模型",
-        "base_url": "http://127.0.0.1:11434/v1",
-        "default_model": "qwen2.5vl:7b",
-        "supports_vision": True,
-        "tagline": "完全离线本地运行，可选 qwen2.5vl 支持看图",
-        "models": ["qwen2.5vl:7b", "qwen2.5:7b", "llama3.2-vision"],
-    },
-    {
-        "id": "custom",
-        "label": "自定义 OpenAI 兼容接口",
-        "base_url": "",
-        "default_model": "",
-        "supports_vision": False,
-        "tagline": "任意中转站、vLLM、OneAPI 或私有部署模型",
-        "models": [],
-    },
-]
+_MODEL_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_CACHE_TTL_SEC = 60.0
+
+
+def _discover_codex_models() -> dict[str, Any]:
+    """Read real models from ~/.codex/models_cache.json and default from ~/.codex/config.toml."""
+    default_model = ""
+    default_reasoning = ""
+    cfg_path = Path.home() / ".codex" / "config.toml"
+    if cfg_path.is_file():
+        try:
+            text = cfg_path.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r'^\s*model\s*=\s*"([^"]+)"', text, flags=re.MULTILINE)
+            if m:
+                default_model = m.group(1).strip()
+            r = re.search(r'^\s*model_reasoning_effort\s*=\s*"([^"]+)"', text, flags=re.MULTILINE)
+            if r:
+                default_reasoning = r.group(1).strip()
+        except Exception:
+            pass
+
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    cache_path = Path.home() / ".codex" / "models_cache.json"
+    if cache_path.is_file():
+        try:
+            raw = json.loads(cache_path.read_text(encoding="utf-8", errors="replace"))
+            items = raw.get("models") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+            for it in items or []:
+                if not isinstance(it, dict):
+                    continue
+                slug = str(it.get("slug") or it.get("id") or "").strip()
+                if not slug or slug in seen:
+                    continue
+                if it.get("visibility") == "hide":
+                    continue
+                seen.add(slug)
+                mods = it.get("input_modalities")
+                vis = ("image" in mods) if isinstance(mods, list) else infer_model_vision(slug)
+                levels_raw = it.get("supported_reasoning_levels") or []
+                levels = [
+                    str(x.get("effort") if isinstance(x, dict) else x)
+                    for x in levels_raw
+                    if (x.get("effort") if isinstance(x, dict) else x)
+                ]
+                models.append(
+                    {
+                        "id": slug,
+                        "vision": bool(vis),
+                        "reasoning_levels": levels,
+                    }
+                )
+        except Exception:
+            pass
+
+    if default_model and default_model not in seen:
+        models.insert(0, {"id": default_model, "vision": infer_model_vision(default_model), "reasoning_levels": []})
+
+    return {
+        "models": models,
+        "default_model": default_model or (models[0]["id"] if models else ""),
+        "default_reasoning": default_reasoning,
+    }
+
+
+def _discover_opencode_models() -> dict[str, Any]:
+    """Read real callable models from `opencode models` and default from opencode.json."""
+    default_model = ""
+    for cand in (
+        Path.home() / ".config" / "opencode" / "opencode.json",
+        Path.home() / ".opencode" / "opencode.json",
+    ):
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(data, dict) and data.get("model"):
+                    default_model = str(data["model"]).strip()
+                    break
+            except Exception:
+                pass
+
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    binary = shutil.which("opencode")
+    if binary:
+        try:
+            proc = subprocess.run(
+                [binary, "models"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=8,
+                **subprocess_hidden_kwargs(),
+            )
+            if proc.returncode == 0:
+                for line in (proc.stdout or "").splitlines():
+                    mid = line.strip()
+                    if not mid or " " in mid or mid.startswith("#") or mid in seen:
+                        continue
+                    seen.add(mid)
+                    models.append({"id": mid, "vision": infer_model_vision(mid)})
+        except Exception:
+            pass
+
+    if default_model and default_model not in seen:
+        models.insert(0, {"id": default_model, "vision": infer_model_vision(default_model)})
+
+    return {
+        "models": models,
+        "default_model": default_model or (models[0]["id"] if models else ""),
+        "default_reasoning": "",
+    }
+
+
+def _discover_hermes_models() -> dict[str, Any]:
+    """Read real configured model & fallbacks from ~/.hermes/config.yaml."""
+    default_model = ""
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(mid: str) -> None:
+        m = (mid or "").strip().strip('"').strip("'")
+        if not m or m in seen or m.startswith("#"):
+            return
+        seen.add(m)
+        models.append({"id": m, "vision": infer_model_vision(m)})
+
+    for cand in (
+        Path.home() / ".hermes" / "config.yaml",
+        Path.home() / "AppData" / "Local" / "hermes" / "config.yaml",
+    ):
+        if not cand.is_file():
+            continue
+        try:
+            text = cand.read_text(encoding="utf-8", errors="replace")
+            # Parse top-level model: block cleanly without requiring PyYAML
+            in_model_block = False
+            for line in text.splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if not line.startswith(" ") and not line.startswith("\t"):
+                    in_model_block = stripped.startswith("model:")
+                    continue
+                if in_model_block:
+                    m_def = re.match(r'^default\s*:\s*["\']?([^"\'#\s]+)', stripped)
+                    if m_def and not default_model:
+                        default_model = m_def.group(1).strip()
+                        _add(default_model)
+            # Also pick up configured fallback / custom model entries if present
+            for fm in re.finditer(r'^\s*(?:-\s*)?model\s*:\s*["\']?([A-Za-z0-9_.:/-]+)', text, flags=re.MULTILINE):
+                val = fm.group(1).strip()
+                if val and val not in ("true", "false", "null", "none"):
+                    _add(val)
+            break
+        except Exception:
+            pass
+
+    return {
+        "models": models,
+        "default_model": default_model or (models[0]["id"] if models else ""),
+        "default_reasoning": "",
+    }
+
+
+def _discover_claude_models() -> dict[str, Any]:
+    """Read real configured models from ~/.claude/settings.json."""
+    default_model = ""
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(mid: str) -> None:
+        m = (mid or "").strip()
+        if not m or m in seen:
+            return
+        seen.add(m)
+        models.append({"id": m, "vision": infer_model_vision(m)})
+
+    cfg_path = Path.home() / ".claude" / "settings.json"
+    if cfg_path.is_file():
+        try:
+            data = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(data, dict):
+                if data.get("model"):
+                    default_model = str(data["model"]).strip()
+                    _add(default_model)
+                env = data.get("env")
+                if isinstance(env, dict):
+                    for key in (
+                        "ANTHROPIC_MODEL",
+                        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+                    ):
+                        val = str(env.get(key) or "").strip()
+                        if val:
+                            if not default_model and key in ("ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL"):
+                                default_model = val
+                            _add(val)
+        except Exception:
+            pass
+
+    return {
+        "models": models,
+        "default_model": default_model or (models[0]["id"] if models else ""),
+        "default_reasoning": "",
+    }
+
+
+def _discover_gemini_models() -> dict[str, Any]:
+    """Read real configured model from ~/.gemini/settings.json."""
+    default_model = ""
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    cfg_path = Path.home() / ".gemini" / "settings.json"
+    if cfg_path.is_file():
+        try:
+            data = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(data, dict):
+                m = data.get("model")
+                if isinstance(m, dict) and m.get("name"):
+                    default_model = str(m["name"]).strip()
+                elif isinstance(m, str) and m.strip():
+                    default_model = m.strip()
+        except Exception:
+            pass
+    if default_model:
+        seen.add(default_model)
+        models.append({"id": default_model, "vision": True})
+    return {
+        "models": models,
+        "default_model": default_model,
+        "default_reasoning": "",
+    }
+
+
+def discover_cli_models(engine_name: str, *, force: bool = False) -> dict[str, Any]:
+    """Return real callable models for an installed CLI engine (cached 60s)."""
+    now = time.monotonic()
+    if not force and engine_name in _MODEL_CACHE:
+        ts, cached = _MODEL_CACHE[engine_name]
+        if now - ts < _CACHE_TTL_SEC:
+            return cached
+
+    if engine_name == "codex":
+        res = _discover_codex_models()
+    elif engine_name == "opencode":
+        res = _discover_opencode_models()
+    elif engine_name == "hermes":
+        res = _discover_hermes_models()
+    elif engine_name == "claude":
+        res = _discover_claude_models()
+    elif engine_name == "gemini":
+        res = _discover_gemini_models()
+    else:
+        res = {"models": [], "default_model": "", "default_reasoning": ""}
+
+    _MODEL_CACHE[engine_name] = (now, res)
+    return res
 
 
 def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
     meta = CLI_ENGINE_META.get(engine_name)
     if not meta or not meta.get("install_cmd"):
-        return 400, {"ok": False, "error": f"引擎 {engine_name} 不需要命令行安装"}
+        return 400, {"ok": False, "error": f"引擎 {engine_name} 不支持命令行一键安装"}
     cmd = list(meta["install_cmd"])
     if cmd[0] == "npm" and not shutil.which("npm"):
         return 400, {"ok": False, "error": "本机未检测到 npm，请先安装 Node.js 后再一键安装"}
@@ -181,30 +369,12 @@ def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
             encoding="utf-8",
             errors="replace",
             timeout=180,
+            **subprocess_hidden_kwargs(),
         )
     except Exception as exc:
         return 500, {"ok": False, "error": str(exc)}
     out = (proc.stdout or proc.stderr or "").strip()[-400:]
     if proc.returncode != 0:
         return 400, {"ok": False, "error": out or f"退出码 {proc.returncode}"}
-    return 200, {"ok": True, "output": out, "message": f"{engine_name} 安装成功"}
-
-
-def test_direct_engine(base_url: str, api_key: str, model: str) -> tuple[int, dict[str, Any]]:
-    if not base_url or not model:
-        return 400, {"ok": False, "error": "请先填写 Base URL 和模型名称"}
-    cfg = ModelConfig(
-        backend="openai",
-        base_url=base_url,
-        model=model,
-        api_key_inline=api_key,
-        api_key_env="",
-    )
-    t0 = time.monotonic()
-    try:
-        reply = DirectAPIHarness(cfg).run("Reply with OK.", "ping", budget=15)
-        ms = int((time.monotonic() - t0) * 1000)
-        return 200, {"ok": True, "latency_ms": ms, "reply": reply[:80]}
-    except Exception as exc:
-        ms = int((time.monotonic() - t0) * 1000)
-        return 400, {"ok": False, "latency_ms": ms, "error": str(exc)[:240]}
+    _MODEL_CACHE.pop(engine_name, None)
+    return 200, {"ok": True, "output": out, "message": f"{meta.get('label', engine_name)} 安装成功"}

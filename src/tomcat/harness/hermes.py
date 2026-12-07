@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from tomcat.agent.runner import HermesRunner
@@ -14,7 +15,7 @@ from tomcat.harness.base import (
     HarnessInfo,
     combine_prompt,
     probe_version,
-    subprocess_hidden_kwargs,
+    run_streaming_cli,
 )
 
 
@@ -115,44 +116,48 @@ class HermesHarness:
         *,
         budget: int = 60,
         model: str | None = None,
+        images: list[str] | None = None,
+        on_delta: Callable[[str], None] | None = None,
     ) -> str:
         # Prefer in-process HermesRunner when running inside Hermes's own Python environment
         # (preserves 100% compatibility with existing Windows Hermes setups).
         if self._has_in_process() and not shutil.which(self.binary):
-            return HermesRunner(self.model_config).run(
+            out = HermesRunner(self.model_config).run(
                 system_prompt, user_text, budget=budget, model=model or self.model or None
             )
+            if on_delta and out:
+                on_delta(out)
+            return out
 
         path = shutil.which(self.binary)
         if not path:
             raise HarnessError("Hermes CLI not found on PATH")
 
         prompt = combine_prompt(system_prompt, user_text)
+        if images:
+            prompt += "\n\nAttached image files:\n" + "\n".join(f"- {p}" for p in images)
         cmd: list[str] = [path, "chat", "-q", prompt, "--format", "stream-json"]
         target_model = model or self.model
         if target_model:
-            cmd.extend(["--model", target_model])
+            cmd.extend(["-m", target_model])
         cmd.extend(self.extra_args)
 
         try:
-            proc = subprocess.run(
+            rc, stdout, stderr = run_streaming_cli(
                 cmd,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=max(15, int(budget)),
-                **subprocess_hidden_kwargs(),
+                line_parser=_extract_hermes_text,
+                on_delta=on_delta,
             )
         except subprocess.TimeoutExpired as exc:
             raise HarnessError(f"Hermes timed out after {budget}s") from exc
         except Exception as exc:
             raise HarnessError(f"Hermes invocation failed: {exc}") from exc
 
-        text = _extract_hermes_text(proc.stdout or "")
-        if proc.returncode != 0 and not text:
-            err = (proc.stderr or proc.stdout or "").strip()[:300]
-            raise HarnessError(f"Hermes exited with {proc.returncode}: {err}")
+        text = _extract_hermes_text(stdout or "")
+        if rc != 0 and not text:
+            err = (stderr or stdout or "").strip()[:300]
+            raise HarnessError(f"Hermes exited with {rc}: {err}")
         if not text:
             raise HarnessError("Hermes returned empty response")
         return text
