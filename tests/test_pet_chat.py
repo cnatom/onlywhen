@@ -37,3 +37,32 @@ def test_pet_messages_store_with_quote_metadata(tmp_path: Path) -> None:
     assert history[1]["role"] == "user"
     assert history[1]["quote"] is None
     assert history[2]["text"] == "好的，已经帮你记好了。"
+
+
+def test_loop_archive_restore_and_permanent_delete(tmp_path: Path) -> None:
+    store = Store(tmp_path / "state.sqlite3")
+    lid = store.upsert_loop({"owner": "me", "who": "张三", "what": "确认合同", "due": None, "source": "wechat"})
+    assert len(store.loops()) == 1
+    assert store.close_loop(lid, "dashboard") is True
+    assert len(store.loops()) == 0
+    assert [x["id"] for x in store.list_closed_loops()] == [lid]
+
+    assert store.reopen_loop(lid) is True
+    assert [x["id"] for x in store.loops()] == [lid]
+    assert store.list_closed_loops() == []
+
+    assert store.close_loop(lid, "dashboard") is True
+    assert store.delete_loop(lid) is True
+    assert store.list_closed_loops() == []
+
+
+def test_plugin_marketplace_catalog_and_install(tmp_path: Path) -> None:
+    from tomcat.plugins.catalog import install_marketplace_plugin, list_marketplace
+
+    store = Store(tmp_path / "state.sqlite3")
+    items = list_marketplace(installed_ids={"email", "wechat"}, enabled_ids={"wechat"})
+    assert any(x["id"] == "feishu" and not x["installed"] for x in items)
+
+    code, resp = install_marketplace_plugin("feishu", store=store)
+    assert code == 200 and resp["ok"] is True
+    assert "feishu" in (store.get("installed_plugins") or [])

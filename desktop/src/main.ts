@@ -11,7 +11,7 @@ const ICONS = {
 
 type ThemePref = "system" | "light" | "dark";
 type SettingSection = "general" | "pet" | "link";
-type FeedNav = "chat" | "active" | "silent" | "all";
+type FeedNav = "chat" | "active" | "silent" | "all" | "done";
 
 let currentTab = "feed";
 let activeFeedNav: FeedNav = "chat";
@@ -27,7 +27,12 @@ let cachedPetVisible = true;
 let cachedEmailCfg: any = null;
 let petMessages: any[] = [];
 let petThinking = false;
+let pendingReplyQuote: any = null;
 let chatStream: EventSource | null = null;
+let marketplaceCache: any[] | null = null;
+let marketplaceQuery = "";
+let marketplaceCat = "全部";
+let selectedMarketPluginId = "";
 
 function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
@@ -212,6 +217,18 @@ function mergePetMessages(incoming: any[]) {
     .slice(-120);
 }
 
+const ICON_COPY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const ICON_REPLY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
+
+function renderQuoteCard(q: any): string {
+  if (!q || typeof q !== "object" || (!q.snippet && !q.context)) return "";
+  const meta = [q.source_label || q.source, q.context, q.sender].filter(Boolean).join(" · ");
+  return `<div class="quote-card" title="点击展开或收起原文">
+    <div class="quote-meta"><span>↳</span><span>${esc(meta || "引用")}</span></div>
+    ${q.snippet ? `<div class="quote-text">${esc(q.snippet)}</div>` : ""}
+  </div>`;
+}
+
 function renderPetChat(scrollToBottom = false) {
   const detail = document.getElementById("feed-detail")!;
   const existingInput = detail.querySelector<HTMLTextAreaElement>("#chat-input");
@@ -222,26 +239,25 @@ function renderPetChat(scrollToBottom = false) {
     ? petMessages
         .map((m) => {
           const tStr = fmtTime(Number(m.ts || 0));
+          const quoteHtml = renderQuoteCard(m.quote);
+          const actsHtml = `<div class="msg-actions">
+            <button class="msg-act-btn" data-copy-msg="${esc(m.id)}" type="button" title="复制">${ICON_COPY}<span>复制</span></button>
+            <button class="msg-act-btn" data-quote-msg="${esc(m.id)}" type="button" title="引用回复">${ICON_REPLY}<span>引用</span></button>
+          </div>`;
           if (m.role === "user") {
             return `<div class="msg-row user">
-              <div class="msg-user-bubble">${esc(m.text)}</div>
-              ${tStr ? `<div class="msg-meta">${esc(tStr)}</div>` : ""}
-            </div>`;
-          }
-          const q = m.quote;
-          let quoteHtml = "";
-          if (q && typeof q === "object" && (q.snippet || q.context)) {
-            const meta = [q.source_label || q.source, q.context, q.sender].filter(Boolean).join(" · ");
-            quoteHtml = `<div class="quote-card" title="点击展开或收起原文">
-              <div class="quote-meta"><span>↳</span><span>${esc(meta)}</span></div>
-              ${q.snippet ? `<div class="quote-text">${esc(q.snippet)}</div>` : ""}
+              <div class="msg-user-wrap">
+                ${quoteHtml}
+                <div class="msg-user-bubble">${esc(m.text)}</div>
+                <div class="msg-foot">${actsHtml}${tStr ? `<span class="msg-meta">${esc(tStr)}</span>` : ""}</div>
+              </div>
             </div>`;
           }
           return `<div class="msg-row pet">
             <div class="msg-pet-wrap">
               ${quoteHtml}
               <div class="msg-pet-text">${esc(m.text)}</div>
-              ${tStr ? `<div class="msg-meta">${esc(tStr)}</div>` : ""}
+              <div class="msg-foot">${tStr ? `<span class="msg-meta">${esc(tStr)}</span>` : ""}${actsHtml}</div>
             </div>
           </div>`;
         })
@@ -252,6 +268,12 @@ function renderPetChat(scrollToBottom = false) {
       </div>`;
 
   const thinkingHtml = petThinking ? `<div class="msg-row pet"><div class="msg-thinking">思考中…</div></div>` : "";
+  const pendingQuoteHtml = pendingReplyQuote
+    ? `<div class="reply-quote-bar">
+        <span class="reply-quote-text">↳ 引用 ${esc(pendingReplyQuote.source_label || "消息")}：${esc(pendingReplyQuote.snippet || "")}</span>
+        <button class="reply-quote-close" id="btn-cancel-quote" type="button" title="取消引用">×</button>
+      </div>`
+    : "";
 
   detail.innerHTML = `
     <div class="chat-shell">
@@ -262,6 +284,7 @@ function renderPetChat(scrollToBottom = false) {
         </div>
       </div>
       <div class="chat-composer-wrap">
+        ${pendingQuoteHtml}
         <form class="chat-composer" id="chat-form">
           <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
           <button class="chat-send-btn" type="submit" title="发送">
@@ -276,6 +299,38 @@ function renderPetChat(scrollToBottom = false) {
     card.addEventListener("click", () => card.classList.toggle("expanded"))
   );
 
+  detail.querySelectorAll<HTMLButtonElement>("[data-copy-msg]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const m = petMessages.find((x) => String(x.id) === btn.dataset.copyMsg);
+      if (m?.text) {
+        navigator.clipboard.writeText(String(m.text));
+        toast("已复制消息");
+      }
+    })
+  );
+
+  detail.querySelectorAll<HTMLButtonElement>("[data-quote-msg]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const m = petMessages.find((x) => String(x.id) === btn.dataset.quoteMsg);
+      if (!m) return;
+      pendingReplyQuote = {
+        source: "pet_chat",
+        source_label: m.role === "pet" ? "宠物" : "我",
+        context: "",
+        sender: "",
+        snippet: String(m.text || "").slice(0, 240),
+      };
+      renderPetChat(false);
+      document.getElementById("chat-input")?.focus();
+    })
+  );
+
+  document.getElementById("btn-cancel-quote")?.addEventListener("click", () => {
+    pendingReplyQuote = null;
+    renderPetChat(false);
+    document.getElementById("chat-input")?.focus();
+  });
+
   const input = document.getElementById("chat-input") as HTMLTextAreaElement;
   if (draftText) input.value = draftText;
   if (wasFocused) input.focus();
@@ -284,12 +339,16 @@ function renderPetChat(scrollToBottom = false) {
     const text = input.value.trim();
     if (!text) return;
     input.value = "";
+    const quoteToSend = pendingReplyQuote;
+    pendingReplyQuote = null;
     const optId = `pm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    mergePetMessages([{ id: optId, role: "user", text, ts: Date.now() / 1000 }]);
+    mergePetMessages([{ id: optId, role: "user", text, quote: quoteToSend, ts: Date.now() / 1000 }]);
     petThinking = true;
     renderPetChat(true);
     try {
-      await api("/api/pet/reply", { text, msg_id: optId });
+      const body: Record<string, unknown> = { text, msg_id: optId };
+      if (quoteToSend) body.quote = quoteToSend;
+      await api("/api/pet/reply", body);
     } catch (e: any) {
       petThinking = false;
       toast(e.message);
@@ -353,16 +412,21 @@ function connectPetChatStream() {
 
 function renderFeed(overview: any) {
   const loops: any[] = overview.loops || [];
+  const closedLoops: any[] = overview.closed_loops || [];
   const decisions: any[] = overview.decisions || [];
   const spoken = decisions.filter((d) => d.decision === "speak");
   const spokenActive = spoken.filter((d) => !d.acknowledged);
+  const spokenAck = spoken.filter((d) => d.acknowledged);
   const silent = decisions.filter((d) => d.decision === "silent");
 
   const activeCount = loops.length + spokenActive.length;
+  const doneCount = closedLoops.length + spokenAck.length;
   document.getElementById("badge-feed")!.textContent = String(activeCount);
   document.getElementById("cnt-active")!.textContent = String(activeCount);
   document.getElementById("cnt-silent")!.textContent = String(silent.length);
   document.getElementById("cnt-all")!.textContent = String(loops.length + decisions.length);
+  const cntDoneEl = document.getElementById("cnt-done");
+  if (cntDoneEl) cntDoneEl.textContent = String(doneCount);
 
   if (Array.isArray(overview.pet_messages)) {
     mergePetMessages(overview.pet_messages);
@@ -374,60 +438,101 @@ function renderFeed(overview: any) {
   }
 
   const rows: string[] = [];
-  if (activeFeedNav === "active" || activeFeedNav === "all") {
-    for (const l of loops) {
+  if (activeFeedNav === "done") {
+    for (const l of closedLoops) {
       rows.push(`
         <div class="sig-row">
           <div class="sig-main">
             <div class="sig-head">
-              <span class="tag blue">待办</span>
+              <span class="tag ok">已完成待办</span>
               <span class="sig-title">${esc(l.what)}</span>
             </div>
             <div class="sig-desc">${esc(l.who || "我")}${l.due ? ` · 截止 ${esc(l.due)}` : ""}</div>
+            <div class="sig-detail-meta">来源：${esc(l.source || "待办")} · 标识：${esc(l.id)}</div>
           </div>
           <div class="sig-acts">
-            <button class="btn sm primary" data-close-loop="${esc(l.id)}">完成</button>
-            <button class="btn sm" data-snooze-loop="${esc(l.id)}">明天</button>
+            <button class="btn sm" data-reopen-loop="${esc(l.id)}">恢复</button>
+            <button class="btn sm danger" data-del-loop="${esc(l.id)}">彻底删除</button>
           </div>
         </div>`);
     }
-    const listToShow = activeFeedNav === "active" ? spokenActive : spoken;
-    for (const d of listToShow) {
-      const isAck = Boolean(d.acknowledged);
+    for (const d of spokenAck) {
       const subj = d.message_subject || "重要提醒";
       rows.push(`
         <div class="sig-row">
           <div class="sig-main">
             <div class="sig-head">
-              <span class="tag ${isAck ? "" : "ok"}">${esc(d.trigger_kind || "signal")}</span>
-              ${isAck ? `<span class="tag">已读</span>` : ""}
+              <span class="tag">已读信号</span>
               <span class="sig-title">${esc(subj)}</span>
             </div>
             <div class="sig-desc">${esc(d.reason || "")}</div>
+            <div class="sig-detail-meta">类型：${esc(d.trigger_kind || "signal")}${d.ts_iso ? ` · 时间：${esc(d.ts_iso)}` : ""}</div>
           </div>
-          ${
-            isAck
-              ? ""
-              : `<div class="sig-acts">
-            <button class="btn sm" data-ack-id="${esc(d.id)}">已读</button>
-            <button class="btn sm" data-toloop-id="${esc(d.id)}" data-toloop-what="${esc(subj)}" data-toloop-who="${esc(d.trigger_kind || "")}">转待办</button>
-          </div>`
-          }
+          <div class="sig-acts">
+            <button class="btn sm" data-unack-id="${esc(d.id)}">恢复</button>
+            <button class="btn sm danger" data-del-dec="${esc(d.id)}">彻底删除</button>
+          </div>
         </div>`);
     }
-  }
-  if (activeFeedNav === "silent" || activeFeedNav === "all") {
-    for (const d of silent) {
-      rows.push(`
-        <div class="sig-row">
-          <div class="sig-main">
-            <div class="sig-head">
-              <span class="tag">已静默</span>
-              <span class="sig-title">${esc(d.message_subject || d.trigger_kind || "信号")}</span>
+  } else {
+    if (activeFeedNav === "active" || activeFeedNav === "all") {
+      for (const l of loops) {
+        rows.push(`
+          <div class="sig-row">
+            <div class="sig-main">
+              <div class="sig-head">
+                <span class="tag blue">待办</span>
+                <span class="sig-title">${esc(l.what)}</span>
+              </div>
+              <div class="sig-desc">${esc(l.who || "我")}${l.due ? ` · 截止 ${esc(l.due)}` : ""}</div>
+              <div class="sig-detail-meta">负责人：${esc(l.who || "我")}${l.due ? ` · 截止：${esc(l.due)}` : ""} · 来源：${esc(l.source || "系统提取")}</div>
             </div>
-            <div class="sig-desc">${esc(d.reason || "无需打扰，已沉淀入记忆")}</div>
-          </div>
-        </div>`);
+            <div class="sig-acts">
+              <button class="btn sm primary" data-close-loop="${esc(l.id)}">完成</button>
+              <button class="btn sm" data-snooze-loop="${esc(l.id)}">明天</button>
+            </div>
+          </div>`);
+      }
+      const listToShow = activeFeedNav === "active" ? spokenActive : spoken;
+      for (const d of listToShow) {
+        const isAck = Boolean(d.acknowledged);
+        const subj = d.message_subject || "重要提醒";
+        rows.push(`
+          <div class="sig-row">
+            <div class="sig-main">
+              <div class="sig-head">
+                <span class="tag ${isAck ? "" : "ok"}">${esc(d.trigger_kind || "signal")}</span>
+                ${isAck ? `<span class="tag">已读</span>` : ""}
+                <span class="sig-title">${esc(subj)}</span>
+              </div>
+              <div class="sig-desc">${esc(d.reason || "")}</div>
+              <div class="sig-detail-meta">触发源：${esc(d.trigger_kind || "signal")}${d.ts_iso ? ` · 时间：${esc(d.ts_iso)}` : ""}${d.model ? ` · 模型：${esc(d.model)}` : ""}</div>
+            </div>
+            ${
+              isAck
+                ? ""
+                : `<div class="sig-acts">
+              <button class="btn sm" data-ack-id="${esc(d.id)}">已读</button>
+              <button class="btn sm" data-toloop-id="${esc(d.id)}" data-toloop-what="${esc(subj)}" data-toloop-who="${esc(d.trigger_kind || "")}">转待办</button>
+            </div>`
+            }
+          </div>`);
+      }
+    }
+    if (activeFeedNav === "silent" || activeFeedNav === "all") {
+      for (const d of silent) {
+        rows.push(`
+          <div class="sig-row">
+            <div class="sig-main">
+              <div class="sig-head">
+                <span class="tag">已静默</span>
+                <span class="sig-title">${esc(d.message_subject || d.trigger_kind || "信号")}</span>
+              </div>
+              <div class="sig-desc">${esc(d.reason || "无需打扰，已沉淀入记忆")}</div>
+              <div class="sig-detail-meta">触发源：${esc(d.trigger_kind || "signal")}${d.ts_iso ? ` · 时间：${esc(d.ts_iso)}` : ""}</div>
+            </div>
+          </div>`);
+      }
     }
   }
 
@@ -435,6 +540,10 @@ function renderFeed(overview: any) {
     active: "待处理信号与待办",
     silent: "已静默记录",
     all: "全部信号记录",
+    done: "已完成 / 回收站",
+  };
+  const subMap: Record<string, string> = {
+    done: "已完成待办与已读信号会暂存于此，可随时恢复或二次确认后彻底删除（单击卡片可展开全貌）",
   };
   const detail = document.getElementById("feed-detail")!;
   detail.innerHTML = `
@@ -442,7 +551,7 @@ function renderFeed(overview: any) {
       <div class="detail-head" style="margin-bottom:14px;">
         <div>
           <div class="detail-title">${titleMap[activeFeedNav] || "信号"}</div>
-          <div class="detail-sub">已过滤 ${silent.length} 条噪音 · 保留 ${activeCount} 条待关注</div>
+          <div class="detail-sub">${subMap[activeFeedNav] || `已过滤 ${silent.length} 条噪音 · 保留 ${activeCount} 条待关注（单击任意卡片展开全貌）`}</div>
         </div>
       </div>
       <div class="list-grid" id="feed-list">${rows.length ? rows.join("") : `<div class="empty">当前分类下暂无记录</div>`}</div>
@@ -450,15 +559,106 @@ function renderFeed(overview: any) {
   `;
 
   const el = document.getElementById("feed-list")!;
+  // Click any signal/loop card to expand full content
+  el.querySelectorAll<HTMLElement>(".sig-row").forEach((row) =>
+    row.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest(".sig-acts")) return;
+      row.classList.toggle("expanded");
+    })
+  );
+
+  // Restore / Permanent delete handlers inside Done / Trash
+  el.querySelectorAll<HTMLButtonElement>("[data-reopen-loop]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = b.dataset.reopenLoop!;
+      if (cachedOverview) {
+        const item = (cachedOverview.closed_loops || []).find((x: any) => String(x.id) === id);
+        cachedOverview.closed_loops = (cachedOverview.closed_loops || []).filter((x: any) => String(x.id) !== id);
+        if (item) cachedOverview.loops = [{ ...item, status: "open" }, ...(cachedOverview.loops || [])];
+        renderFeed(cachedOverview);
+      }
+      toast("已恢复到待处理");
+      try {
+        await api("/api/loops/reopen", { id });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>("[data-del-loop]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (b.dataset.confirm !== "1") {
+        b.dataset.confirm = "1";
+        b.textContent = "确认删除？";
+        return;
+      }
+      const id = b.dataset.delLoop!;
+      if (cachedOverview) {
+        cachedOverview.closed_loops = (cachedOverview.closed_loops || []).filter((x: any) => String(x.id) !== id);
+        renderFeed(cachedOverview);
+      }
+      toast("已彻底删除");
+      try {
+        await api("/api/loops/delete", { id });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>("[data-unack-id]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const decId = b.dataset.unackId!;
+      if (cachedOverview) {
+        for (const d of cachedOverview.decisions || []) {
+          if (String(d.id) === decId) d.acknowledged = false;
+        }
+        renderFeed(cachedOverview);
+      }
+      toast("已恢复到待处理");
+      try {
+        await api("/api/decisions/unack", { decision_id: decId });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>("[data-del-dec]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      if (b.dataset.confirm !== "1") {
+        b.dataset.confirm = "1";
+        b.textContent = "确认删除？";
+        return;
+      }
+      const decId = b.dataset.delDec!;
+      if (cachedOverview) {
+        cachedOverview.decisions = (cachedOverview.decisions || []).filter((x: any) => String(x.id) !== decId);
+        renderFeed(cachedOverview);
+      }
+      toast("已彻底删除");
+      try {
+        await api("/api/decisions/delete", { decision_id: decId });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
+    })
+  );
 
   el.querySelectorAll<HTMLButtonElement>("[data-close-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.closeLoop!;
       if (cachedOverview) {
+        const moving = (cachedOverview.loops || []).find((x: any) => String(x.id) === id);
         cachedOverview.loops = (cachedOverview.loops || []).filter((x: any) => String(x.id) !== id);
+        if (moving) {
+          cachedOverview.closed_loops = [{ ...moving, status: "closed" }, ...(cachedOverview.closed_loops || [])];
+        }
         renderFeed(cachedOverview);
       }
-      toast("已完成");
+      toast("已完成，可在「已完成 / 回收站」中查看或恢复");
       try {
         await api("/api/loops/close", { id });
       } catch (e: any) {
@@ -544,8 +744,13 @@ function renderChannelsView(outsData: any) {
   const htmlOut = outputsList.find((o) => o.name === "html");
 
   const sidebar = document.getElementById("ch-sidebar")!;
-  if (!activeChannelId || (!inputsList.some((x) => x.name === activeChannelId) && activeChannelId !== "html")) {
-    activeChannelId = inputsList[0]?.name || (htmlOut ? "html" : "");
+  if (
+    !activeChannelId ||
+    (activeChannelId !== "__marketplace__" &&
+      activeChannelId !== "html" &&
+      !inputsList.some((x) => x.name === activeChannelId))
+  ) {
+    activeChannelId = inputsList[0]?.name || (htmlOut ? "html" : "__marketplace__");
   }
 
   const pluginItems = inputsList
@@ -574,6 +779,11 @@ function renderChannelsView(outsData: any) {
     <div class="md-group">消息插件</div>
     ${pluginItems}
     ${archiveSection}
+    <div class="md-sidebar-foot">
+      <button class="md-add-btn ${activeChannelId === "__marketplace__" ? "active" : ""}" id="btn-open-marketplace" type="button">
+        <span>+ 添加插件</span>
+      </button>
+    </div>
   `;
 
   sidebar.querySelectorAll<HTMLButtonElement>("[data-ch-id]").forEach((btn) =>
@@ -587,11 +797,235 @@ function renderChannelsView(outsData: any) {
     })
   );
 
+  document.getElementById("btn-open-marketplace")?.addEventListener("click", () => {
+    activeChannelId = "__marketplace__";
+    selectedMarketPluginId = "";
+    mountedPluginKey = "";
+    renderChannelsView(outsData);
+  });
+
   renderChannelDetail(inputsList, outputsList);
+}
+
+async function renderMarketplace(detail: HTMLElement) {
+  if (!marketplaceCache) {
+    detail.innerHTML = `<div class="detail-page"><div class="detail-sub">正在加载插件市场…</div></div>`;
+    try {
+      const res = await api("/api/plugins/marketplace");
+      marketplaceCache = res.plugins || [];
+    } catch (e: any) {
+      detail.innerHTML = `<div class="detail-page"><div class="empty">加载插件市场失败：${esc(e.message)}</div></div>`;
+      return;
+    }
+  }
+
+  const list = marketplaceCache || [];
+
+  // Plugin detail sub-view
+  if (selectedMarketPluginId) {
+    const p = list.find((x) => x.id === selectedMarketPluginId);
+    if (!p) {
+      selectedMarketPluginId = "";
+      renderMarketplace(detail);
+      return;
+    }
+    const feats = (p.features || []).map((f: string) => `<li>${esc(f)}</li>`).join("");
+    detail.innerHTML = `
+      <div class="detail-page">
+        <button class="mkt-back" id="mkt-btn-back" type="button">← 返回插件市场</button>
+        <div class="detail-head">
+          <div>
+            <div class="detail-title">${esc(p.name)}</div>
+            <div class="detail-sub">${esc(p.tagline)} · v${esc(p.version)} · ${esc(p.author)}</div>
+          </div>
+          <div class="kv-right">
+            ${
+              p.installed
+                ? `<button class="btn primary" id="mkt-btn-open-installed" type="button">打开配置</button>`
+                : `<button class="btn primary" id="mkt-btn-do-install" type="button">一键安装</button>`
+            }
+          </div>
+        </div>
+        <div class="detail-sec" style="margin-top:0;">
+          <div class="detail-sec-head">插件简介</div>
+          <div class="kv-row">
+            <div class="kv-desc" style="font-size:13px;color:var(--ink-2);line-height:1.65;">${esc(p.description)}</div>
+          </div>
+        </div>
+        ${
+          feats
+            ? `<div class="detail-sec">
+                <div class="detail-sec-head">核心能力</div>
+                <ul class="mkt-feat-list">${feats}</ul>
+              </div>`
+            : ""
+        }
+        <div class="detail-sec">
+          <div class="detail-sec-head">数据与隐私</div>
+          <div class="kv-row">
+            <div class="kv-desc" style="font-size:12.5px;">${esc(p.privacy || "数据仅在你的个人设备间处理。")}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("mkt-btn-back")?.addEventListener("click", () => {
+      selectedMarketPluginId = "";
+      renderMarketplace(detail);
+    });
+    document.getElementById("mkt-btn-open-installed")?.addEventListener("click", () => {
+      activeChannelId = p.id;
+      selectedMarketPluginId = "";
+      if (cachedOutsData) renderChannelsView(cachedOutsData);
+    });
+    document.getElementById("mkt-btn-do-install")?.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/plugins/marketplace/install", { id: p.id });
+        p.installed = true;
+        toast(res.message || `已安装「${p.name}」`);
+        marketplaceCache = null;
+        await loadAll();
+        activeChannelId = p.id;
+        selectedMarketPluginId = "";
+        if (cachedOutsData) renderChannelsView(cachedOutsData);
+      } catch (e: any) {
+        toast(e.message);
+      }
+    });
+    return;
+  }
+
+  // Marketplace grid view
+  const cats = ["全部", "即时通讯", "邮件与效率", "开发者"];
+  const q = marketplaceQuery.trim().toLowerCase();
+  const filtered = list.filter((p) => {
+    if (marketplaceCat !== "全部" && p.category !== marketplaceCat) return false;
+    if (q && !`${p.name} ${p.tagline} ${p.description} ${p.id}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const catHtml = cats
+    .map(
+      (c) =>
+        `<button class="mode-opt ${marketplaceCat === c ? "active" : ""}" data-mkt-cat="${esc(c)}" type="button">${esc(c)}</button>`
+    )
+    .join("");
+
+  const cardsHtml = filtered.length
+    ? filtered
+        .map(
+          (p) => `
+        <div class="mkt-card" data-mkt-open="${esc(p.id)}">
+          <div class="mkt-card-top">
+            <div>
+              <div class="mkt-card-name">${esc(p.name)}</div>
+              <div class="mkt-card-tag">${esc(p.tagline)}</div>
+            </div>
+            ${
+              p.installed
+                ? `<span class="tag ok">已安装</span>`
+                : `<button class="btn sm primary" data-mkt-install="${esc(p.id)}" type="button">安装</button>`
+            }
+          </div>
+          <div class="mkt-card-foot">
+            <span>${esc(p.author)} · v${esc(p.version)}</span>
+            <span>查看详情 →</span>
+          </div>
+        </div>`
+        )
+        .join("")
+    : `<div class="empty">没有匹配的插件</div>`;
+
+  detail.innerHTML = `
+    <div class="detail-page">
+      <div class="detail-head" style="margin-bottom:16px;">
+        <div>
+          <div class="detail-title">插件市场</div>
+          <div class="detail-sub">为 OnlyWhen 扩展更多消息通道与信息源，点击卡片可查看详情</div>
+        </div>
+      </div>
+
+      <div class="mkt-toolbar">
+        <input class="mkt-search" id="mkt-search-in" value="${esc(marketplaceQuery)}" placeholder="搜索插件名称或功能…">
+        <div class="mode-seg">${catHtml}</div>
+      </div>
+
+      <div class="mkt-grid">${cardsHtml}</div>
+
+      <div class="detail-sec" style="margin-top:26px;">
+        <div class="detail-sec-head">从第三方包 / Git 仓库安装</div>
+        <div class="kv-row">
+          <div class="kv-left">
+            <div class="kv-desc">支持安装实现了 onlywhen.plugins 入口协议的任意第三方插件包</div>
+            <div style="display:flex;gap:8px;margin-top:8px;">
+              <input class="field-in" id="mkt-custom-pkg" placeholder="例如：git+https://github.com/user/onlywhen-plugin-xxx.git">
+              <button class="btn" id="mkt-btn-custom-install" type="button">安装</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("mkt-search-in")?.addEventListener("input", (e) => {
+    marketplaceQuery = (e.target as HTMLInputElement).value;
+    renderMarketplace(detail);
+  });
+  detail.querySelectorAll<HTMLButtonElement>("[data-mkt-cat]").forEach((b) =>
+    b.addEventListener("click", () => {
+      marketplaceCat = b.dataset.mktCat || "全部";
+      renderMarketplace(detail);
+    })
+  );
+  detail.querySelectorAll<HTMLElement>("[data-mkt-open]").forEach((card) =>
+    card.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement).closest("[data-mkt-install]")) return;
+      selectedMarketPluginId = card.dataset.mktOpen || "";
+      renderMarketplace(detail);
+    })
+  );
+  detail.querySelectorAll<HTMLButtonElement>("[data-mkt-install]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const pid = btn.dataset.mktInstall || "";
+      btn.textContent = "安装中…";
+      btn.disabled = true;
+      try {
+        const res = await api("/api/plugins/marketplace/install", { id: pid });
+        toast(res.message || "安装成功");
+        marketplaceCache = null;
+        await loadAll();
+        renderMarketplace(detail);
+      } catch (e: any) {
+        toast(e.message);
+        btn.textContent = "安装";
+        btn.disabled = false;
+      }
+    })
+  );
+  document.getElementById("mkt-btn-custom-install")?.addEventListener("click", async () => {
+    const pkg = (document.getElementById("mkt-custom-pkg") as HTMLInputElement).value.trim();
+    if (!pkg) {
+      toast("请输入包名或 Git 地址");
+      return;
+    }
+    toast("正在安装插件包…");
+    try {
+      const res = await api("/api/plugins/marketplace/install", { package: pkg });
+      toast(res.message || "安装成功");
+      marketplaceCache = null;
+      await loadAll();
+    } catch (e: any) {
+      toast(e.message);
+    }
+  });
 }
 
 async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
   const detail = document.getElementById("ch-detail")!;
+  if (activeChannelId === "__marketplace__") {
+    mountedPluginKey = "";
+    await renderMarketplace(detail);
+    return;
+  }
   const inp = inputsList.find((x) => x.name === activeChannelId);
 
   // Case A: Any plugin providing its own UI (generic host — zero plugin-specific branching)
@@ -840,6 +1274,43 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
         await api("/api/outputs/test", { name: "html" });
         toast("已生成测试记录");
       } catch (e: any) {
+        toast(e.message);
+      }
+    });
+    return;
+  }
+
+  // Case D: Generic installed community/builtin plugin without custom UI yet
+  if (inp && inp.name !== "email") {
+    detail.innerHTML = `
+      <div class="detail-page">
+        <div class="detail-head">
+          <div>
+            <div class="detail-title">${esc(inp.label || inp.name)}</div>
+            <div class="detail-sub">${esc(inp.subtitle || "已安装通道插件")}</div>
+          </div>
+          <label class="sw">
+            <input type="checkbox" id="gen-plug-sw" ${inp.enabled ? "checked" : ""}>
+            <span class="sw-track"></span>
+          </label>
+        </div>
+        <div class="kv-row" style="border-top:1px solid var(--border);">
+          <div class="kv-left">
+            <div class="kv-name">实时事件接入地址</div>
+            <div class="kv-desc">可通过标准 JSON 接口向本机推送该通道的新消息</div>
+          </div>
+          <span class="kv-val" style="font-family:ui-monospace,monospace;">${esc(getServerUrl())}/api/events/ingest</span>
+        </div>
+      </div>
+    `;
+    document.getElementById("gen-plug-sw")?.addEventListener("change", async (ev) => {
+      const cb = ev.target as HTMLInputElement;
+      inp.enabled = cb.checked;
+      toast(cb.checked ? `已启用 ${inp.label || inp.name}` : `已暂停 ${inp.label || inp.name}`);
+      try {
+        await api("/api/inputs/toggle", { name: inp.name, enabled: cb.checked });
+      } catch (e: any) {
+        cb.checked = !cb.checked;
         toast(e.message);
       }
     });

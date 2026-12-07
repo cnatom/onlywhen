@@ -160,6 +160,24 @@ def make_handler(
             items.append(decision_id)
             store.put("dismissed_decisions", items[-500:])
 
+    def _unmark_dismissed(decision_id: str) -> None:
+        if not decision_id:
+            return
+        items = [x for x in _get_dismissed() if x != decision_id]
+        store.put("dismissed_decisions", items)
+
+    def _get_purged() -> list[str]:
+        raw = store.get("purged_decisions")
+        return [str(x) for x in raw] if isinstance(raw, list) else []
+
+    def _mark_purged(decision_id: str) -> None:
+        if not decision_id:
+            return
+        items = _get_purged()
+        if decision_id not in items:
+            items.append(decision_id)
+            store.put("purged_decisions", items[-500:])
+
     def _find_plugin(plugin_id: str) -> Any | None:
         for p in (plugins or ()):
             if getattr(p, "name", "") == plugin_id:
@@ -398,6 +416,22 @@ def make_handler(
                     ctype += "; charset=utf-8"
                 self._send(200, target.read_bytes(), ctype)
                 return
+            if path == "/api/plugins/marketplace":
+                if not self._require_local():
+                    return
+                from tomcat.plugins.catalog import list_marketplace
+
+                raw_inst = store.get("installed_plugins")
+                inst_set = {str(x) for x in raw_inst} if isinstance(raw_inst, list) else set()
+                inst_set.update({"email", "wechat"})
+                for p in (plugins or ()):
+                    if getattr(p, "name", "") not in {"rss_digest", "github_inbox", "github_trending", "wangda", "cert"}:
+                        inst_set.add(p.name)
+                in_ov = store.get("input_switches")
+                in_map = in_ov if isinstance(in_ov, dict) else {}
+                en_set = {k for k, v in in_map.items() if v}
+                self._send_json(200, {"ok": True, "plugins": list_marketplace(installed_ids=inst_set, enabled_ids=en_set)})
+                return
             if path.startswith("/api/plugins/"):
                 if not self._require_local():
                     return
@@ -564,9 +598,13 @@ def make_handler(
                     },
                 ]
                 private_builtins = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert"}
+                raw_inst = store.get("installed_plugins")
+                installed_extra = {str(x) for x in raw_inst} if isinstance(raw_inst, list) else set()
+                seen_names = {"email"}
                 for p in (plugins or ()):
-                    if p.name in private_builtins:
+                    if p.name in private_builtins and p.name not in installed_extra:
                         continue
+                    seen_names.add(p.name)
                     p_cfg = config.plugins.get(p.name, {}) if config is not None else {}
                     ch_override = eff_ch.get(p.name) if isinstance(eff_ch, dict) else None
                     accts_ov = ch_override.get("accounts") if isinstance(ch_override, dict) else None
@@ -581,6 +619,27 @@ def make_handler(
                             accounts_override=accts_ov,
                         )
                     )
+                if installed_extra:
+                    from tomcat.plugins.catalog import MARKETPLACE_CATALOG
+
+                    for cat in MARKETPLACE_CATALOG:
+                        cid = cat["id"]
+                        if cid in installed_extra and cid not in seen_names:
+                            seen_names.add(cid)
+                            inputs.append(
+                                {
+                                    "name": cid,
+                                    "label": cat["name"],
+                                    "subtitle": cat["tagline"],
+                                    "tier": "COMMUNITY",
+                                    "directions": ["INPUT"],
+                                    "config_mode": cat.get("config_mode", "prompt"),
+                                    "has_ui": False,
+                                    "ui_url": "",
+                                    "accounts": [],
+                                    "enabled": bool(in_map.get(cid, True)),
+                                }
+                            )
                 self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs, "channels": eff_ch})
                 return
             if path == "/api/channels/config":
@@ -637,8 +696,11 @@ def make_handler(
                 if memory_path and memory_path.is_file():
                     mem_text = memory_path.read_text(encoding="utf-8", errors="replace")
                 dismissed_set = set(_get_dismissed())
+                purged_set = set(_get_purged())
                 decisions = []
                 for row in store.recent_decisions(50):
+                    if str(row.get("id") or "") in purged_set:
+                        continue
                     item = dict(row)
                     item["ts_iso"] = dt.datetime.fromtimestamp(float(row["ts"]), tz).isoformat(timespec="minutes")
                     item["acknowledged"] = str(row.get("id") or "") in dismissed_set
@@ -665,6 +727,8 @@ def make_handler(
                 if isinstance(remote_snap, dict):
                     remote_decs = []
                     for d in remote_snap.get("decisions") or []:
+                        if str(d.get("id") or "") in purged_set:
+                            continue
                         item = dict(d)
                         if str(item.get("id") or "") in dismissed_set:
                             item["acknowledged"] = True
@@ -675,6 +739,7 @@ def make_handler(
                             "ok": True,
                             "link": link_info,
                             "loops": remote_snap.get("loops") or [],
+                            "closed_loops": remote_snap.get("closed_loops") or [],
                             "timers": remote_snap.get("timers") or [],
                             "decisions": remote_decs,
                             "memory": remote_snap.get("memory") or "",
@@ -693,6 +758,7 @@ def make_handler(
                         "ok": True,
                         "link": link_info,
                         "loops": store.loops(include_snoozed=True),
+                        "closed_loops": store.list_closed_loops(limit=50),
                         "timers": timer_svc.list(limit=50),
                         "decisions": decisions,
                         "memory": mem_text,
@@ -741,6 +807,14 @@ def make_handler(
                 return
             try:
                 body = self._read_json()
+                if path == "/api/plugins/marketplace/install":
+                    from tomcat.plugins.catalog import install_marketplace_plugin
+
+                    pid = str(body.get("id") or "").strip()
+                    pkg = str(body.get("package") or "").strip()
+                    code, resp = install_marketplace_plugin(pid, package=pkg, store=store)
+                    self._send_json(code, resp)
+                    return
                 if path.startswith("/api/plugins/"):
                     parts = path.split("/", 4)
                     if len(parts) < 5 or not parts[4]:
@@ -803,14 +877,19 @@ def make_handler(
                     if not text:
                         self._send_json(400, {"ok": False, "error": "text is required"})
                         return
+                    req_quote = body.get("quote") if isinstance(body.get("quote"), dict) else None
                     user_msg = store.add_pet_message(
                         "user",
                         text,
+                        quote=req_quote,
                         msg_id=str(body.get("msg_id") or "").strip() or None,
                     )
                     broker = get_pet_broker()
                     broker.publish({"type": "chat", "message": user_msg})
-                    if _relay_control("pet_reply", {"text": text, "msg_id": user_msg["id"]}):
+                    relay_payload: dict[str, Any] = {"text": text, "msg_id": user_msg["id"]}
+                    if req_quote:
+                        relay_payload["quote"] = req_quote
+                    if _relay_control("pet_reply", relay_payload):
                         broker.set_state("review", detail="replying")
                         self._send_json(200, {"ok": True, "message": user_msg, "relayed": True})
                         return
@@ -1075,11 +1154,46 @@ def make_handler(
                     if _relay_control("loop_close", {"id": lid}):
                         snap = store.get("remote_overview")
                         if isinstance(snap, dict):
+                            moving = [x for x in (snap.get("loops") or []) if str(x.get("id")) == lid]
                             snap["loops"] = [x for x in (snap.get("loops") or []) if str(x.get("id")) != lid]
+                            if moving:
+                                closed = list(snap.get("closed_loops") or [])
+                                closed.insert(0, {**moving[0], "status": "closed"})
+                                snap["closed_loops"] = closed[:50]
                             store.put("remote_overview", snap)
                         self._send_json(200, {"ok": True, "relayed": True})
                         return
                     ok = store.close_loop(lid, "dashboard")
+                    self._send_json(200 if ok else 404, {"ok": ok})
+                    return
+                if path == "/api/loops/reopen":
+                    lid = str(body.get("id") or "")
+                    if _relay_control("loop_reopen", {"id": lid}):
+                        snap = store.get("remote_overview")
+                        if isinstance(snap, dict):
+                            moving = [x for x in (snap.get("closed_loops") or []) if str(x.get("id")) == lid]
+                            snap["closed_loops"] = [x for x in (snap.get("closed_loops") or []) if str(x.get("id")) != lid]
+                            if moving:
+                                opened = list(snap.get("loops") or [])
+                                opened.insert(0, {**moving[0], "status": "open"})
+                                snap["loops"] = opened
+                            store.put("remote_overview", snap)
+                        self._send_json(200, {"ok": True, "relayed": True})
+                        return
+                    ok = store.reopen_loop(lid)
+                    self._send_json(200 if ok else 404, {"ok": ok})
+                    return
+                if path == "/api/loops/delete":
+                    lid = str(body.get("id") or "")
+                    if _relay_control("loop_delete", {"id": lid}):
+                        snap = store.get("remote_overview")
+                        if isinstance(snap, dict):
+                            snap["loops"] = [x for x in (snap.get("loops") or []) if str(x.get("id")) != lid]
+                            snap["closed_loops"] = [x for x in (snap.get("closed_loops") or []) if str(x.get("id")) != lid]
+                            store.put("remote_overview", snap)
+                        self._send_json(200, {"ok": True, "relayed": True})
+                        return
+                    ok = store.delete_loop(lid)
                     self._send_json(200 if ok else 404, {"ok": ok})
                     return
                 if path == "/api/loops/snooze":
@@ -1098,6 +1212,24 @@ def make_handler(
                         return
                     _mark_dismissed(dec_id)
                     _relay_control("decision_ack", {"decision_id": dec_id})
+                    self._send_json(200, {"ok": True, "decision_id": dec_id})
+                    return
+                if path == "/api/decisions/unack":
+                    dec_id = str(body.get("decision_id") or "").strip()
+                    if not dec_id:
+                        self._send_json(400, {"ok": False, "error": "decision_id is required"})
+                        return
+                    _unmark_dismissed(dec_id)
+                    _relay_control("decision_unack", {"decision_id": dec_id})
+                    self._send_json(200, {"ok": True, "decision_id": dec_id})
+                    return
+                if path == "/api/decisions/delete":
+                    dec_id = str(body.get("decision_id") or "").strip()
+                    if not dec_id:
+                        self._send_json(400, {"ok": False, "error": "decision_id is required"})
+                        return
+                    _mark_purged(dec_id)
+                    _relay_control("decision_delete", {"decision_id": dec_id})
                     self._send_json(200, {"ok": True, "decision_id": dec_id})
                     return
                 if path == "/api/decisions/to-loop":

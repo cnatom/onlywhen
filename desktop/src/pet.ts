@@ -20,8 +20,10 @@ let curState = "idle";
 let stateTimer: number | null = null;
 let bubbleTimer: number | null = null;
 let bubbleHovered = false;
+let petHovered = false;
 let inputFocused = false;
 let lastTtlSec = 12;
+let hasRealBubble = false;
 
 function playState(state: string, durationMs = 3600) {
   curState = state || "idle";
@@ -33,17 +35,18 @@ function playState(state: string, durationMs = 3600) {
 }
 
 function scheduleHide(ttlSec: number) {
-  lastTtlSec = Math.max(5, ttlSec);
+  lastTtlSec = Math.max(3, ttlSec);
   if (bubbleTimer) window.clearTimeout(bubbleTimer);
-  if (bubbleHovered || inputFocused) return;
+  if (bubbleHovered || petHovered || inputFocused || replyInput.value.trim()) return;
   bubbleTimer = window.setTimeout(() => {
-    if (!bubbleHovered && !inputFocused) {
+    if (!bubbleHovered && !petHovered && !inputFocused && !replyInput.value.trim()) {
       bubbleEl.classList.remove("show");
     }
   }, lastTtlSec * 1000);
 }
 
-function showBubble(title: string, text: string, ttlSec = 12, quote?: any) {
+function showBubble(title: string, text: string, ttlSec = 12, quote?: any, isReal = true) {
+  if (isReal) hasRealBubble = true;
   document.getElementById("b-title")!.textContent = title || "OnlyWhen";
   document.getElementById("b-text")!.textContent = text || "";
   if (quote && typeof quote === "object" && (quote.snippet || quote.context)) {
@@ -64,7 +67,7 @@ bubbleEl.addEventListener("mouseenter", () => {
 });
 bubbleEl.addEventListener("mouseleave", () => {
   bubbleHovered = false;
-  if (bubbleEl.classList.contains("show")) scheduleHide(6);
+  if (bubbleEl.classList.contains("show")) scheduleHide(3.5);
 });
 replyInput.addEventListener("focus", () => {
   inputFocused = true;
@@ -107,7 +110,20 @@ let startX = 0;
 let startY = 0;
 
 petBox.addEventListener("mouseenter", () => {
+  petHovered = true;
+  if (bubbleTimer) window.clearTimeout(bubbleTimer);
   if (!pointerDown && curState === "idle") playState("jumping", 1000);
+  if (!pointerDown && !bubbleEl.classList.contains("show")) {
+    if (hasRealBubble) {
+      bubbleEl.classList.add("show");
+    } else {
+      showBubble("OnlyWhen", "我在听，有什么想聊的或要我记下的？", 8, undefined, false);
+    }
+  }
+});
+petBox.addEventListener("mouseleave", () => {
+  petHovered = false;
+  if (bubbleEl.classList.contains("show")) scheduleHide(3.5);
 });
 petBox.addEventListener("mousedown", (e) => {
   if (e.button !== 0) return;

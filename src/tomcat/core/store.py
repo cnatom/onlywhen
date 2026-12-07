@@ -392,6 +392,29 @@ class Store:
             )
             return cur.rowcount > 0
 
+    def reopen_loop(self, key: str, *, now: float | None = None) -> bool:
+        ts = time.time() if now is None else now
+        with self.connect() as db:
+            cur = db.execute(
+                "UPDATE open_loops SET status='open', closed_at=NULL, snooze_until=NULL, updated=? WHERE id=?",
+                (ts, key),
+            )
+            return cur.rowcount > 0
+
+    def delete_loop(self, key: str) -> bool:
+        with self.connect() as db:
+            cur = db.execute("DELETE FROM open_loops WHERE id=?", (key,))
+            return cur.rowcount > 0
+
+    def list_closed_loops(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id, owner, who, what, due, source, status, created, updated, closed_at "
+                "FROM open_loops WHERE status='closed' ORDER BY COALESCE(closed_at, updated) DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
     def snooze_loop(self, key: str, hours: int, *, now: float | None = None) -> bool:
         ts = time.time() if now is None else now
         until = ts + max(1, min(168, int(hours))) * 3600
