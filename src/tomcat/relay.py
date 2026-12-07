@@ -143,7 +143,7 @@ class RelayClient:
         req = urllib.request.Request(
             url,
             data=json.dumps({"channel": channel, "envelope": env}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "User-Agent": "OnlyWhen/0.3"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
@@ -153,7 +153,7 @@ class RelayClient:
         if not self.relay_url:
             raise RuntimeError("relay_url is not configured")
         url = f"{self.relay_url}/room/{self.room_id}/poll?channel={channel}&since={since}"
-        req = urllib.request.Request(url, method="GET")
+        req = urllib.request.Request(url, headers={"User-Agent": "OnlyWhen/0.3"}, method="GET")
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         cursor = int(data.get("cursor") or since)
@@ -173,6 +173,7 @@ class RelayClient:
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
+                "User-Agent": "OnlyWhen/0.3",
                 "Authorization": f"Bearer {self.secret}",
             },
             method="POST",
