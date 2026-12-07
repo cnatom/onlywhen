@@ -1,0 +1,13 @@
+services:
+  onlywhen-fresh:
+    build:
+      context: ..
+      dockerfile: e2e/Dockerfile
+    container_name: onlywhen-fresh-sandbox
+    ports:
+      - "127.0.0.1:18899:18899"
+    environment:
+      - ONLYWHEN_HOME=/data/onlywhen-fresh
+      - ONLYWHEN_WEB_DIST=/app/web-dist
+      - ONLYWHEN_SANDBOX_MODE=1
+    restart: "no"

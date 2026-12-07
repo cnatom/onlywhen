@@ -1,7 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-const DEFAULT_SERVER = "http://127.0.0.1:18790";
+const DEFAULT_SERVER =
+  window.location.protocol.startsWith("http") && window.location.port !== "1420"
+    ? window.location.origin
+    : "http://127.0.0.1:18790";
 function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
 }

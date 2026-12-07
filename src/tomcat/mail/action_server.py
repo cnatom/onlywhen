@@ -653,6 +653,10 @@ def make_handler(
             return parsed if isinstance(parsed, dict) else {}
 
         def _require_local(self) -> bool:
+            import os as _os
+
+            if _os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1":
+                return True
             if not _is_direct_localhost(self):
                 self._send(403, render_page("仅限本机访问", "本地控制台禁止通过公网隧道访问。", ok=False))
                 return False
@@ -660,7 +664,9 @@ def make_handler(
 
         def _require_local_or_link(self) -> bool:
             """Allow direct localhost OR authenticated remote paired client (Bearer link_secret)."""
-            if _is_direct_localhost(self):
+            import os as _os
+
+            if _os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1" or _is_direct_localhost(self):
                 return True
             import hmac
 
@@ -1031,7 +1037,7 @@ def make_handler(
                     self.send_response(200)
                     self.send_header("Content-Type", "text/markdown; charset=utf-8")
                     self.send_header("Content-Length", str(len(data)))
-                    self._cors()
+                    self._cors_headers()
                     self.end_headers()
                     self.wfile.write(data)
                     return
@@ -1173,7 +1179,29 @@ def make_handler(
                     },
                 )
                 return
+            if path == "/favicon.ico":
+                self.send_response(204)
+                self.end_headers()
+                return
             if not path.startswith("/a/"):
+                import mimetypes as _mt
+                import os as _os
+
+                web_dist = _os.environ.get("ONLYWHEN_WEB_DIST", "").strip()
+                if web_dist:
+                    dist_root = Path(web_dist).resolve()
+                    rel = "index.html" if path in ("", "/") else path.lstrip("/")
+                    cand = (dist_root / rel).resolve()
+                    if str(cand).startswith(str(dist_root)) and cand.is_file():
+                        ctype, _ = _mt.guess_type(str(cand))
+                        data = cand.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", f"{ctype or 'application/octet-stream'}; charset=utf-8" if (ctype or "").startswith("text/") or ctype in ("application/javascript", "application/json") else (ctype or "application/octet-stream"))
+                        self.send_header("Content-Length", str(len(data)))
+                        self._cors_headers()
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
                 self._send(404, render_page("未找到页面", "路径无效。", ok=False))
                 return
             token = path[3:].strip("/")

@@ -103,7 +103,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--only-reply", action="store_true", help="Only watch reply mailbox")
 
     # action-server (Headless JSON/SSE API for OnlyWhen Tauri Desktop App & signed email buttons)
-    sub.add_parser("action-server", help="Run local Headless API & SSE server for OnlyWhen Desktop")
+    p_as = sub.add_parser("action-server", help="Run local Headless API & SSE server for OnlyWhen Desktop")
+    p_as.add_argument("--host", default="", help="Override bind host (e.g. 0.0.0.0)")
+    p_as.add_argument("--port", type=int, default=0, help="Override bind port (e.g. 18790)")
 
     # link (zero-Tailscale remote pairing & E2EE relay)
     p_link = sub.add_parser("link", help="Pair two machines (Brain + Companion/Pet) without Tailscale or open ports")
@@ -384,9 +386,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from tomcat.outputs.pet_out import get_pet_broker
         from tomcat.relay import RelayBridge, get_pairing
 
+        bind_host = (getattr(args, "host", "") or "").strip() or cfg.mail.action_host
+        bind_port = int(getattr(args, "port", 0) or 0) or cfg.mail.action_port
         server = serve_actions(
-            cfg.mail.action_host,
-            cfg.mail.action_port,
+            bind_host,
+            bind_port,
             orch.store,
             orch.tokens,
             reminders=orch.reminders,
@@ -400,7 +404,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             config=cfg,
             logger=orch.logger,
         )
-        local_base = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}"
+        local_base = f"http://127.0.0.1:{bind_port}"
         pairing = get_pairing(orch.store)
         if pairing and pairing.get("relay_url"):
             def _on_remote_event(ev_payload: dict[str, Any]) -> None:

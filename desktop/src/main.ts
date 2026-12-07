@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 
-const DEFAULT_SERVER = "http://127.0.0.1:18790";
+const DEFAULT_SERVER =
+  window.location.protocol.startsWith("http") && window.location.port !== "1420"
+    ? window.location.origin
+    : "http://127.0.0.1:18790";
 
 const ICONS = {
   mail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>`,
