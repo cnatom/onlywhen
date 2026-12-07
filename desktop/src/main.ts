@@ -2,6 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 
 const DEFAULT_SERVER = "http://127.0.0.1:18790";
 
+const ICONS = {
+  mail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>`,
+  chat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`,
+  cpu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>`,
+  globe: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+};
+
+let currentFilter: "active" | "silent" | "all" = "active";
+let cachedOverview: any = null;
+
 function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
 }
@@ -29,7 +39,7 @@ function toast(msg: string) {
   const el = document.getElementById("toast")!;
   el.textContent = msg;
   el.classList.add("show");
-  window.setTimeout(() => el.classList.remove("show"), 2200);
+  window.setTimeout(() => el.classList.remove("show"), 2000);
 }
 
 function esc(s: unknown): string {
@@ -38,16 +48,25 @@ function esc(s: unknown): string {
   );
 }
 
-// Sidebar tab switching
-document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
+// Topbar tab switching
+document.querySelectorAll<HTMLButtonElement>(".tab-pill").forEach((btn) => {
   btn.addEventListener("click", () => {
     const tab = btn.dataset.tab!;
-    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b === btn));
-    document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${tab}`));
+    document.querySelectorAll(".tab-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".pane").forEach((p) => p.classList.toggle("active", p.id === `pane-${tab}`));
   });
 });
 
-// Mode segmented control
+// Feed filter switching
+document.querySelectorAll<HTMLButtonElement>(".f-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    currentFilter = (btn.dataset.filter as any) || "active";
+    document.querySelectorAll(".f-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    if (cachedOverview) renderFeed(cachedOverview);
+  });
+});
+
+// Mode switch
 const modeSilent = document.getElementById("mode-silent")!;
 const modeComp = document.getElementById("mode-companion")!;
 async function setPetMode(mode: "silent" | "companion") {
@@ -55,9 +74,7 @@ async function setPetMode(mode: "silent" | "companion") {
     await api("/api/pet/mode", { mode });
     modeSilent.classList.toggle("active", mode === "silent");
     modeComp.classList.toggle("active", mode === "companion");
-    document.getElementById("status-title")!.textContent =
-      mode === "companion" ? "话痨陪聊中" : "正在安静守护";
-    toast(mode === "companion" ? "已切换到话痨模式" : "已切换到静默守护");
+    toast(mode === "companion" ? "已切至话痨模式" : "已切至静默模式");
   } catch (e: any) {
     toast(e.message);
   }
@@ -65,20 +82,139 @@ async function setPetMode(mode: "silent" | "companion") {
 modeSilent.addEventListener("click", () => setPetMode("silent"));
 modeComp.addEventListener("click", () => setPetMode("companion"));
 
-// Friendly labels for normal users
-const OUTPUT_LABELS: Record<string, { title: string; sub: string }> = {
-  pet: { title: "桌面小气泡", sub: "在屏幕角落弹出简短气泡提醒" },
-  email: { title: "邮箱提醒", sub: "将重要事项整理成邮件卡片发送" },
-  weixin: { title: "微信提醒", sub: "通过外部微信桥接发送消息" },
-  html: { title: "本地记录", sub: "保存所有重要记录供随时回看" },
-  telegram: { title: "Telegram", sub: "同步推送到 Telegram" },
-  webhook: { title: "Webhook", sub: "推送到自定义接口" },
-};
+// Pet window toggle button in topbar
+const petBtn = document.getElementById("btn-pet-toggle")!;
+invoke<boolean>("get_pet_visible")
+  .then((v) => petBtn.classList.toggle("active", v))
+  .catch(() => {});
+petBtn.addEventListener("click", async () => {
+  const next = !petBtn.classList.contains("active");
+  petBtn.classList.toggle("active", next);
+  try {
+    await invoke("set_pet_visible", { visible: next });
+  } catch {}
+});
 
-const INPUT_LABELS: Record<string, { title: string; sub: string }> = {
-  wechat: { title: "微信", sub: "监听微信新消息并沉淀长期记忆" },
-  email: { title: "邮箱", sub: "监听收件箱与你的邮件回复" },
-};
+// Modal for remote settings
+const modal = document.getElementById("modal-conn")!;
+const srvUrlIn = document.getElementById("srv-url") as HTMLInputElement;
+const srvTokIn = document.getElementById("srv-token") as HTMLInputElement;
+function openModal() {
+  srvUrlIn.value = getServerUrl();
+  srvTokIn.value = getServerToken();
+  modal.classList.add("open");
+}
+document.getElementById("btn-settings")!.addEventListener("click", openModal);
+document.getElementById("conn-chip")!.addEventListener("click", openModal);
+document.getElementById("btn-close-modal")!.addEventListener("click", () => modal.classList.remove("open"));
+modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+
+document.getElementById("btn-save-conn")!.addEventListener("click", () => {
+  localStorage.setItem("ow_server_url", srvUrlIn.value.trim() || DEFAULT_SERVER);
+  localStorage.setItem("ow_server_token", srvTokIn.value.trim());
+  modal.classList.remove("open");
+  toast("已保存连接");
+  loadAll();
+});
+document.getElementById("btn-reset-conn")!.addEventListener("click", () => {
+  localStorage.removeItem("ow_server_url");
+  localStorage.removeItem("ow_server_token");
+  modal.classList.remove("open");
+  toast("已恢复本机");
+  loadAll();
+});
+document.getElementById("btn-refresh")!.addEventListener("click", () => {
+  loadAll();
+  toast("已刷新");
+});
+
+function renderFeed(overview: any) {
+  const loops: any[] = overview.loops || [];
+  const decisions: any[] = overview.decisions || [];
+  const spoken = decisions.filter((d) => d.decision === "speak");
+  const silent = decisions.filter((d) => d.decision === "silent");
+
+  const activeCount = loops.length + spoken.length;
+  document.getElementById("badge-feed")!.textContent = String(activeCount);
+  document.getElementById("cnt-active")!.textContent = String(activeCount);
+  document.getElementById("cnt-silent")!.textContent = String(silent.length);
+  document.getElementById("cnt-all")!.textContent = String(loops.length + decisions.length);
+  document.getElementById("feed-summary")!.textContent = `filtered ${silent.length} · kept ${activeCount}`;
+
+  const rows: string[] = [];
+  if (currentFilter === "active" || currentFilter === "all") {
+    for (const l of loops) {
+      rows.push(`
+        <div class="sig-row">
+          <div class="sig-main">
+            <div class="sig-head">
+              <span class="tag blue">待办</span>
+              <span class="sig-title">${esc(l.what)}</span>
+            </div>
+            <div class="sig-desc">${esc(l.who || "我")}${l.due ? ` · 截止 ${esc(l.due)}` : ""}</div>
+          </div>
+          <div class="sig-acts">
+            <button class="btn sm primary" data-close-loop="${esc(l.id)}">完成</button>
+            <button class="btn sm" data-snooze-loop="${esc(l.id)}">明天</button>
+          </div>
+        </div>`);
+    }
+    for (const d of spoken) {
+      rows.push(`
+        <div class="sig-row">
+          <div class="sig-main">
+            <div class="sig-head">
+              <span class="tag ok">${esc(d.trigger_kind || "signal")}</span>
+              <span class="sig-title">${esc(d.message_subject || "重要提醒")}</span>
+            </div>
+            <div class="sig-desc">${esc(d.reason || "")}</div>
+          </div>
+          <div class="sig-acts">
+            <button class="btn sm" data-vote-id="${esc(d.id)}" data-vote="noisy">太吵</button>
+          </div>
+        </div>`);
+    }
+  }
+  if (currentFilter === "silent" || currentFilter === "all") {
+    for (const d of silent) {
+      rows.push(`
+        <div class="sig-row">
+          <div class="sig-main">
+            <div class="sig-head">
+              <span class="tag">已静默</span>
+              <span class="sig-title">${esc(d.message_subject || d.trigger_kind || "信号")}</span>
+            </div>
+            <div class="sig-desc">${esc(d.reason || "无需打扰，已沉淀入记忆")}</div>
+          </div>
+        </div>`);
+    }
+  }
+
+  const el = document.getElementById("feed-list")!;
+  el.innerHTML = rows.length ? rows.join("") : `<div class="empty">当前分类下暂无记录</div>`;
+
+  el.querySelectorAll<HTMLButtonElement>("[data-close-loop]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/api/loops/close", { id: b.dataset.closeLoop });
+      toast("已完成");
+      loadAll();
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>("[data-snooze-loop]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/api/loops/snooze", { id: b.dataset.snoozeLoop, hours: 24 });
+      toast("已延后 24h");
+      loadAll();
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>("[data-vote-id]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/api/decisions/feedback", { decision_id: b.dataset.voteId, vote: b.dataset.vote });
+      toast("已记录偏好");
+      loadAll();
+    })
+  );
+}
 
 async function loadAll() {
   const dot = document.getElementById("conn-dot")!;
@@ -93,178 +229,153 @@ async function loadAll() {
       api("/api/pet/pets"),
     ]);
 
+    cachedOverview = overview;
     dot.classList.add("ok");
     const link = overview.link || {};
     if (link.paired && link.role === "companion") {
-      lbl.textContent = "已连远程大脑（中继）";
+      lbl.textContent = "远程中继";
     } else if (isRemote) {
-      lbl.textContent = "远程电脑";
+      lbl.textContent = "远程直连";
     } else {
-      lbl.textContent = "本机运行";
+      lbl.textContent = "本机";
     }
 
     const mode = petMeta.mode === "companion" ? "companion" : "silent";
     modeSilent.classList.toggle("active", mode === "silent");
     modeComp.classList.toggle("active", mode === "companion");
-    document.getElementById("status-title")!.textContent =
-      mode === "companion" ? "话痨陪聊中" : "正在安静守护";
 
-    const decisions: any[] = overview.decisions || [];
-    const silentOnes = decisions.filter((d) => d.decision === "silent");
-    const spokenOnes = decisions.filter((d) => d.decision === "speak");
-    const loops: any[] = overview.loops || [];
+    renderFeed(overview);
 
-    document.getElementById("status-sub")!.textContent =
-      `已替你过滤 ${silentOnes.length} 条杂音，留出 ${loops.length + spokenOnes.length} 件值得看的事。`;
-    document.getElementById("silent-summary")!.textContent =
-      `查看替我挡掉的消息 (${silentOnes.length})`;
-
-    // Today cards (loops + spoken decisions)
-    const todayEl = document.getElementById("today-list")!;
-    const cards: string[] = [];
-    for (const l of loops) {
-      cards.push(`
-        <div class="signal-card">
-          <div class="signal-title">${esc(l.what)}</div>
-          <div class="signal-body">${esc(l.who ? `相关人：${l.who}` : "待办提醒")}${l.due ? ` · 截止 ${esc(l.due)}` : ""}</div>
-          <div class="signal-actions">
-            <button class="apple-btn primary" data-close-loop="${esc(l.id)}">已完成</button>
-            <button class="apple-btn" data-snooze-loop="${esc(l.id)}">明天再说</button>
-          </div>
-        </div>`);
-    }
-    for (const d of spokenOnes.slice(0, 8)) {
-      cards.push(`
-        <div class="signal-card">
-          <div class="signal-title">${esc(d.message_subject || "重要提醒")}</div>
-          <div class="signal-body">${esc(d.reason || "")}</div>
-          <div class="signal-actions">
-            <button class="apple-btn" data-vote-id="${esc(d.id)}" data-vote="helpful">有用</button>
-            <button class="apple-btn ghost" data-vote-id="${esc(d.id)}" data-vote="noisy">以后少提醒这类</button>
-          </div>
-        </div>`);
-    }
-    todayEl.innerHTML = cards.length
-      ? cards.join("")
-      : `<div class="empty-state">此刻一切安静，没有需要你操心的事。</div>`;
-
-    // Bind Today actions
-    todayEl.querySelectorAll<HTMLButtonElement>("[data-close-loop]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        await api("/api/loops/close", { id: b.dataset.closeLoop });
-        toast("已标记完成");
-        loadAll();
-      })
-    );
-    todayEl.querySelectorAll<HTMLButtonElement>("[data-snooze-loop]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        await api("/api/loops/snooze", { id: b.dataset.snoozeLoop, hours: 24 });
-        toast("已延后至明天");
-        loadAll();
-      })
-    );
-    todayEl.querySelectorAll<HTMLButtonElement>("[data-vote-id]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        await api("/api/decisions/feedback", { decision_id: b.dataset.voteId, vote: b.dataset.vote });
-        toast(b.dataset.vote === "noisy" ? "记住了，以后这类会更安静" : "感谢反馈");
-        loadAll();
-      })
-    );
-
-    // Silent disclosure list
-    const sEl = document.getElementById("silent-list")!;
-    sEl.innerHTML = silentOnes.length
-      ? silentOnes.slice(0, 15).map((d) => `
-          <div class="group-row">
-            <div>
-              <div class="row-title">${esc(d.message_subject || d.trigger_kind || "已静默")}</div>
-              <div class="row-sub">${esc(d.reason || "无需打扰")}</div>
-            </div>
-          </div>`).join("")
-      : `<div class="group-row"><div class="row-sub">暂无已过滤记录</div></div>`;
-
-    // Inputs
-    const inEl = document.getElementById("list-inputs")!;
-    inEl.innerHTML = (outsData.inputs || []).map((inp: any) => {
-      const meta = INPUT_LABELS[inp.name] || { title: inp.label || inp.name, sub: "外部输入源" };
+    // Inputs grid (CC Switch card style)
+    const inGrid = document.getElementById("grid-inputs")!;
+    inGrid.innerHTML = (outsData.inputs || []).map((inp: any) => {
+      const icon = inp.name === "email" ? ICONS.mail : ICONS.chat;
+      const title = inp.name === "email" ? "Email" : inp.name === "wechat" ? "WeChat" : inp.label || inp.name;
+      const sub = inp.name === "email" ? "IMAP 收件箱监听" : "本地微信桥接输入";
       return `
-        <div class="group-row">
-          <div>
-            <div class="row-title">${esc(meta.title)}</div>
-            <div class="row-sub">${esc(meta.sub)}</div>
+        <div class="card ${inp.enabled ? "active" : ""}">
+          <div class="card-top">
+            <div class="card-title-wrap">
+              <div class="card-icon">${icon}</div>
+              <div>
+                <div class="card-title">${esc(title)}</div>
+                <div class="card-sub">${esc(sub)}</div>
+              </div>
+            </div>
+            <label class="sw">
+              <input type="checkbox" data-in-sw="${esc(inp.name)}" ${inp.enabled ? "checked" : ""}>
+              <span class="sw-track"></span>
+            </label>
           </div>
-          <label class="apple-switch">
-            <input type="checkbox" data-in-sw="${esc(inp.name)}" ${inp.enabled ? "checked" : ""}>
-            <span class="apple-slider"></span>
-          </label>
+          <div class="card-foot">
+            <span class="tag blue">INPUT</span>
+            <span class="tag">${esc(inp.tier || "OFFICIAL")}</span>
+          </div>
         </div>`;
     }).join("");
-    inEl.querySelectorAll<HTMLInputElement>("[data-in-sw]").forEach((cb) =>
+    inGrid.querySelectorAll<HTMLInputElement>("[data-in-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
         await api("/api/inputs/toggle", { name: cb.dataset.inSw, enabled: cb.checked });
-        toast(cb.checked ? "已开启" : "已关闭");
+        loadAll();
       })
     );
 
-    // Outputs (show pet, email, weixin, html cleanly)
-    const outEl = document.getElementById("list-outputs")!;
-    const primaryNames = ["pet", "email", "weixin", "html"];
-    const sortedOuts = (outsData.outputs || [])
-      .filter((o: any) => primaryNames.includes(o.name) || o.configured)
-      .sort((a: any, b: any) => primaryNames.indexOf(a.name) - primaryNames.indexOf(b.name));
-    outEl.innerHTML = sortedOuts.map((o: any) => {
-      const meta = OUTPUT_LABELS[o.name] || { title: o.label, sub: "" };
+    // Outputs grid (CC Switch card style with inline Test button)
+    const outGrid = document.getElementById("grid-outputs")!;
+    const outOrder = ["pet", "email", "weixin", "html"];
+    const outMeta: Record<string, { title: string; sub: string; icon: string }> = {
+      pet: { title: "Desktop Pet", sub: "桌面白色小气泡", icon: ICONS.chat },
+      email: { title: "Email", sub: "SMTP 卡片邮件", icon: ICONS.mail },
+      weixin: { title: "WeChat", sub: "外部微信发送", icon: ICONS.chat },
+      html: { title: "HTML Feed", sub: "本地静态记录流", icon: ICONS.globe },
+    };
+    const outs = (outsData.outputs || [])
+      .filter((o: any) => outOrder.includes(o.name) || o.configured)
+      .sort((a: any, b: any) => outOrder.indexOf(a.name) - outOrder.indexOf(b.name));
+    outGrid.innerHTML = outs.map((o: any) => {
+      const m = outMeta[o.name] || { title: o.label, sub: o.name, icon: ICONS.globe };
       return `
-        <div class="group-row">
-          <div>
-            <div class="row-title">${esc(meta.title)}</div>
-            <div class="row-sub">${esc(meta.sub)}</div>
+        <div class="card ${o.enabled ? "active" : ""}">
+          <div class="card-top">
+            <div class="card-title-wrap">
+              <div class="card-icon">${m.icon}</div>
+              <div>
+                <div class="card-title">${esc(m.title)}</div>
+                <div class="card-sub">${esc(m.sub)}</div>
+              </div>
+            </div>
+            <label class="sw">
+              <input type="checkbox" data-out-sw="${esc(o.name)}" ${o.enabled ? "checked" : ""}>
+              <span class="sw-track"></span>
+            </label>
           </div>
-          <label class="apple-switch">
-            <input type="checkbox" data-out-sw="${esc(o.name)}" ${o.enabled ? "checked" : ""}>
-            <span class="apple-slider"></span>
-          </label>
+          <div class="card-foot">
+            <span class="tag ${o.configured ? "ok" : ""}">${o.configured ? "已就绪" : "未配置"}</span>
+            ${o.configured ? `<button class="btn sm" data-out-test="${esc(o.name)}">测试</button>` : `<span class="tag">OUTPUT</span>`}
+          </div>
         </div>`;
     }).join("");
-    outEl.querySelectorAll<HTMLInputElement>("[data-out-sw]").forEach((cb) =>
+    outGrid.querySelectorAll<HTMLInputElement>("[data-out-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
         await api("/api/outputs/toggle", { name: cb.dataset.outSw, enabled: cb.checked });
         if (cb.dataset.outSw === "pet") {
+          petBtn.classList.toggle("active", cb.checked);
           try { await invoke("set_pet_visible", { visible: cb.checked }); } catch {}
         }
-        toast(cb.checked ? "已开启" : "已关闭");
+        loadAll();
+      })
+    );
+    outGrid.querySelectorAll<HTMLButtonElement>("[data-out-test]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        try {
+          await api("/api/outputs/test", { name: b.dataset.outTest });
+          toast("已发送测试信号");
+        } catch (e: any) {
+          toast(e.message);
+        }
       })
     );
 
-    // Harnesses (human-friendly brain picker)
-    const harEl = document.getElementById("list-harnesses")!;
-    harEl.innerHTML = (harData.harnesses || []).map((h: any) => {
+    // Brain / Harness cards (CC Switch Provider Card pattern)
+    document.getElementById("brain-active-lbl")!.textContent = `active: ${harData.active}`;
+    const harGrid = document.getElementById("grid-harnesses")!;
+    harGrid.innerHTML = (harData.harnesses || []).map((h: any) => {
       const active = h.name === harData.active;
-      const status = h.installed ? (h.authenticated ? "已就绪" : "需要登录") : "未安装";
+      const ready = h.installed && h.authenticated;
       return `
-        <div class="group-row" style="cursor:pointer;" data-use-har="${esc(h.name)}">
-          <div>
-            <div class="row-title">${esc(h.label)}</div>
-            <div class="row-sub">${esc(status)}</div>
+        <div class="card ${active ? "active" : ""}">
+          <div class="card-top">
+            <div class="card-title-wrap">
+              <div class="card-icon">${ICONS.cpu}</div>
+              <div>
+                <div class="card-title">${esc(h.label)}</div>
+                <div class="card-sub">${esc(h.version || h.detail)}</div>
+              </div>
+            </div>
+            <span class="tag ${active ? "blue" : ready ? "ok" : "warn"}">${active ? "使用中" : ready ? "已就绪" : "未就绪"}</span>
           </div>
-          <div>${active ? '<span class="check-mark">✓</span>' : ""}</div>
+          <div class="card-foot">
+            <span class="tag">${esc(h.name)}</span>
+            ${active ? `<span class="tag blue">默认大脑</span>` : `<button class="btn sm primary" data-use-har="${esc(h.name)}">切换使用</button>`}
+          </div>
         </div>`;
     }).join("");
-    harEl.querySelectorAll<HTMLElement>("[data-use-har]").forEach((row) =>
-      row.addEventListener("click", async () => {
-        await api("/api/harnesses/use", { provider: row.dataset.useHar });
-        toast("已切换判断大脑");
+    harGrid.querySelectorAll<HTMLButtonElement>("[data-use-har]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        await api("/api/harnesses/use", { provider: b.dataset.useHar });
+        toast(`已切换至 ${b.dataset.useHar}`);
         loadAll();
       })
     );
 
     // Memory
-    (document.getElementById("mem-text") as HTMLTextAreaElement).value = overview.memory || "";
+    const memStr = overview.memory || "";
+    const memEl = document.getElementById("mem-text") as HTMLTextAreaElement;
+    if (document.activeElement !== memEl) memEl.value = memStr;
+    document.getElementById("mem-chars")!.textContent = String(memStr.length);
   } catch {
     dot.classList.remove("ok");
-    lbl.textContent = "未连接到后台服务";
-    document.getElementById("status-sub")!.textContent =
-      "请确认本机 OnlyWhen 后台已启动（owhen action-server），或在「记忆与设置」中配置远程地址。";
+    lbl.textContent = "未连接";
   }
 }
 
@@ -272,38 +383,11 @@ document.getElementById("btn-save-mem")!.addEventListener("click", async () => {
   try {
     const content = (document.getElementById("mem-text") as HTMLTextAreaElement).value;
     await api("/api/memory", { content });
-    toast("已保存记忆");
+    toast("已保存");
+    loadAll();
   } catch (e: any) {
     toast(e.message);
   }
-});
-
-// Pet window toggle
-const petToggle = document.getElementById("toggle-pet-win") as HTMLInputElement;
-invoke<boolean>("get_pet_visible").then((v) => { petToggle.checked = v; }).catch(() => {});
-petToggle.addEventListener("change", () => {
-  invoke("set_pet_visible", { visible: petToggle.checked }).catch(() => {});
-});
-
-// Remote connection settings
-const srvUrlInput = document.getElementById("srv-url") as HTMLInputElement;
-const srvTokInput = document.getElementById("srv-token") as HTMLInputElement;
-srvUrlInput.value = getServerUrl();
-srvTokInput.value = getServerToken();
-
-document.getElementById("btn-save-conn")!.addEventListener("click", () => {
-  localStorage.setItem("ow_server_url", srvUrlInput.value.trim() || DEFAULT_SERVER);
-  localStorage.setItem("ow_server_token", srvTokInput.value.trim());
-  toast("已保存连接地址");
-  loadAll();
-});
-document.getElementById("btn-reset-conn")!.addEventListener("click", () => {
-  localStorage.removeItem("ow_server_url");
-  localStorage.removeItem("ow_server_token");
-  srvUrlInput.value = DEFAULT_SERVER;
-  srvTokInput.value = "";
-  toast("已恢复本机连接");
-  loadAll();
 });
 
 loadAll();
