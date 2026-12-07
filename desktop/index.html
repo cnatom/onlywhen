@@ -100,13 +100,12 @@
         </div>
       </section>
 
-      <!-- 3. 引擎 (Harnesses) -->
-      <section class="pane" id="pane-brain">
-        <div class="subbar">
-          <div class="section-cap" style="margin:0;">本地已接入的判断引擎（点击即切换）</div>
-          <div class="subbar-meta" id="brain-active-lbl"></div>
+      <!-- 3. 引擎 (Master-Detail: Left Engine List + Bottom Add Engine + Right T3 Code Model Picker / CC Switch Presets) -->
+      <section class="pane pane-split" id="pane-brain">
+        <div class="md-layout">
+          <aside class="md-sidebar" id="eng-sidebar"></aside>
+          <div class="md-detail" id="eng-detail"></div>
         </div>
-        <div class="card-grid" id="grid-harnesses"></div>
       </section>
 
       <!-- 4. 记忆 -->

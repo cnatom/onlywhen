@@ -418,6 +418,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "loop_snooze": "/api/loops/snooze",
                     "wechat_account_save": "/api/plugins/wechat/accounts/save",
                     "wechat_account_delete": "/api/plugins/wechat/accounts/delete",
+                    "harness_use": "/api/harnesses/use",
+                    "harness_model": "/api/harnesses/model",
+                    "harness_add": "/api/harnesses/add",
+                    "harness_delete": "/api/harnesses/delete",
                 }
                 ctrl = str(ev_payload.get("_control") or "")
                 endpoint = ctrl_routes.get(ctrl, "/api/events/ingest")
@@ -486,6 +490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                         "focus": snap.get("focus") or {},
                                         "channels": snap.get("channels") or {},
                                         "pet_messages": (snap.get("pet_messages") or [])[-60:],
+                                        "harnesses": snap.get("harnesses"),
                                     },
                                 },
                             )

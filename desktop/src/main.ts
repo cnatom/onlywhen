@@ -22,17 +22,21 @@ let activeLinkSubTab: "join" | "init" | "direct" = "join";
 
 let cachedOverview: any = null;
 let cachedOutsData: any = null;
+let cachedHarnesses: any = null;
 let cachedPetMode: "silent" | "companion" = "silent";
 let cachedPetVisible = true;
 let cachedEmailCfg: any = null;
 let petMessages: any[] = [];
 let petThinking = false;
 let pendingReplyQuote: any = null;
+let pendingImages: string[] = [];
 let chatStream: EventSource | null = null;
 let marketplaceCache: any[] | null = null;
 let marketplaceQuery = "";
 let marketplaceCat = "全部";
 let selectedMarketPluginId = "";
+let activeEngineId = "";
+let addEnginePresetId = "bailian";
 
 function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
@@ -100,9 +104,10 @@ function switchView(tab: string) {
   document.querySelectorAll<HTMLElement>(".pane").forEach((p) =>
     p.classList.toggle("active", p.id === `pane-${tab}`)
   );
-  stageEl.classList.toggle("split-mode", tab === "feed" || tab === "switches" || tab === "settings");
+  stageEl.classList.toggle("split-mode", tab === "feed" || tab === "switches" || tab === "brain" || tab === "settings");
   if (tab === "settings") renderSettingsDetail();
   if (tab === "switches" && cachedOutsData) renderChannelsView(cachedOutsData);
+  if (tab === "brain" && cachedHarnesses) renderEnginesView(cachedHarnesses);
   if (tab === "feed" && cachedOverview) renderFeed(cachedOverview);
 }
 
@@ -219,6 +224,61 @@ function mergePetMessages(incoming: any[]) {
 
 const ICON_COPY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const ICON_REPLY = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>`;
+const ICON_IMAGE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`;
+
+function compressImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读取图片失败"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result || ""));
+      img.onload = () => {
+        const maxSide = 1280;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxSide || h > maxSide) {
+          const scale = maxSide / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(String(reader.result || ""));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function canSendImagesNow(): boolean {
+  return Boolean(cachedHarnesses?.active_vision);
+}
+
+async function attachImageFiles(files: FileList | File[]) {
+  if (!canSendImagesNow()) {
+    const lbl = cachedHarnesses?.active_label || "当前引擎";
+    toast(`当前引擎「${lbl}」为纯文本模型，不支持看图，请在「引擎」中切换多模态模型`);
+    return;
+  }
+  const arr = Array.from(files).filter((f) => f.type.startsWith("image/"));
+  if (!arr.length) return;
+  for (const f of arr.slice(0, 4 - pendingImages.length)) {
+    try {
+      const uri = await compressImageFile(f);
+      if (uri) pendingImages.push(uri);
+    } catch {}
+  }
+  updatePetChatDynamic(false);
+}
 
 function renderQuoteCard(q: any): string {
   if (!q || typeof q !== "object" || (!q.snippet && !q.context)) return "";
@@ -229,17 +289,31 @@ function renderQuoteCard(q: any): string {
   </div>`;
 }
 
-function renderPetChat(scrollToBottom = false) {
-  const detail = document.getElementById("feed-detail")!;
-  const existingInput = detail.querySelector<HTMLTextAreaElement>("#chat-input");
-  const draftText = existingInput ? existingInput.value : "";
-  const wasFocused = existingInput && document.activeElement === existingInput;
+function renderMsgImages(imgs: any[]): string {
+  if (!Array.isArray(imgs) || !imgs.length) return "";
+  const base = getServerUrl();
+  return `<div class="msg-images">${imgs
+    .map((u) => {
+      const src = String(u).startsWith("data:") || String(u).startsWith("http") ? String(u) : `${base}${u}`;
+      return `<img class="msg-img" src="${esc(src)}" alt="图片">`;
+    })
+    .join("")}</div>`;
+}
+
+function updatePetChatDynamic(scrollToBottom = false) {
+  const thread = document.getElementById("chat-thread");
+  const quoteSlot = document.getElementById("reply-quote-slot");
+  const imgSlot = document.getElementById("img-strip-slot");
+  const visBar = document.getElementById("chat-vision-bar");
+  const imgBtn = document.getElementById("btn-chat-img");
+  if (!thread || !quoteSlot || !imgSlot || !visBar) return;
 
   const msgHtml = petMessages.length
     ? petMessages
         .map((m) => {
           const tStr = fmtTime(Number(m.ts || 0));
           const quoteHtml = renderQuoteCard(m.quote);
+          const imgsHtml = renderMsgImages(m.images || []);
           const actsHtml = `<div class="msg-actions">
             <button class="msg-act-btn" data-copy-msg="${esc(m.id)}" type="button" title="复制">${ICON_COPY}<span>复制</span></button>
             <button class="msg-act-btn" data-quote-msg="${esc(m.id)}" type="button" title="引用回复">${ICON_REPLY}<span>引用</span></button>
@@ -248,6 +322,7 @@ function renderPetChat(scrollToBottom = false) {
             return `<div class="msg-row user">
               <div class="msg-user-wrap">
                 ${quoteHtml}
+                ${imgsHtml}
                 <div class="msg-user-bubble">${esc(m.text)}</div>
                 <div class="msg-foot">${actsHtml}${tStr ? `<span class="msg-meta">${esc(tStr)}</span>` : ""}</div>
               </div>
@@ -256,6 +331,7 @@ function renderPetChat(scrollToBottom = false) {
           return `<div class="msg-row pet">
             <div class="msg-pet-wrap">
               ${quoteHtml}
+              ${imgsHtml}
               <div class="msg-pet-text">${esc(m.text)}</div>
               <div class="msg-foot">${tStr ? `<span class="msg-meta">${esc(tStr)}</span>` : ""}${actsHtml}</div>
             </div>
@@ -264,42 +340,16 @@ function renderPetChat(scrollToBottom = false) {
         .join("")
     : `<div class="chat-empty">
         <div class="chat-empty-title">和你的桌面宠物聊聊</div>
-        <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息或直接回复悬浮气泡。</div>
+        <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息、粘贴截图或直接回复悬浮气泡。</div>
       </div>`;
 
   const thinkingHtml = petThinking ? `<div class="msg-row pet"><div class="msg-thinking">思考中…</div></div>` : "";
-  const pendingQuoteHtml = pendingReplyQuote
-    ? `<div class="reply-quote-bar">
-        <span class="reply-quote-text">↳ 引用 ${esc(pendingReplyQuote.source_label || "消息")}：${esc(pendingReplyQuote.snippet || "")}</span>
-        <button class="reply-quote-close" id="btn-cancel-quote" type="button" title="取消引用">×</button>
-      </div>`
-    : "";
+  thread.innerHTML = `${msgHtml}${thinkingHtml}`;
 
-  detail.innerHTML = `
-    <div class="chat-shell">
-      <div class="chat-scroll" id="chat-scroll">
-        <div class="chat-thread">
-          ${msgHtml}
-          ${thinkingHtml}
-        </div>
-      </div>
-      <div class="chat-composer-wrap">
-        ${pendingQuoteHtml}
-        <form class="chat-composer" id="chat-form">
-          <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
-          <button class="chat-send-btn" type="submit" title="发送">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-          </button>
-        </form>
-      </div>
-    </div>
-  `;
-
-  detail.querySelectorAll<HTMLElement>(".quote-card").forEach((card) =>
+  thread.querySelectorAll<HTMLElement>(".quote-card").forEach((card) =>
     card.addEventListener("click", () => card.classList.toggle("expanded"))
   );
-
-  detail.querySelectorAll<HTMLButtonElement>("[data-copy-msg]").forEach((btn) =>
+  thread.querySelectorAll<HTMLButtonElement>("[data-copy-msg]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const m = petMessages.find((x) => String(x.id) === btn.dataset.copyMsg);
       if (m?.text) {
@@ -308,8 +358,7 @@ function renderPetChat(scrollToBottom = false) {
       }
     })
   );
-
-  detail.querySelectorAll<HTMLButtonElement>("[data-quote-msg]").forEach((btn) =>
+  thread.querySelectorAll<HTMLButtonElement>("[data-quote-msg]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const m = petMessages.find((x) => String(x.id) === btn.dataset.quoteMsg);
       if (!m) return;
@@ -320,57 +369,180 @@ function renderPetChat(scrollToBottom = false) {
         sender: "",
         snippet: String(m.text || "").slice(0, 240),
       };
-      renderPetChat(false);
+      updatePetChatDynamic(false);
       document.getElementById("chat-input")?.focus();
     })
   );
 
+  quoteSlot.innerHTML = pendingReplyQuote
+    ? `<div class="reply-quote-bar">
+        <span class="reply-quote-text">↳ 引用 ${esc(pendingReplyQuote.source_label || "消息")}：${esc(pendingReplyQuote.snippet || "")}</span>
+        <button class="reply-quote-close" id="btn-cancel-quote" type="button" title="取消引用">×</button>
+      </div>`
+    : "";
   document.getElementById("btn-cancel-quote")?.addEventListener("click", () => {
     pendingReplyQuote = null;
-    renderPetChat(false);
+    updatePetChatDynamic(false);
     document.getElementById("chat-input")?.focus();
   });
 
-  const input = document.getElementById("chat-input") as HTMLTextAreaElement;
-  if (draftText) input.value = draftText;
-  if (wasFocused) input.focus();
+  imgSlot.innerHTML = pendingImages.length
+    ? `<div class="img-strip">${pendingImages
+        .map(
+          (u, idx) => `<div class="img-thumb-wrap">
+            <img src="${esc(u)}" alt="待发送图片">
+            <button class="img-thumb-del" data-rm-img="${idx}" type="button">×</button>
+          </div>`
+        )
+        .join("")}</div>`
+    : "";
+  imgSlot.querySelectorAll<HTMLButtonElement>("[data-rm-img]").forEach((b) =>
+    b.addEventListener("click", () => {
+      pendingImages.splice(Number(b.dataset.rmImg), 1);
+      updatePetChatDynamic(false);
+    })
+  );
 
-  const submitReply = async () => {
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = "";
-    const quoteToSend = pendingReplyQuote;
-    pendingReplyQuote = null;
-    const optId = `pm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    mergePetMessages([{ id: optId, role: "user", text, quote: quoteToSend, ts: Date.now() / 1000 }]);
-    petThinking = true;
-    renderPetChat(true);
-    try {
-      const body: Record<string, unknown> = { text, msg_id: optId };
-      if (quoteToSend) body.quote = quoteToSend;
-      await api("/api/pet/reply", body);
-    } catch (e: any) {
-      petThinking = false;
-      toast(e.message);
-      renderPetChat(true);
+  const visOk = canSendImagesNow();
+  imgBtn?.classList.toggle("disabled", !visOk);
+  if (imgBtn) {
+    imgBtn.title = visOk ? "添加图片（也支持 Cmd+V 粘贴或拖入）" : "当前引擎为纯文本模型，不支持发图";
+  }
+  const activeLbl = cachedHarnesses?.active_label || "默认引擎";
+  const activeModel = cachedHarnesses?.active_model || "";
+  const activeType = cachedHarnesses?.active_model_type || (visOk ? "多模态" : "纯文本");
+  visBar.innerHTML = `
+    <span>当前引擎：${esc(activeLbl)}${activeModel ? ` · ${esc(activeModel)}` : ""}（${esc(activeType)}）</span>
+    ${
+      visOk
+        ? `<span>支持直接发图 / Cmd+V 粘贴</span>`
+        : `<button class="chat-vision-link" id="btn-jump-engine" type="button">不支持看图 · 去切换模型 →</button>`
     }
-  };
+  `;
+  document.getElementById("btn-jump-engine")?.addEventListener("click", () => switchView("brain"));
 
-  document.getElementById("chat-form")!.addEventListener("submit", (e) => {
-    e.preventDefault();
-    submitReply();
-  });
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      submitReply();
-    }
-  });
-
-  if (scrollToBottom || petMessages.length > 0) {
+  if (scrollToBottom) {
     const sc = document.getElementById("chat-scroll");
     if (sc) sc.scrollTop = sc.scrollHeight;
   }
+}
+
+function renderPetChat(scrollToBottom = false) {
+  const detail = document.getElementById("feed-detail")!;
+  // Mount chat shell ONCE so 15s background polling NEVER destroys #chat-input or steals focus!
+  if (!detail.querySelector("#chat-shell-root")) {
+    detail.innerHTML = `
+      <div class="chat-shell" id="chat-shell-root">
+        <div class="chat-scroll" id="chat-scroll">
+          <div class="chat-thread" id="chat-thread"></div>
+        </div>
+        <div class="chat-composer-wrap">
+          <div id="reply-quote-slot"></div>
+          <div id="img-strip-slot"></div>
+          <form class="chat-composer" id="chat-form">
+            <input type="file" id="chat-file-in" accept="image/*" multiple style="display:none;">
+            <button class="chat-img-btn" id="btn-chat-img" type="button" title="添加图片">${ICON_IMAGE}</button>
+            <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button class="chat-send-btn" type="submit" title="发送">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </form>
+          <div class="chat-vision-hint" id="chat-vision-bar"></div>
+        </div>
+      </div>
+    `;
+
+    const input = document.getElementById("chat-input") as HTMLTextAreaElement;
+    const fileIn = document.getElementById("chat-file-in") as HTMLInputElement;
+    const shell = document.getElementById("chat-shell-root")!;
+
+    document.getElementById("btn-chat-img")!.addEventListener("click", () => {
+      if (!canSendImagesNow()) {
+        const lbl = cachedHarnesses?.active_label || "当前引擎";
+        toast(`当前引擎「${lbl}」为纯文本模型，不支持看图，请在「引擎」中切换多模态模型`);
+        return;
+      }
+      fileIn.click();
+    });
+    fileIn.addEventListener("change", () => {
+      if (fileIn.files && fileIn.files.length) {
+        attachImageFiles(fileIn.files);
+        fileIn.value = "";
+      }
+    });
+    input.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imgs: File[] = [];
+      for (const it of Array.from(items)) {
+        if (it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) imgs.push(f);
+        }
+      }
+      if (imgs.length) {
+        e.preventDefault();
+        attachImageFiles(imgs);
+      }
+    });
+    shell.addEventListener("dragover", (e) => e.preventDefault());
+    shell.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer?.files?.length) attachImageFiles(e.dataTransfer.files);
+    });
+
+    const submitReply = async () => {
+      const text = input.value.trim();
+      if (!text && !pendingImages.length) return;
+      if (pendingImages.length && !canSendImagesNow()) {
+        toast("当前模型不支持看图，请先在「引擎」中切换多模态模型");
+        return;
+      }
+      input.value = "";
+      const quoteToSend = pendingReplyQuote;
+      const imgsToSend = [...pendingImages];
+      pendingReplyQuote = null;
+      pendingImages = [];
+      const optId = `pm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      mergePetMessages([
+        {
+          id: optId,
+          role: "user",
+          text: text || "（发送了图片）",
+          quote: quoteToSend,
+          images: imgsToSend,
+          ts: Date.now() / 1000,
+        },
+      ]);
+      petThinking = true;
+      updatePetChatDynamic(true);
+      try {
+        const body: Record<string, unknown> = { text, msg_id: optId };
+        if (quoteToSend) body.quote = quoteToSend;
+        if (imgsToSend.length) body.images = imgsToSend;
+        await api("/api/pet/reply", body);
+      } catch (e: any) {
+        petThinking = false;
+        toast(e.message);
+        updatePetChatDynamic(true);
+      }
+    };
+
+    document.getElementById("chat-form")!.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitReply();
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitReply();
+      }
+    });
+    updatePetChatDynamic(true);
+    return;
+  }
+
+  updatePetChatDynamic(scrollToBottom);
 }
 
 function connectPetChatStream() {
@@ -1571,6 +1743,449 @@ function renderSettingsDetail() {
 }
 
 // =========================================================================
+// 3.5 引擎 (Master-Detail: Left Engine List + Bottom Add Engine + Right T3 Code Model Picker)
+// =========================================================================
+function renderEnginesView(harData: any) {
+  const list: any[] = harData.harnesses || [];
+  const active = String(harData.active || "");
+  const sidebar = document.getElementById("eng-sidebar")!;
+
+  if (
+    !activeEngineId ||
+    (activeEngineId !== "__add_engine__" && !list.some((x) => x.name === activeEngineId))
+  ) {
+    activeEngineId = active || list[0]?.name || "__add_engine__";
+  }
+
+  const apiItems = list.filter((h) => h.kind === "api");
+  const cliItems = list.filter((h) => h.kind !== "api");
+
+  const mkRow = (h: any) => {
+    const isAct = h.name === active;
+    const ready = h.installed && h.authenticated;
+    const dotCls = isAct ? "online" : ready ? "idle" : "off";
+    return `<button class="md-item ${activeEngineId === h.name ? "active" : ""}" data-eng-id="${esc(h.name)}" type="button">
+      <span class="md-icon">${ICONS.cpu}</span>
+      <span class="md-label">${esc(h.label)}</span>
+      <span class="md-dot ${dotCls}" title="${isAct ? "当前使用" : ready ? "已就绪" : "未就绪"}"></span>
+    </button>`;
+  };
+
+  sidebar.innerHTML = `
+    <div class="md-head">引擎</div>
+    <div class="md-group">直连模型 API</div>
+    ${apiItems.map(mkRow).join("")}
+    <div class="md-group">本地 CLI 引擎</div>
+    ${cliItems.map(mkRow).join("")}
+    <div class="md-sidebar-foot">
+      <button class="md-add-btn ${activeEngineId === "__add_engine__" ? "active" : ""}" id="btn-open-add-engine" type="button">
+        <span>+ 添加引擎</span>
+      </button>
+    </div>
+  `;
+
+  sidebar.querySelectorAll<HTMLButtonElement>("[data-eng-id]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      activeEngineId = btn.dataset.engId!;
+      renderEnginesView(harData);
+    })
+  );
+  document.getElementById("btn-open-add-engine")?.addEventListener("click", () => {
+    activeEngineId = "__add_engine__";
+    renderEnginesView(harData);
+  });
+
+  renderEngineDetail(harData);
+}
+
+function renderEngineDetail(harData: any) {
+  const detail = document.getElementById("eng-detail")!;
+  const list: any[] = harData.harnesses || [];
+  const presets: any[] = harData.presets || [];
+
+  // Add Engine (CC Switch style presets + CLI 1-click install)
+  if (activeEngineId === "__add_engine__") {
+    const picked = presets.find((p) => p.id === addEnginePresetId) || presets[0] || {};
+    const uninstalledClis = list.filter((h) => h.kind === "cli" && h.can_install);
+
+    detail.innerHTML = `
+      <div class="detail-page">
+        <div class="detail-head" style="margin-bottom:16px;">
+          <div>
+            <div class="detail-title">添加引擎</div>
+            <div class="detail-sub">参考 CC Switch 预设流，添加任意 OpenAI 兼容模型接口，或一键安装本地 CLI 引擎</div>
+          </div>
+        </div>
+
+        <div class="detail-sec" style="margin-top:0;">
+          <div class="detail-sec-head">选择 API 服务商预设</div>
+          <div class="mkt-grid" style="margin-top:10px;">
+            ${presets
+              .map(
+                (p) => `<div class="mkt-card ${p.id === picked.id ? "active" : ""}" style="${
+                  p.id === picked.id ? "border-color:var(--accent-border);background:var(--accent-soft);" : ""
+                }" data-eng-preset="${esc(p.id)}">
+                  <div class="mkt-card-top">
+                    <div>
+                      <div class="mkt-card-name">${esc(p.label)}</div>
+                      <div class="mkt-card-tag">${esc(p.tagline)}</div>
+                    </div>
+                    <span class="tag ${p.supports_vision ? "ok" : ""}">${p.supports_vision ? "支持看图" : "纯文本"}</span>
+                  </div>
+                </div>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="detail-sec">
+          <div class="detail-sec-head">填写连接配置（${esc(picked.label || "自定义")}）</div>
+          <div class="form-block">
+            <div class="form-row-2">
+              <div>
+                <div class="field-lbl">显示名称</div>
+                <input class="field-in" id="add-eng-label" value="${esc(picked.label || "")}" placeholder="如：百炼视觉模型">
+              </div>
+              <div>
+                <div class="field-lbl">模型名称</div>
+                <input class="field-in" id="add-eng-model" value="${esc(picked.default_model || "")}" placeholder="如：qwen-vl-max / gpt-4o-mini">
+              </div>
+            </div>
+            <div>
+              <div class="field-lbl">Base URL（OpenAI 兼容接口地址）</div>
+              <input class="field-in" id="add-eng-url" value="${esc(picked.base_url || "")}" placeholder="https://api.openai.com/v1">
+            </div>
+            <div>
+              <div class="field-lbl">API Key</div>
+              <input class="field-in" id="add-eng-key" type="password" placeholder="sk-...">
+            </div>
+            <div class="kv-row" style="padding:8px 0;">
+              <div class="kv-left">
+                <div class="kv-name">支持图片输入（多模态视觉）</div>
+                <div class="kv-desc">开启后允许在宠物对话中直接粘贴或上传图片发给该模型</div>
+              </div>
+              <label class="sw">
+                <input type="checkbox" id="add-eng-vis" ${picked.supports_vision ? "checked" : ""}>
+                <span class="sw-track"></span>
+              </label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button class="btn" id="btn-add-eng-test" type="button">测试连通</button>
+              <button class="btn primary" id="btn-add-eng-save" type="button">添加并启用</button>
+            </div>
+            <div class="probe-out" id="add-eng-probe"></div>
+          </div>
+        </div>
+
+        ${
+          uninstalledClis.length
+            ? `<div class="detail-sec">
+                <div class="detail-sec-head">本地 CLI 引擎一键安装</div>
+                ${uninstalledClis
+                  .map(
+                    (c) => `<div class="kv-row">
+                      <div class="kv-left">
+                        <div class="kv-name">${esc(c.label)} <span class="tag ${c.installed ? "ok" : ""}">${c.installed ? "已安装" : "未安装"}</span></div>
+                        <div class="kv-desc">${esc(c.tagline)} · <code>${esc(c.install_hint)}</code></div>
+                      </div>
+                      <div class="kv-right">
+                        ${
+                          c.installed
+                            ? `<button class="btn sm" data-goto-eng="${esc(c.name)}" type="button">去配置</button>`
+                            : `<button class="btn sm primary" data-inst-cli="${esc(c.name)}" type="button">一键安装</button>`
+                        }
+                      </div>
+                    </div>`
+                  )
+                  .join("")}
+                <div class="probe-out" id="cli-inst-out"></div>
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+
+    detail.querySelectorAll<HTMLElement>("[data-eng-preset]").forEach((card) =>
+      card.addEventListener("click", () => {
+        addEnginePresetId = card.dataset.engPreset || "custom";
+        renderEngineDetail(harData);
+      })
+    );
+    detail.querySelectorAll<HTMLButtonElement>("[data-goto-eng]").forEach((b) =>
+      b.addEventListener("click", () => {
+        activeEngineId = b.dataset.gotoEng!;
+        renderEnginesView(harData);
+      })
+    );
+    detail.querySelectorAll<HTMLButtonElement>("[data-inst-cli]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const name = b.dataset.instCli!;
+        const outEl = document.getElementById("cli-inst-out")!;
+        b.disabled = true;
+        b.textContent = "安装中…";
+        outEl.className = "probe-out";
+        outEl.textContent = `正在安装 ${name}…`;
+        try {
+          const res = await api("/api/harnesses/install", { name });
+          outEl.className = "probe-out ok";
+          outEl.textContent = `✓ ${res.message || "安装成功"}\n${res.output || ""}`;
+          toast(`${name} 安装成功`);
+          await loadAll();
+        } catch (e: any) {
+          outEl.className = "probe-out err";
+          outEl.textContent = e.message;
+          b.disabled = false;
+          b.textContent = "一键安装";
+        }
+      })
+    );
+
+    document.getElementById("btn-add-eng-test")?.addEventListener("click", async () => {
+      const probe = document.getElementById("add-eng-probe")!;
+      probe.className = "probe-out";
+      probe.textContent = "正在测试模型连通性…";
+      try {
+        const res = await api("/api/harnesses/test", {
+          base_url: (document.getElementById("add-eng-url") as HTMLInputElement).value.trim(),
+          api_key: (document.getElementById("add-eng-key") as HTMLInputElement).value.trim(),
+          model: (document.getElementById("add-eng-model") as HTMLInputElement).value.trim(),
+        });
+        probe.className = "probe-out ok";
+        probe.textContent = `✓ 连接成功（延迟 ${res.latency_ms}ms）：${res.reply || "OK"}`;
+      } catch (e: any) {
+        probe.className = "probe-out err";
+        probe.textContent = `× ${e.message}`;
+      }
+    });
+
+    document.getElementById("btn-add-eng-save")?.addEventListener("click", async () => {
+      const label = (document.getElementById("add-eng-label") as HTMLInputElement).value.trim();
+      const model = (document.getElementById("add-eng-model") as HTMLInputElement).value.trim();
+      const base_url = (document.getElementById("add-eng-url") as HTMLInputElement).value.trim();
+      const api_key = (document.getElementById("add-eng-key") as HTMLInputElement).value.trim();
+      const supports_vision = (document.getElementById("add-eng-vis") as HTMLInputElement).checked;
+      try {
+        const res = await api("/api/harnesses/add", {
+          label,
+          model,
+          base_url,
+          api_key,
+          supports_vision,
+          models: picked.models?.length ? picked.models : [model],
+          tagline: picked.tagline || "自定义 OpenAI 兼容接口",
+          activate: true,
+        });
+        toast(`已添加并启用「${label}」`);
+        activeEngineId = res.name || "";
+        await loadAll();
+      } catch (e: any) {
+        toast(e.message);
+      }
+    });
+    return;
+  }
+
+  // Existing Engine Detail (T3 Code-style Model Picker + Capability explanation)
+  const eng = list.find((x) => x.name === activeEngineId);
+  if (!eng) {
+    detail.innerHTML = `<div class="detail-page"><div class="empty">请从左侧选择一个引擎</div></div>`;
+    return;
+  }
+  const isAct = eng.name === harData.active;
+  const models: any[] = eng.models || [];
+
+  detail.innerHTML = `
+    <div class="detail-page">
+      <div class="detail-head">
+        <div>
+          <div class="detail-title">${esc(eng.label)}</div>
+          <div class="detail-sub">${esc(eng.tagline || eng.detail || "")}</div>
+        </div>
+        <div class="kv-right">
+          ${
+            eng.kind === "api"
+              ? `<button class="btn sm" id="eng-btn-test" type="button">测试连通</button>`
+              : !eng.installed && eng.can_install
+              ? `<button class="btn sm primary" id="eng-btn-install" type="button">一键安装</button>`
+              : ""
+          }
+          ${
+            isAct
+              ? `<span class="tag ok">当前使用中</span>`
+              : `<button class="btn sm primary" id="eng-btn-use" type="button">设为当前引擎</button>`
+          }
+        </div>
+      </div>
+
+      <div class="kv-row" style="border-top:1px solid var(--border);">
+        <div class="kv-left">
+          <div class="kv-name">当前模型能力</div>
+          <div class="kv-desc">${esc(eng.model_type_desc || "")}</div>
+        </div>
+        <div class="kv-right">
+          <span class="tag ${eng.supports_vision ? "ok" : ""}">${esc(eng.model_type || "纯文本")}</span>
+        </div>
+      </div>
+
+      <div class="detail-sec">
+        <div class="detail-sec-head">选择模型（点击即选，支持自定义）</div>
+        ${
+          models.length
+            ? `<div class="model-opt-list">
+                ${models
+                  .map(
+                    (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" data-pick-vis="${m.vision ? "1" : "0"}" type="button">
+                      <div>
+                        <div class="model-opt-id">${esc(m.id)}</div>
+                        <div class="model-opt-desc">${esc(m.desc || "")}</div>
+                      </div>
+                      <span class="tag ${m.vision ? "ok" : ""}">${esc(m.type || (m.vision ? "支持看图" : "纯文本"))}</span>
+                    </button>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+        <div class="form-block">
+          <div class="form-row-2">
+            <div>
+              <div class="field-lbl">当前生效模型名</div>
+              <input class="field-in" id="eng-in-model" value="${esc(eng.model || "")}" placeholder="输入任意模型 ID">
+            </div>
+            <div style="display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:4px;">
+              <div>
+                <div class="field-lbl" style="margin:0;">支持看图（多模态）</div>
+                <div style="font-size:11px;color:var(--muted);">关闭时禁止发图片</div>
+              </div>
+              <label class="sw">
+                <input type="checkbox" id="eng-in-vis" ${eng.supports_vision ? "checked" : ""}>
+                <span class="sw-track"></span>
+              </label>
+            </div>
+          </div>
+
+          ${
+            eng.kind === "api"
+              ? `<div class="form-row-2">
+                  <div>
+                    <div class="field-lbl">Base URL</div>
+                    <input class="field-in" id="eng-in-url" value="${esc(eng.base_url || "")}" placeholder="https://...">
+                  </div>
+                  <div>
+                    <div class="field-lbl">API Key（留空保持不变）</div>
+                    <input class="field-in" id="eng-in-key" type="password" placeholder="${eng.has_api_key ? "已配置（留空保持）" : "填写 API Key"}">
+                  </div>
+                </div>`
+              : `<div class="kv-row" style="padding:8px 0;">
+                  <div class="kv-left">
+                    <div class="kv-name">本地环境状态</div>
+                    <div class="kv-desc">${esc(eng.detail || (eng.installed ? "已检测到本地 CLI" : `未安装，安装命令：${eng.install_hint}`))}</div>
+                  </div>
+                  <span class="tag ${eng.installed && eng.authenticated ? "ok" : "warn"}">${
+                    eng.installed ? (eng.authenticated ? "已就绪" : "待登录") : "未安装"
+                  }</span>
+                </div>`
+          }
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            ${eng.custom ? `<button class="btn danger sm" id="eng-btn-del" type="button">删除引擎</button>` : `<span></span>`}
+            <button class="btn primary" id="eng-btn-save" type="button">保存模型配置</button>
+          </div>
+          <div class="probe-out" id="eng-probe"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  detail.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      (document.getElementById("eng-in-model") as HTMLInputElement).value = btn.dataset.pickModel || "";
+      (document.getElementById("eng-in-vis") as HTMLInputElement).checked = btn.dataset.pickVis === "1";
+      detail.querySelectorAll(".model-opt-row").forEach((r) => r.classList.toggle("active", r === btn));
+    })
+  );
+
+  document.getElementById("eng-btn-use")?.addEventListener("click", async () => {
+    harData.active = eng.name;
+    harData.active_label = eng.label;
+    harData.active_model = eng.model;
+    harData.active_vision = eng.supports_vision;
+    harData.active_model_type = eng.model_type;
+    renderEnginesView(harData);
+    toast(`已切换至 ${eng.label}`);
+    try {
+      await api("/api/harnesses/use", { provider: eng.name });
+      loadAll();
+    } catch (e: any) {
+      toast(e.message);
+      loadAll();
+    }
+  });
+
+  document.getElementById("eng-btn-save")?.addEventListener("click", async () => {
+    const model = (document.getElementById("eng-in-model") as HTMLInputElement).value.trim();
+    const supports_vision = (document.getElementById("eng-in-vis") as HTMLInputElement).checked;
+    const body: Record<string, unknown> = { name: eng.name, model, supports_vision };
+    const urlEl = document.getElementById("eng-in-url") as HTMLInputElement | null;
+    const keyEl = document.getElementById("eng-in-key") as HTMLInputElement | null;
+    if (urlEl) body.base_url = urlEl.value.trim();
+    if (keyEl && keyEl.value.trim()) body.api_key = keyEl.value.trim();
+    try {
+      await api("/api/harnesses/model", body);
+      toast("模型配置已保存");
+      await loadAll();
+    } catch (e: any) {
+      toast(e.message);
+    }
+  });
+
+  document.getElementById("eng-btn-test")?.addEventListener("click", async () => {
+    const probe = document.getElementById("eng-probe")!;
+    probe.className = "probe-out";
+    probe.textContent = "正在测试连通性…";
+    try {
+      const res = await api("/api/harnesses/test", {
+        base_url: (document.getElementById("eng-in-url") as HTMLInputElement | null)?.value.trim() || eng.base_url,
+        api_key: (document.getElementById("eng-in-key") as HTMLInputElement | null)?.value.trim() || "",
+        model: (document.getElementById("eng-in-model") as HTMLInputElement).value.trim() || eng.model,
+      });
+      probe.className = "probe-out ok";
+      probe.textContent = `✓ 连接成功（延迟 ${res.latency_ms}ms）：${res.reply || "OK"}`;
+    } catch (e: any) {
+      probe.className = "probe-out err";
+      probe.textContent = `× ${e.message}`;
+    }
+  });
+
+  document.getElementById("eng-btn-install")?.addEventListener("click", async () => {
+    const probe = document.getElementById("eng-probe")!;
+    probe.className = "probe-out";
+    probe.textContent = `正在一键安装 ${eng.label}…`;
+    try {
+      const res = await api("/api/harnesses/install", { name: eng.name });
+      probe.className = "probe-out ok";
+      probe.textContent = `✓ ${res.message || "安装成功"}\n${res.output || ""}`;
+      toast(`${eng.label} 安装成功`);
+      await loadAll();
+    } catch (e: any) {
+      probe.className = "probe-out err";
+      probe.textContent = `× ${e.message}`;
+    }
+  });
+
+  document.getElementById("eng-btn-del")?.addEventListener("click", async () => {
+    try {
+      await api("/api/harnesses/delete", { name: eng.name });
+      toast(`已删除 ${eng.label}`);
+      activeEngineId = "";
+      await loadAll();
+    } catch (e: any) {
+      toast(e.message);
+    }
+  });
+}
+
+// =========================================================================
 // 4. Master Refresh Loop
 // =========================================================================
 async function loadAll() {
@@ -1588,6 +2203,7 @@ async function loadAll() {
 
     cachedOverview = overview;
     cachedOutsData = outsData;
+    cachedHarnesses = harData;
     dot.classList.add("ok");
     const link = overview.link || {};
     if ((link.paired && link.role === "companion") || isRemote) {
@@ -1601,42 +2217,16 @@ async function loadAll() {
     modeComp.classList.toggle("active", cachedPetMode === "companion");
 
     renderFeed(overview);
-    renderChannelsView(outsData);
-    if (currentTab === "settings") renderSettingsDetail();
-
-    // Engine / Harness cards
-    document.getElementById("brain-active-lbl")!.textContent = `active: ${harData.active}`;
-    const harGrid = document.getElementById("grid-harnesses")!;
-    harGrid.innerHTML = (harData.harnesses || [])
-      .map((h: any) => {
-        const active = h.name === harData.active;
-        const ready = h.installed && h.authenticated;
-        return `
-          <div class="card ${active ? "active" : ""}">
-            <div class="card-top">
-              <div class="card-title-wrap">
-                <div class="card-icon">${ICONS.cpu}</div>
-                <div>
-                  <div class="card-title">${esc(h.label)}</div>
-                  <div class="card-sub">${esc(h.version || h.detail)}</div>
-                </div>
-              </div>
-              <span class="tag ${active ? "blue" : ready ? "ok" : "warn"}">${active ? "使用中" : ready ? "已就绪" : "未就绪"}</span>
-            </div>
-            <div class="card-foot">
-              <span class="tag">${esc(h.name)}</span>
-              ${active ? `<span class="tag blue">当前使用</span>` : `<button class="btn sm primary" data-use-har="${esc(h.name)}">切换使用</button>`}
-            </div>
-          </div>`;
-      })
-      .join("");
-    harGrid.querySelectorAll<HTMLButtonElement>("[data-use-har]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        await api("/api/harnesses/use", { provider: b.dataset.useHar });
-        toast(`已切换至 ${b.dataset.useHar}`);
-        loadAll();
-      })
-    );
+    const activeEl = document.activeElement;
+    if (!(currentTab === "switches" && activeEl && document.getElementById("pane-switches")?.contains(activeEl))) {
+      renderChannelsView(outsData);
+    }
+    if (!(currentTab === "brain" && activeEl && document.getElementById("pane-brain")?.contains(activeEl))) {
+      renderEnginesView(harData);
+    }
+    if (currentTab === "settings" && !(activeEl && document.getElementById("pane-settings")?.contains(activeEl))) {
+      renderSettingsDetail();
+    }
 
     // Memory
     const memStr = overview.memory || "";

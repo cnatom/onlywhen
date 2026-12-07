@@ -521,25 +521,32 @@ class Store:
         *,
         title: str = "",
         quote: dict[str, Any] | None = None,
+        images: list[str] | None = None,
         ts: float | None = None,
         msg_id: str | None = None,
     ) -> dict[str, Any]:
         now_ts = time.time() if ts is None else float(ts)
         mid = (msg_id or "").strip() or f"pm_{int(now_ts * 1000)}_{hashlib.sha1(f'{role}:{text}:{now_ts}'.encode()).hexdigest()[:6]}"
-        q_clean = quote if isinstance(quote, dict) and quote else None
+        q_clean: dict[str, Any] | None = dict(quote) if isinstance(quote, dict) and quote else None
+        img_list = [str(u) for u in (images or []) if str(u).strip()]
+        if img_list:
+            q_clean = dict(q_clean or {})
+            q_clean["_images"] = img_list
         q_json = json.dumps(q_clean, ensure_ascii=False) if q_clean else None
         with self.connect() as db:
             db.execute(
                 "INSERT OR IGNORE INTO pet_messages(id, role, text, title, ts, quote) VALUES(?,?,?,?,?,?)",
                 (mid, role, text, title or "", now_ts, q_json),
             )
+        ret_quote = {k: v for k, v in (q_clean or {}).items() if k != "_images"} or None
         return {
             "id": mid,
             "role": role,
             "text": text,
             "title": title or "",
             "ts": now_ts,
-            "quote": q_clean,
+            "quote": ret_quote,
+            "images": img_list,
         }
 
     def list_pet_messages(self, limit: int = 100) -> list[dict[str, Any]]:
@@ -552,9 +559,15 @@ class Store:
         for r in reversed(rows):
             q_raw = r["quote"]
             q_obj = None
+            imgs: list[str] = []
             if q_raw:
                 try:
-                    q_obj = json.loads(q_raw)
+                    parsed = json.loads(q_raw)
+                    if isinstance(parsed, dict):
+                        raw_imgs = parsed.pop("_images", None)
+                        if isinstance(raw_imgs, list):
+                            imgs = [str(x) for x in raw_imgs if str(x).strip()]
+                        q_obj = parsed or None
                 except Exception:
                     q_obj = None
             out.append(
@@ -565,6 +578,7 @@ class Store:
                     "title": r["title"] or "",
                     "ts": float(r["ts"]),
                     "quote": q_obj,
+                    "images": imgs,
                 }
             )
         return out

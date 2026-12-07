@@ -40,5 +40,6 @@ class DirectAPIHarness:
         *,
         budget: int = 60,
         model: str | None = None,
+        images: list[str] | None = None,
     ) -> str:
-        return self._runner.run(system_prompt, user_text, budget=budget, model=model)
+        return self._runner.run(system_prompt, user_text, budget=budget, model=model, images=images)

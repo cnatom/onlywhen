@@ -69,6 +69,11 @@ bubbleEl.addEventListener("mouseleave", () => {
   bubbleHovered = false;
   if (bubbleEl.classList.contains("show")) scheduleHide(3.5);
 });
+replyInput.addEventListener("mousedown", (e) => {
+  e.stopPropagation();
+  getCurrentWindow().setFocus().catch(() => {});
+  window.setTimeout(() => replyInput.focus(), 10);
+});
 replyInput.addEventListener("focus", () => {
   inputFocused = true;
   if (bubbleTimer) window.clearTimeout(bubbleTimer);

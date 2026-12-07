@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 from collections.abc import Callable
-from typing import Protocol
+from typing import Any, Protocol
 
 from tomcat.config import ModelConfig
 
@@ -42,16 +42,26 @@ class OpenAICompatibleRunner:
         *,
         budget: int = 60,
         model: str | None = None,
+        images: list[str] | None = None,
     ) -> str:
         api_key = self.config.api_key
         if not api_key:
             raise ModelError(f"API key missing (set env {self.config.api_key_env})")
         url = self.config.base_url.rstrip("/") + "/chat/completions"
+        user_content: Any = user_text
+        if images:
+            parts: list[dict[str, Any]] = []
+            if user_text:
+                parts.append({"type": "text", "text": user_text})
+            for img_url in images[:4]:
+                if img_url:
+                    parts.append({"type": "image_url", "image_url": {"url": img_url}})
+            user_content = parts
         payload = {
             "model": model or self.config.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_text},
+                {"role": "user", "content": user_content},
             ],
             "temperature": 0.2,
         }

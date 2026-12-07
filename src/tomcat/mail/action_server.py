@@ -188,6 +188,168 @@ def make_handler(
         labels = {"wechat": "微信", "email": "邮箱", "mail": "邮箱", "telegram": "Telegram", "slack": "Slack"}
         return labels.get((src or "").lower(), src or "来源")
 
+    def _media_dir() -> Path:
+        base = state_dir or (home / ".state" if home else Path.cwd() / ".state")
+        d = base / "media"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _save_media_data_uri(data_uri: str) -> str:
+        import base64 as _b64
+        import hashlib as _hl
+
+        raw = (data_uri or "").strip()
+        if not raw.startswith("data:image/") or ";base64," not in raw:
+            return raw
+        head, b64_part = raw.split(";base64,", 1)
+        ext = head.split("/", 1)[1].split(";", 1)[0].lower()
+        if ext not in ("png", "jpeg", "jpg", "webp", "gif"):
+            ext = "png"
+        if ext == "jpeg":
+            ext = "jpg"
+        blob = _b64.b64decode(b64_part)
+        fname = f"img_{_hl.sha1(blob).hexdigest()[:16]}.{ext}"
+        (_media_dir() / fname).write_bytes(blob)
+        return f"/api/media/{fname}"
+
+    def _build_harnesses_payload(cfg_obj: Any) -> dict[str, Any]:
+        from tomcat.harness.catalog import API_ENGINE_PRESETS, CLI_ENGINE_META, describe_model_type
+        from tomcat.harness.registry import summarize_harnesses
+
+        active_ov = store.get("harness_override")
+        ov_str = str(active_ov) if isinstance(active_ov, str) and active_ov else None
+        raw_models = store.get("harness_models")
+        model_map = dict(raw_models) if isinstance(raw_models, dict) else {}
+        raw_vis = store.get("harness_vision")
+        vis_map = dict(raw_vis) if isinstance(raw_vis, dict) else {}
+        raw_custom = store.get("custom_engines")
+        custom_list = list(raw_custom) if isinstance(raw_custom, list) else []
+        raw_direct = store.get("direct_override")
+        direct_ov = dict(raw_direct) if isinstance(raw_direct, dict) else {}
+
+        base_sum = summarize_harnesses(
+            cfg_obj,
+            active_override=ov_str if (ov_str and not ov_str.startswith("custom:")) else None,
+        )
+        active_name = ov_str if (ov_str and ov_str.startswith("custom:")) else base_sum["active"]
+
+        enriched: list[dict[str, Any]] = []
+        for h in base_sum.get("harnesses") or []:
+            name = str(h.get("name") or "")
+            meta = CLI_ENGINE_META.get(name, {})
+            cur_model = str(model_map.get(name) or "")
+            if not cur_model:
+                if name == "direct-api":
+                    cur_model = str(direct_ov.get("model") or cfg_obj.model.model or "")
+                else:
+                    cur_model = str(cfg_obj.harness.model or (meta.get("models") or [{}])[0].get("id") or "")
+            vis_ov = vis_map.get(name) if name in vis_map else None
+            vis, m_type, m_desc = describe_model_type(cur_model, vis_ov)
+            item = {
+                **h,
+                "kind": meta.get("kind", "cli"),
+                "tagline": meta.get("tagline", ""),
+                "model": cur_model,
+                "supports_vision": vis,
+                "model_type": m_type,
+                "model_type_desc": m_desc,
+                "models": meta.get("models") or [],
+                "install_hint": meta.get("install_hint", ""),
+                "can_install": bool(meta.get("install_cmd")),
+                "custom": False,
+            }
+            if name == "direct-api":
+                item["base_url"] = str(direct_ov.get("base_url") or cfg_obj.model.base_url or "")
+                item["has_api_key"] = bool(direct_ov.get("api_key") or cfg_obj.model.api_key)
+                if item["has_api_key"]:
+                    item["authenticated"] = True
+            enriched.append(item)
+
+        for c in custom_list:
+            if not isinstance(c, dict) or not c.get("id"):
+                continue
+            cid = f"custom:{c['id']}"
+            cm = str(c.get("model") or "")
+            vis, m_type, m_desc = describe_model_type(cm, c.get("supports_vision"))
+            enriched.append(
+                {
+                    "name": cid,
+                    "custom_id": str(c["id"]),
+                    "label": str(c.get("label") or c["id"]),
+                    "installed": True,
+                    "authenticated": bool(c.get("base_url") and cm),
+                    "binary_path": str(c.get("base_url") or ""),
+                    "version": cm,
+                    "detail": f"{cm} @ {c.get('base_url') or ''}",
+                    "kind": "api",
+                    "tagline": str(c.get("tagline") or "自定义 OpenAI 兼容模型接口"),
+                    "model": cm,
+                    "base_url": str(c.get("base_url") or ""),
+                    "has_api_key": bool(c.get("api_key")),
+                    "supports_vision": vis,
+                    "model_type": m_type,
+                    "model_type_desc": m_desc,
+                    "models": [
+                        {"id": m, "type": describe_model_type(m)[1], "vision": describe_model_type(m)[0], "desc": describe_model_type(m)[2]}
+                        for m in (c.get("models") or ([cm] if cm else []))
+                    ],
+                    "install_hint": "",
+                    "can_install": False,
+                    "custom": True,
+                }
+            )
+
+        active_entry = next((x for x in enriched if x["name"] == active_name), None)
+        return {
+            "active": active_name,
+            "active_label": (active_entry or {}).get("label") or active_name,
+            "active_model": (active_entry or {}).get("model") or "",
+            "active_vision": bool((active_entry or {}).get("supports_vision", False)),
+            "active_model_type": (active_entry or {}).get("model_type") or "纯文本",
+            "dream_active": base_sum.get("dream_active"),
+            "configured_provider": base_sum.get("configured_provider"),
+            "harnesses": enriched,
+            "presets": API_ENGINE_PRESETS,
+        }
+
+    def _resolve_fast_runner(cfg_obj: Any) -> tuple[Any, str | None, bool, str]:
+        """Return ``(runner, model_override, supports_vision, engine_label)`` for fast-lane chat."""
+        from tomcat.config import ModelConfig
+        from tomcat.harness.direct import DirectAPIHarness
+        from tomcat.harness.registry import resolve_harness
+
+        payload = _build_harnesses_payload(cfg_obj)
+        active = str(payload.get("active") or "direct-api")
+        entry = next((x for x in payload["harnesses"] if x["name"] == active), None)
+        if entry and entry.get("custom"):
+            raw_custom = store.get("custom_engines") or []
+            cobj = next((c for c in raw_custom if isinstance(c, dict) and f"custom:{c.get('id')}" == active), None)
+            if cobj:
+                mcfg = ModelConfig(
+                    backend="openai",
+                    base_url=str(cobj.get("base_url") or ""),
+                    model=str(cobj.get("model") or ""),
+                    api_key_inline=str(cobj.get("api_key") or ""),
+                    api_key_env="",
+                )
+                return DirectAPIHarness(mcfg), mcfg.model, bool(entry["supports_vision"]), str(entry["label"])
+
+        if active == "direct-api" or (entry is None and (cfg_obj.model.base_url or cfg_obj.model.model)):
+            raw_direct = store.get("direct_override")
+            dov = dict(raw_direct) if isinstance(raw_direct, dict) else {}
+            mcfg = ModelConfig(
+                backend="openai",
+                base_url=str(dov.get("base_url") or cfg_obj.model.base_url or ""),
+                model=str(dov.get("model") or (entry or {}).get("model") or cfg_obj.model.model or ""),
+                api_key_inline=str(dov.get("api_key") or cfg_obj.model.api_key or ""),
+                api_key_env=cfg_obj.model.api_key_env,
+            )
+            return DirectAPIHarness(mcfg), mcfg.model, bool((entry or {}).get("supports_vision", False)), str((entry or {}).get("label") or "Direct API")
+
+        runner = resolve_harness(cfg_obj, role="judge", override_provider=active)
+        m_ov = str((entry or {}).get("model") or "").strip() or None
+        return runner, m_ov, bool((entry or {}).get("supports_vision", False)), str((entry or {}).get("label") or active)
+
     def _merged_pet_messages(limit: int = 120) -> list[dict[str, Any]]:
         from tomcat.relay import get_pairing
 
@@ -495,6 +657,22 @@ def make_handler(
                 ctype = "image/png" if match["sprite_path"].endswith(".png") else "image/webp"
                 self._send(200, raw_bytes, ctype)
                 return
+            if path.startswith("/api/media/"):
+                if not self._require_local_or_link():
+                    return
+                import mimetypes
+
+                fname = path[len("/api/media/") :].strip("/")
+                if not fname or "/" in fname or "\\" in fname or ".." in fname:
+                    self._send_json(400, {"ok": False, "error": "invalid media name"})
+                    return
+                fpath = _media_dir() / fname
+                if not fpath.is_file():
+                    self._send_json(404, {"ok": False, "error": "media not found"})
+                    return
+                ctype, _ = mimetypes.guess_type(str(fpath))
+                self._send(200, fpath.read_bytes(), ctype or "application/octet-stream")
+                return
             if path == "/api/pet/messages":
                 if not self._require_local_or_link():
                     return
@@ -542,20 +720,15 @@ def make_handler(
                 if not self._require_local():
                     return
                 from tomcat.config import load_config
-                from tomcat.harness.registry import summarize_harnesses
+                from tomcat.relay import get_pairing
 
                 cfg_obj = config or load_config(home=home)
-                active_ov = store.get("harness_override")
-                self._send_json(
-                    200,
-                    {
-                        "ok": True,
-                        **summarize_harnesses(
-                            cfg_obj,
-                            active_override=str(active_ov) if isinstance(active_ov, str) and active_ov else None,
-                        ),
-                    },
-                )
+                pairing = get_pairing(store)
+                remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+                if isinstance(remote_snap, dict) and isinstance(remote_snap.get("harnesses"), dict):
+                    self._send_json(200, {"ok": True, **remote_snap["harnesses"]})
+                    return
+                self._send_json(200, {"ok": True, **_build_harnesses_payload(cfg_obj)})
                 return
             if path == "/api/outputs":
                 if not self._require_local():
@@ -768,6 +941,7 @@ def make_handler(
                         "channels": _build_local_channels(),
                         "outputs": switchboard.list_outputs() if switchboard is not None else [],
                         "pet_messages": store.list_pet_messages(limit=80),
+                        "harnesses": _build_harnesses_payload(config) if config is not None else None,
                     },
                 )
                 return
@@ -870,18 +1044,46 @@ def make_handler(
                 if path == "/api/pet/reply":
                     import threading as _th
 
+                    from tomcat.config import load_config
                     from tomcat.outputs.pet_out import get_pet_broker
                     from tomcat.relay import RelayClient, get_pairing
 
                     text = str(body.get("text") or "").strip()
-                    if not text:
-                        self._send_json(400, {"ok": False, "error": "text is required"})
+                    raw_images = body.get("images") if isinstance(body.get("images"), list) else []
+                    clean_data_uris = [str(x) for x in raw_images if str(x).strip()][:4]
+                    if not text and not clean_data_uris:
+                        self._send_json(400, {"ok": False, "error": "text or images is required"})
                         return
+
+                    # Vision gate: if images are attached, active engine MUST support vision
+                    cfg_obj = config or load_config(home=home)
+                    pairing = get_pairing(store)
+                    if clean_data_uris:
+                        remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+                        if isinstance(remote_snap, dict) and isinstance(remote_snap.get("harnesses"), dict):
+                            active_vis = bool(remote_snap["harnesses"].get("active_vision", False))
+                            active_lbl = str(remote_snap["harnesses"].get("active_label") or "当前模型")
+                        else:
+                            hp = _build_harnesses_payload(cfg_obj)
+                            active_vis = bool(hp.get("active_vision", False))
+                            active_lbl = str(hp.get("active_label") or "当前模型")
+                        if not active_vis:
+                            self._send_json(
+                                400,
+                                {
+                                    "ok": False,
+                                    "error": f"当前引擎「{active_lbl}」不支持看图，请先在「引擎」中切换或添加支持多模态的模型。",
+                                },
+                            )
+                            return
+
+                    saved_img_urls = [_save_media_data_uri(u) for u in clean_data_uris]
                     req_quote = body.get("quote") if isinstance(body.get("quote"), dict) else None
                     user_msg = store.add_pet_message(
                         "user",
-                        text,
+                        text or "（发送了图片）",
                         quote=req_quote,
+                        images=saved_img_urls,
                         msg_id=str(body.get("msg_id") or "").strip() or None,
                     )
                     broker = get_pet_broker()
@@ -889,24 +1091,19 @@ def make_handler(
                     relay_payload: dict[str, Any] = {"text": text, "msg_id": user_msg["id"]}
                     if req_quote:
                         relay_payload["quote"] = req_quote
+                    if clean_data_uris:
+                        relay_payload["images"] = clean_data_uris
                     if _relay_control("pet_reply", relay_payload):
                         broker.set_state("review", detail="replying")
                         self._send_json(200, {"ok": True, "message": user_msg, "relayed": True})
                         return
 
-                    pairing = get_pairing(store)
-
                     def _reply_worker() -> None:
                         broker.set_state("review", detail="replying")
                         reply_text = ""
                         try:
-                            if config is not None and not body.get("no_ai"):
-                                from tomcat.harness.registry import resolve_harness
-
-                                fast_direct = bool(config.model.base_url or config.model.model)
-                                ov = store.get("harness_override")
-                                provider_pick = "direct" if fast_direct else (str(ov) if isinstance(ov, str) and ov else None)
-                                runner = resolve_harness(config, role="judge", override_provider=provider_pick)
+                            if cfg_obj is not None and not body.get("no_ai"):
+                                runner, m_ov, _vis, _lbl = _resolve_fast_runner(cfg_obj)
                                 mem = ""
                                 if memory_path and memory_path.is_file():
                                     mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1800]
@@ -922,10 +1119,16 @@ def make_handler(
                                     hist_lines.append(f"{who}：{m['text']}")
                                 sys_p = (
                                     "你是 OnlyWhen 桌面贴身秘书宠物，正在和用户直接对话。"
-                                    "请结合用户的长期记忆与最近对话（含引用的外部消息）给出简洁、自然、有用的中文回复（通常 1~3 句，不要客套官腔）。"
+                                    "请结合用户的长期记忆与最近对话（含引用的消息和用户发来的图片）给出简洁、自然、有用的中文回复（通常 1~3 句，不要客套官腔）。"
                                 )
                                 usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n最近对话：\n" + "\n".join(hist_lines)
-                                reply_text = runner.run(sys_p, usr_p, budget=20).strip()
+                                if clean_data_uris and hasattr(runner, "run"):
+                                    try:
+                                        reply_text = runner.run(sys_p, usr_p, budget=25, model=m_ov, images=clean_data_uris).strip()
+                                    except TypeError:
+                                        reply_text = runner.run(sys_p, usr_p, budget=25, model=m_ov).strip()
+                                else:
+                                    reply_text = runner.run(sys_p, usr_p, budget=20, model=m_ov).strip()
                         except Exception:
                             reply_text = ""
                         if not reply_text:
@@ -1335,12 +1538,127 @@ def make_handler(
                 if path == "/api/harnesses/use":
                     from tomcat.harness.registry import BUILT_IN_HARNESSES, normalize_harness_name
 
-                    norm = normalize_harness_name(str(body.get("provider") or ""))
-                    if norm != "auto" and norm not in BUILT_IN_HARNESSES:
+                    raw_prov = str(body.get("provider") or "").strip()
+                    norm = raw_prov if raw_prov.startswith("custom:") else normalize_harness_name(raw_prov)
+                    if norm != "auto" and not norm.startswith("custom:") and norm not in BUILT_IN_HARNESSES:
                         self._send_json(400, {"ok": False, "error": f"unknown harness: {norm}"})
                         return
                     store.put("harness_override", norm)
+                    if _relay_control("harness_use", {"provider": norm}):
+                        snap = store.get("remote_overview")
+                        if isinstance(snap, dict) and isinstance(snap.get("harnesses"), dict):
+                            snap["harnesses"]["active"] = norm
+                            h_item = next((x for x in (snap["harnesses"].get("harnesses") or []) if x.get("name") == norm), None)
+                            if h_item:
+                                snap["harnesses"]["active_label"] = h_item.get("label") or norm
+                                snap["harnesses"]["active_vision"] = bool(h_item.get("supports_vision", False))
+                                snap["harnesses"]["active_model"] = h_item.get("model") or ""
+                            store.put("remote_overview", snap)
                     self._send_json(200, {"ok": True, "active": norm})
+                    return
+                if path == "/api/harnesses/model":
+                    name = str(body.get("name") or "").strip()
+                    model = str(body.get("model") or "").strip()
+                    vis = body.get("supports_vision")
+                    base_url = str(body.get("base_url") or "").strip()
+                    api_key = str(body.get("api_key") or "").strip()
+                    if not name:
+                        self._send_json(400, {"ok": False, "error": "name is required"})
+                        return
+                    if name.startswith("custom:"):
+                        cid = name[len("custom:") :]
+                        raw_c = list(store.get("custom_engines") or [])
+                        for item in raw_c:
+                            if isinstance(item, dict) and str(item.get("id")) == cid:
+                                if model:
+                                    item["model"] = model
+                                if base_url:
+                                    item["base_url"] = base_url
+                                if api_key:
+                                    item["api_key"] = api_key
+                                if isinstance(vis, bool):
+                                    item["supports_vision"] = vis
+                        store.put("custom_engines", raw_c)
+                    else:
+                        mm = dict(store.get("harness_models") or {})
+                        if model:
+                            mm[name] = model
+                        store.put("harness_models", mm)
+                        if isinstance(vis, bool):
+                            vm = dict(store.get("harness_vision") or {})
+                            vm[name] = vis
+                            store.put("harness_vision", vm)
+                        if name == "direct-api":
+                            dov = dict(store.get("direct_override") or {})
+                            if model:
+                                dov["model"] = model
+                            if base_url:
+                                dov["base_url"] = base_url
+                            if api_key:
+                                dov["api_key"] = api_key
+                            store.put("direct_override", dov)
+                    _relay_control("harness_model", body)
+                    self._send_json(200, {"ok": True, "name": name, "model": model})
+                    return
+                if path == "/api/harnesses/add":
+                    import re as _re
+                    import time as _t
+
+                    label = str(body.get("label") or "").strip()
+                    base_url = str(body.get("base_url") or "").strip()
+                    api_key = str(body.get("api_key") or "").strip()
+                    model = str(body.get("model") or "").strip()
+                    supports_vision = bool(body.get("supports_vision", False))
+                    if not label or not base_url or not model:
+                        self._send_json(400, {"ok": False, "error": "请填写引擎名称、Base URL 和模型名"})
+                        return
+                    slug = _re.sub(r"[^a-z0-9_-]+", "-", label.lower()).strip("-") or f"eng-{int(_t.time())}"
+                    cid = f"{slug}-{int(_t.time()) % 10000}"
+                    raw_c = list(store.get("custom_engines") or [])
+                    entry = {
+                        "id": cid,
+                        "label": label,
+                        "base_url": base_url,
+                        "api_key": api_key,
+                        "model": model,
+                        "supports_vision": supports_vision,
+                        "models": body.get("models") if isinstance(body.get("models"), list) else [model],
+                        "tagline": str(body.get("tagline") or "自定义 OpenAI 兼容接口"),
+                    }
+                    raw_c.append(entry)
+                    store.put("custom_engines", raw_c)
+                    if body.get("activate", True):
+                        store.put("harness_override", f"custom:{cid}")
+                    _relay_control("harness_add", entry)
+                    self._send_json(200, {"ok": True, "name": f"custom:{cid}", "engine": entry})
+                    return
+                if path == "/api/harnesses/delete":
+                    name = str(body.get("name") or "").strip()
+                    cid = name[len("custom:") :] if name.startswith("custom:") else name
+                    raw_c = [c for c in (store.get("custom_engines") or []) if not (isinstance(c, dict) and str(c.get("id")) == cid)]
+                    store.put("custom_engines", raw_c)
+                    if str(store.get("harness_override") or "") == f"custom:{cid}":
+                        store.put("harness_override", "direct-api")
+                    _relay_control("harness_delete", {"name": name})
+                    self._send_json(200, {"ok": True})
+                    return
+                if path == "/api/harnesses/install":
+                    from tomcat.harness.catalog import install_cli_engine
+
+                    name = str(body.get("name") or "").strip()
+                    code, resp = install_cli_engine(name)
+                    self._send_json(code, resp)
+                    return
+                if path == "/api/harnesses/test":
+                    from tomcat.config import load_config
+                    from tomcat.harness.catalog import test_direct_engine
+
+                    cfg_obj = config or load_config(home=home)
+                    base_url = str(body.get("base_url") or cfg_obj.model.base_url or "").strip()
+                    api_key = str(body.get("api_key") or cfg_obj.model.api_key or "").strip()
+                    model = str(body.get("model") or cfg_obj.model.model or "").strip()
+                    code, resp = test_direct_engine(base_url, api_key, model)
+                    self._send_json(code, resp)
                     return
                 if path == "/api/outputs/toggle":
                     if switchboard is None:
