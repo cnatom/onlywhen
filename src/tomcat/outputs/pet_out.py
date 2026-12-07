@@ -109,18 +109,23 @@ class PetEventBroker:
         urgency: str = "normal",
         ttl_sec: int = 12,
         report_id: str = "",
+        quote: dict[str, Any] | None = None,
+        msg_id: str = "",
     ) -> None:
-        self.publish(
-            {
-                "type": "bubble",
-                "state": state,
-                "title": title,
-                "text": text[:280],
-                "urgency": urgency,
-                "ttl_sec": ttl_sec,
-                "report_id": report_id,
-            }
-        )
+        ev: dict[str, Any] = {
+            "type": "bubble",
+            "state": state,
+            "title": title,
+            "text": text[:400],
+            "urgency": urgency,
+            "ttl_sec": ttl_sec,
+            "report_id": report_id,
+        }
+        if msg_id:
+            ev["msg_id"] = msg_id
+        if isinstance(quote, dict) and quote:
+            ev["quote"] = quote
+        self.publish(ev)
 
 
 # Global default broker shared between Dispatcher, ActionServer SSE, and Relay

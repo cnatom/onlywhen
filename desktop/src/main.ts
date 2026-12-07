@@ -11,9 +11,10 @@ const ICONS = {
 
 type ThemePref = "system" | "light" | "dark";
 type SettingSection = "general" | "pet" | "link";
+type FeedNav = "chat" | "active" | "silent" | "all";
 
 let currentTab = "feed";
-let currentFilter: "active" | "silent" | "all" = "active";
+let activeFeedNav: FeedNav = "chat";
 let activeChannelId = "";
 let mountedPluginKey = "";
 let activeSettingSection: SettingSection = "general";
@@ -24,6 +25,9 @@ let cachedOutsData: any = null;
 let cachedPetMode: "silent" | "companion" = "silent";
 let cachedPetVisible = true;
 let cachedEmailCfg: any = null;
+let petMessages: any[] = [];
+let petThinking = false;
+let chatStream: EventSource | null = null;
 
 function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
@@ -91,9 +95,10 @@ function switchView(tab: string) {
   document.querySelectorAll<HTMLElement>(".pane").forEach((p) =>
     p.classList.toggle("active", p.id === `pane-${tab}`)
   );
-  stageEl.classList.toggle("split-mode", tab === "switches" || tab === "settings");
+  stageEl.classList.toggle("split-mode", tab === "feed" || tab === "switches" || tab === "settings");
   if (tab === "settings") renderSettingsDetail();
   if (tab === "switches" && cachedOutsData) renderChannelsView(cachedOutsData);
+  if (tab === "feed" && cachedOverview) renderFeed(cachedOverview);
 }
 
 document.querySelectorAll<HTMLButtonElement>(".tab-pill").forEach((btn) => {
@@ -110,11 +115,11 @@ document.getElementById("conn-chip")!.addEventListener("click", () => {
   switchView("settings");
 });
 
-// Feed filter switching
-document.querySelectorAll<HTMLButtonElement>(".f-pill").forEach((btn) => {
+// Feed left sidebar navigation (Pet Chat / Active / Silent / All)
+document.querySelectorAll<HTMLButtonElement>("[data-feed-nav]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    currentFilter = (btn.dataset.filter as any) || "active";
-    document.querySelectorAll(".f-pill").forEach((b) => b.classList.toggle("active", b === btn));
+    activeFeedNav = (btn.dataset.feedNav as FeedNav) || "chat";
+    document.querySelectorAll("[data-feed-nav]").forEach((b) => b.classList.toggle("active", b === btn));
     if (cachedOverview) renderFeed(cachedOverview);
   });
 });
@@ -182,8 +187,170 @@ window.addEventListener("message", (ev) => {
 });
 
 // =========================================================================
-// 1. 信号 (Pure Core Signals — zero plugin-specific UI)
+// 1. 信号 (Master-Detail: ChatGPT-style Pet Chat + Generic Signals/Loops)
 // =========================================================================
+function fmtTime(ts: number): string {
+  if (!ts) return "";
+  try {
+    const d = new Date(ts * 1000);
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function mergePetMessages(incoming: any[]) {
+  const map = new Map<string, any>();
+  for (const m of petMessages) {
+    if (m && m.id) map.set(String(m.id), m);
+  }
+  for (const m of incoming || []) {
+    if (m && m.id) map.set(String(m.id), m);
+  }
+  petMessages = Array.from(map.values())
+    .sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0))
+    .slice(-120);
+}
+
+function renderPetChat(scrollToBottom = false) {
+  const detail = document.getElementById("feed-detail")!;
+  const existingInput = detail.querySelector<HTMLTextAreaElement>("#chat-input");
+  const draftText = existingInput ? existingInput.value : "";
+  const wasFocused = existingInput && document.activeElement === existingInput;
+
+  const msgHtml = petMessages.length
+    ? petMessages
+        .map((m) => {
+          const tStr = fmtTime(Number(m.ts || 0));
+          if (m.role === "user") {
+            return `<div class="msg-row user">
+              <div class="msg-user-bubble">${esc(m.text)}</div>
+              ${tStr ? `<div class="msg-meta">${esc(tStr)}</div>` : ""}
+            </div>`;
+          }
+          const q = m.quote;
+          let quoteHtml = "";
+          if (q && typeof q === "object" && (q.snippet || q.context)) {
+            const meta = [q.source_label || q.source, q.context, q.sender].filter(Boolean).join(" · ");
+            quoteHtml = `<div class="quote-card" title="点击展开或收起原文">
+              <div class="quote-meta"><span>↳</span><span>${esc(meta)}</span></div>
+              ${q.snippet ? `<div class="quote-text">${esc(q.snippet)}</div>` : ""}
+            </div>`;
+          }
+          return `<div class="msg-row pet">
+            <div class="msg-pet-wrap">
+              ${quoteHtml}
+              <div class="msg-pet-text">${esc(m.text)}</div>
+              ${tStr ? `<div class="msg-meta">${esc(tStr)}</div>` : ""}
+            </div>
+          </div>`;
+        })
+        .join("")
+    : `<div class="chat-empty">
+        <div class="chat-empty-title">和你的桌面宠物聊聊</div>
+        <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息或直接回复悬浮气泡。</div>
+      </div>`;
+
+  const thinkingHtml = petThinking ? `<div class="msg-row pet"><div class="msg-thinking">思考中…</div></div>` : "";
+
+  detail.innerHTML = `
+    <div class="chat-shell">
+      <div class="chat-scroll" id="chat-scroll">
+        <div class="chat-thread">
+          ${msgHtml}
+          ${thinkingHtml}
+        </div>
+      </div>
+      <div class="chat-composer-wrap">
+        <form class="chat-composer" id="chat-form">
+          <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+          <button class="chat-send-btn" type="submit" title="发送">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  detail.querySelectorAll<HTMLElement>(".quote-card").forEach((card) =>
+    card.addEventListener("click", () => card.classList.toggle("expanded"))
+  );
+
+  const input = document.getElementById("chat-input") as HTMLTextAreaElement;
+  if (draftText) input.value = draftText;
+  if (wasFocused) input.focus();
+
+  const submitReply = async () => {
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    const optId = `pm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    mergePetMessages([{ id: optId, role: "user", text, ts: Date.now() / 1000 }]);
+    petThinking = true;
+    renderPetChat(true);
+    try {
+      await api("/api/pet/reply", { text, msg_id: optId });
+    } catch (e: any) {
+      petThinking = false;
+      toast(e.message);
+      renderPetChat(true);
+    }
+  };
+
+  document.getElementById("chat-form")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitReply();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      submitReply();
+    }
+  });
+
+  if (scrollToBottom || petMessages.length > 0) {
+    const sc = document.getElementById("chat-scroll");
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }
+}
+
+function connectPetChatStream() {
+  if (chatStream) {
+    try { chatStream.close(); } catch {}
+    chatStream = null;
+  }
+  const es = new EventSource(`${getServerUrl()}/api/pet/stream`);
+  chatStream = es;
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "bubble" && msg.text) {
+        petThinking = false;
+        mergePetMessages([
+          {
+            id: msg.msg_id || `pm_sse_${Math.round((msg.ts || Date.now() / 1000) * 1000)}`,
+            role: "pet",
+            text: msg.text,
+            title: msg.title || "OnlyWhen",
+            ts: msg.ts || Date.now() / 1000,
+            quote: msg.quote || null,
+          },
+        ]);
+        if (currentTab === "feed" && activeFeedNav === "chat") renderPetChat(true);
+      } else if (msg.type === "chat" && msg.message) {
+        mergePetMessages([msg.message]);
+        if (msg.message.role === "user") petThinking = true;
+        if (currentTab === "feed" && activeFeedNav === "chat") renderPetChat(true);
+      }
+    } catch {}
+  };
+  es.onerror = () => {
+    es.close();
+    chatStream = null;
+    window.setTimeout(connectPetChatStream, 3500);
+  };
+}
+
 function renderFeed(overview: any) {
   const loops: any[] = overview.loops || [];
   const decisions: any[] = overview.decisions || [];
@@ -196,10 +363,18 @@ function renderFeed(overview: any) {
   document.getElementById("cnt-active")!.textContent = String(activeCount);
   document.getElementById("cnt-silent")!.textContent = String(silent.length);
   document.getElementById("cnt-all")!.textContent = String(loops.length + decisions.length);
-  document.getElementById("feed-summary")!.textContent = `filtered ${silent.length} · kept ${activeCount}`;
+
+  if (Array.isArray(overview.pet_messages)) {
+    mergePetMessages(overview.pet_messages);
+  }
+
+  if (activeFeedNav === "chat") {
+    renderPetChat(false);
+    return;
+  }
 
   const rows: string[] = [];
-  if (currentFilter === "active" || currentFilter === "all") {
+  if (activeFeedNav === "active" || activeFeedNav === "all") {
     for (const l of loops) {
       rows.push(`
         <div class="sig-row">
@@ -216,7 +391,7 @@ function renderFeed(overview: any) {
           </div>
         </div>`);
     }
-    const listToShow = currentFilter === "active" ? spokenActive : spoken;
+    const listToShow = activeFeedNav === "active" ? spokenActive : spoken;
     for (const d of listToShow) {
       const isAck = Boolean(d.acknowledged);
       const subj = d.message_subject || "重要提醒";
@@ -241,7 +416,7 @@ function renderFeed(overview: any) {
         </div>`);
     }
   }
-  if (currentFilter === "silent" || currentFilter === "all") {
+  if (activeFeedNav === "silent" || activeFeedNav === "all") {
     for (const d of silent) {
       rows.push(`
         <div class="sig-row">
@@ -256,8 +431,25 @@ function renderFeed(overview: any) {
     }
   }
 
+  const titleMap: Record<string, string> = {
+    active: "待处理信号与待办",
+    silent: "已静默记录",
+    all: "全部信号记录",
+  };
+  const detail = document.getElementById("feed-detail")!;
+  detail.innerHTML = `
+    <div class="detail-page">
+      <div class="detail-head" style="margin-bottom:14px;">
+        <div>
+          <div class="detail-title">${titleMap[activeFeedNav] || "信号"}</div>
+          <div class="detail-sub">已过滤 ${silent.length} 条噪音 · 保留 ${activeCount} 条待关注</div>
+        </div>
+      </div>
+      <div class="list-grid" id="feed-list">${rows.length ? rows.join("") : `<div class="empty">当前分类下暂无记录</div>`}</div>
+    </div>
+  `;
+
   const el = document.getElementById("feed-list")!;
-  el.innerHTML = rows.length ? rows.join("") : `<div class="empty">当前分类下暂无记录</div>`;
 
   el.querySelectorAll<HTMLButtonElement>("[data-close-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
@@ -999,4 +1191,5 @@ document.getElementById("btn-save-mem")!.addEventListener("click", async () => {
 });
 
 loadAll();
+connectPetChatStream();
 window.setInterval(loadAll, 15000);

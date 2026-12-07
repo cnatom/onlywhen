@@ -1,0 +1,39 @@
+"""Tests for bidirectional Pet Chat persistence and generic quote metadata."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tomcat.core.store import Store
+
+
+def test_pet_messages_store_with_quote_metadata(tmp_path: Path) -> None:
+    store = Store(tmp_path / "state.sqlite3")
+
+    quote = {
+        "source": "wechat",
+        "source_label": "微信",
+        "context": "评审群",
+        "sender": "张三",
+        "snippet": "明天上午 10:00 的评审提前到 9:30 了",
+        "account": "工作号",
+    }
+    m1 = store.add_pet_message(
+        "pet",
+        "明天评审提前半小时到 9:30 了，要我帮你记成待办吗？",
+        title="评审群 · 工作号",
+        quote=quote,
+        ts=1000.0,
+    )
+    m2 = store.add_pet_message("user", "帮我记成待办吧", ts=1005.0, msg_id="u-1")
+    # Idempotent duplicate insert should not create a second row
+    store.add_pet_message("user", "帮我记成待办吧", ts=1005.0, msg_id="u-1")
+    m3 = store.add_pet_message("pet", "好的，已经帮你记好了。", ts=1006.0)
+
+    history = store.list_pet_messages(limit=20)
+    assert [m["id"] for m in history] == [m1["id"], m2["id"], m3["id"]]
+    assert history[0]["quote"]["source_label"] == "微信"
+    assert history[0]["quote"]["sender"] == "张三"
+    assert history[1]["role"] == "user"
+    assert history[1]["quote"] is None
+    assert history[2]["text"] == "好的，已经帮你记好了。"

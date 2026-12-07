@@ -7,19 +7,25 @@
   <style>
     :root {
       color-scheme: light dark;
-      --bubble-bg: rgba(255, 255, 255, 0.9);
-      --bubble-ink: #1d1d1f;
-      --bubble-sub: #6e6e73;
-      --bubble-line: rgba(0, 0, 0, 0.1);
+      --bubble-bg: rgba(255, 255, 255, 0.94);
+      --bubble-ink: #18181b;
+      --bubble-sub: #71717a;
+      --bubble-line: rgba(24, 24, 27, 0.1);
+      --quote-bg: rgba(24, 24, 27, 0.045);
+      --input-bg: rgba(24, 24, 27, 0.05);
       --menu-hover: rgba(0, 0, 0, 0.06);
+      --accent: #2563eb;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bubble-bg: rgba(30, 30, 32, 0.9);
-        --bubble-ink: #f5f5f7;
-        --bubble-sub: #8e8e93;
+        --bubble-bg: rgba(28, 28, 30, 0.94);
+        --bubble-ink: #f4f4f5;
+        --bubble-sub: #a1a1aa;
         --bubble-line: rgba(255, 255, 255, 0.14);
+        --quote-bg: rgba(255, 255, 255, 0.07);
+        --input-bg: rgba(255, 255, 255, 0.08);
         --menu-hover: rgba(255, 255, 255, 0.1);
+        --accent: #3b82f6;
       }
     }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
@@ -31,35 +37,84 @@
     .stage {
       position: relative; width: 100%; height: 100%;
       display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end;
-      padding: 14px;
+      padding: 12px;
     }
     .bubble {
-      max-width: 248px;
+      width: 274px;
       background: var(--bubble-bg);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
       color: var(--bubble-ink);
       border: 1px solid var(--bubble-line);
       border-radius: 14px;
-      padding: 10px 13px;
+      padding: 10px 12px;
       margin-bottom: 10px;
       font-size: 13px;
       line-height: 1.5;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
       opacity: 0;
       transform: translateY(6px) scale(0.97);
       pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.2s ease;
+      transition: opacity 0.18s ease, transform 0.18s ease;
     }
     .bubble.show { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
     .bubble-head {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      font-size: 11px; font-weight: 600; color: var(--bubble-sub); margin-bottom: 3px;
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 600; color: var(--bubble-sub); margin-bottom: 4px;
     }
-    .bubble-close {
+    .bubble-head-acts { display: flex; align-items: center; gap: 4px; }
+    .bubble-icon-btn {
       background: none; border: 0; color: var(--bubble-sub);
-      cursor: pointer; font-size: 14px; padding: 0 2px; line-height: 1;
+      cursor: pointer; font-size: 13px; padding: 1px 4px; border-radius: 4px; line-height: 1;
     }
+    .bubble-icon-btn:hover { background: var(--menu-hover); color: var(--bubble-ink); }
+
+    /* ChatGPT-style compact quote strip inside floating bubble */
+    .b-quote {
+      display: none;
+      margin: 4px 0 6px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--quote-bg);
+      border-left: 2px solid var(--bubble-line);
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--bubble-sub);
+    }
+    .b-quote.show { display: block; }
+    .b-quote-meta {
+      font-size: 10.5px; font-weight: 500; color: var(--bubble-sub);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .b-quote-snip {
+      margin-top: 1px; color: var(--bubble-ink); opacity: 0.78;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+
+    #b-text { word-break: break-word; user-select: text; -webkit-user-select: text; }
+
+    /* Quick inline reply bar */
+    .b-reply {
+      display: flex; align-items: center; gap: 5px;
+      margin-top: 8px; padding-top: 7px;
+      border-top: 1px solid var(--bubble-line);
+    }
+    .b-input {
+      flex: 1; min-width: 0;
+      border: 0; background: var(--input-bg); color: var(--bubble-ink);
+      border-radius: 8px; padding: 5px 9px; font-size: 12px; outline: none;
+      user-select: text; -webkit-user-select: text;
+    }
+    .b-input::placeholder { color: var(--bubble-sub); }
+    .b-send {
+      width: 26px; height: 26px; flex-shrink: 0;
+      border: 0; border-radius: 8px; background: var(--accent); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: opacity 0.12s;
+    }
+    .b-send:hover { opacity: 0.9; }
+    .b-send svg { width: 13px; height: 13px; }
+
     .pet-box {
       position: relative; width: 92px; height: 92px;
       cursor: grab; display: flex; align-items: center; justify-content: center;
@@ -112,18 +167,31 @@
 <body>
   <div class="stage">
     <div class="menu" id="menu">
-      <button type="button" id="m-open">打开主窗口</button>
+      <button type="button" id="m-chat">和宠物聊一句</button>
+      <button type="button" id="m-open">打开完整对话</button>
       <button type="button" id="m-silent">安静模式</button>
       <button type="button" id="m-companion">实时模式</button>
-      <button type="button" id="m-test">测试气泡</button>
     </div>
 
     <div class="bubble" id="bubble">
       <div class="bubble-head">
         <span id="b-title">OnlyWhen</span>
-        <button class="bubble-close" id="b-close" type="button">×</button>
+        <div class="bubble-head-acts">
+          <button class="bubble-icon-btn" id="b-expand" type="button" title="在主窗口查看完整对话">↗</button>
+          <button class="bubble-icon-btn" id="b-close" type="button" title="收起">×</button>
+        </div>
+      </div>
+      <div class="b-quote" id="b-quote">
+        <div class="b-quote-meta" id="b-quote-meta"></div>
+        <div class="b-quote-snip" id="b-quote-snip"></div>
       </div>
       <div id="b-text"></div>
+      <form class="b-reply" id="b-reply-form">
+        <input class="b-input" id="b-input" type="text" placeholder="回复宠物…" autocomplete="off">
+        <button class="b-send" type="submit" title="发送">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </form>
     </div>
 
     <div class="pet-box" id="pet-box" title="拖动移动 · 点击打开菜单">

@@ -407,6 +407,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ctrl_routes = {
                     "pet_mode": "/api/pet/mode",
                     "pet_focus": "/api/pet/focus",
+                    "pet_reply": "/api/pet/reply",
                     "decision_ack": "/api/decisions/ack",
                     "decision_to_loop": "/api/decisions/to-loop",
                     "loop_close": "/api/loops/close",
@@ -436,6 +437,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if isinstance(snap, dict):
                         snap["focus"] = pet_payload.get("focus") or {}
                         orch.store.put("remote_overview", snap)
+                    get_pet_broker().publish(pet_payload)
+                elif ptype == "bubble":
+                    txt = str(pet_payload.get("text") or "").strip()
+                    if txt:
+                        orch.store.add_pet_message(
+                            "pet",
+                            txt,
+                            title=str(pet_payload.get("title") or "OnlyWhen"),
+                            quote=pet_payload.get("quote") if isinstance(pet_payload.get("quote"), dict) else None,
+                            msg_id=str(pet_payload.get("msg_id") or "").strip() or None,
+                        )
                     get_pet_broker().publish(pet_payload)
                 else:
                     get_pet_broker().publish(pet_payload)
@@ -468,6 +480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                         "memory": (snap.get("memory") or "")[:6000],
                                         "focus": snap.get("focus") or {},
                                         "channels": snap.get("channels") or {},
+                                        "pet_messages": (snap.get("pet_messages") or [])[-60:],
                                     },
                                 },
                             )

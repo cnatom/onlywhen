@@ -166,6 +166,26 @@ def make_handler(
                 return p
         return None
 
+    def _source_label(src: str) -> str:
+        labels = {"wechat": "微信", "email": "邮箱", "mail": "邮箱", "telegram": "Telegram", "slack": "Slack"}
+        return labels.get((src or "").lower(), src or "来源")
+
+    def _merged_pet_messages(limit: int = 120) -> list[dict[str, Any]]:
+        from tomcat.relay import get_pairing
+
+        by_id: dict[str, dict[str, Any]] = {}
+        for m in store.list_pet_messages(limit=limit):
+            by_id[str(m["id"])] = m
+        pairing = get_pairing(store)
+        if pairing and pairing.get("role") == "companion":
+            snap = store.get("remote_overview")
+            if isinstance(snap, dict):
+                for m in snap.get("pet_messages") or []:
+                    if isinstance(m, dict) and m.get("id"):
+                        by_id.setdefault(str(m["id"]), m)
+        merged = sorted(by_id.values(), key=lambda x: float(x.get("ts") or 0.0))
+        return merged[-limit:]
+
     def _plugin_api_ctx(plugin_id: str) -> dict[str, Any]:
         from tomcat.config import load_config
         from tomcat.relay import get_pairing
@@ -441,6 +461,11 @@ def make_handler(
                 ctype = "image/png" if match["sprite_path"].endswith(".png") else "image/webp"
                 self._send(200, raw_bytes, ctype)
                 return
+            if path == "/api/pet/messages":
+                if not self._require_local_or_link():
+                    return
+                self._send_json(200, {"ok": True, "messages": _merged_pet_messages(120)})
+                return
             if path == "/api/pet/stream":
                 if not self._require_local_or_link():
                     return
@@ -658,6 +683,7 @@ def make_handler(
                             "focus": remote_snap.get("focus") or companion_engine.get_status(),
                             "channels": remote_snap.get("channels") or _build_local_channels(),
                             "outputs": switchboard.list_outputs() if switchboard is not None else [],
+                            "pet_messages": _merged_pet_messages(80),
                         },
                     )
                     return
@@ -675,6 +701,7 @@ def make_handler(
                         "focus": companion_engine.get_status(),
                         "channels": _build_local_channels(),
                         "outputs": switchboard.list_outputs() if switchboard is not None else [],
+                        "pet_messages": store.list_pet_messages(limit=80),
                     },
                 )
                 return
@@ -748,14 +775,109 @@ def make_handler(
                     from tomcat.outputs.pet_out import get_pet_broker
 
                     text = str(body.get("text") or "").strip()
-                    title = str(body.get("title") or "ONLYWHEN").strip()
+                    title = str(body.get("title") or "OnlyWhen").strip()
                     state = str(body.get("state") or "waving").strip()
                     ttl = int(body.get("ttl_sec") or 12)
+                    quote = body.get("quote") if isinstance(body.get("quote"), dict) else None
                     if not text:
                         self._send_json(400, {"ok": False, "error": "text is required"})
                         return
-                    get_pet_broker().say(text, title=title, state=state, ttl_sec=ttl)
-                    self._send_json(200, {"ok": True})
+                    saved = store.add_pet_message("pet", text, title=title, quote=quote)
+                    get_pet_broker().say(
+                        text,
+                        title=title,
+                        state=state,
+                        ttl_sec=ttl,
+                        quote=quote,
+                        msg_id=saved["id"],
+                    )
+                    self._send_json(200, {"ok": True, "message": saved})
+                    return
+                if path == "/api/pet/reply":
+                    import threading as _th
+
+                    from tomcat.outputs.pet_out import get_pet_broker
+                    from tomcat.relay import RelayClient, get_pairing
+
+                    text = str(body.get("text") or "").strip()
+                    if not text:
+                        self._send_json(400, {"ok": False, "error": "text is required"})
+                        return
+                    user_msg = store.add_pet_message(
+                        "user",
+                        text,
+                        msg_id=str(body.get("msg_id") or "").strip() or None,
+                    )
+                    broker = get_pet_broker()
+                    broker.publish({"type": "chat", "message": user_msg})
+                    if _relay_control("pet_reply", {"text": text, "msg_id": user_msg["id"]}):
+                        broker.set_state("review", detail="replying")
+                        self._send_json(200, {"ok": True, "message": user_msg, "relayed": True})
+                        return
+
+                    pairing = get_pairing(store)
+
+                    def _reply_worker() -> None:
+                        broker.set_state("review", detail="replying")
+                        reply_text = ""
+                        try:
+                            if config is not None and not body.get("no_ai"):
+                                from tomcat.harness.registry import resolve_harness
+
+                                fast_direct = bool(config.model.base_url or config.model.model)
+                                ov = store.get("harness_override")
+                                provider_pick = "direct" if fast_direct else (str(ov) if isinstance(ov, str) and ov else None)
+                                runner = resolve_harness(config, role="judge", override_provider=provider_pick)
+                                mem = ""
+                                if memory_path and memory_path.is_file():
+                                    mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1800]
+                                hist_lines: list[str] = []
+                                for m in store.list_pet_messages(limit=12):
+                                    who = "用户" if m["role"] == "user" else "宠物"
+                                    q = m.get("quote")
+                                    if isinstance(q, dict) and q.get("snippet"):
+                                        q_src = " · ".join(
+                                            x for x in (q.get("source_label") or q.get("source"), q.get("context"), q.get("sender")) if x
+                                        )
+                                        hist_lines.append(f"[引用 {q_src}: {q['snippet'][:140]}]")
+                                    hist_lines.append(f"{who}：{m['text']}")
+                                sys_p = (
+                                    "你是 OnlyWhen 桌面贴身秘书宠物，正在和用户直接对话。"
+                                    "请结合用户的长期记忆与最近对话（含引用的外部消息）给出简洁、自然、有用的中文回复（通常 1~3 句，不要客套官腔）。"
+                                )
+                                usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n最近对话：\n" + "\n".join(hist_lines)
+                                reply_text = runner.run(sys_p, usr_p, budget=20).strip()
+                        except Exception:
+                            reply_text = ""
+                        if not reply_text:
+                            reply_text = "收到啦，我已经记下了。有需要随时再叫我。"
+                        saved_pet = store.add_pet_message("pet", reply_text[:500], title="OnlyWhen")
+                        broker.say(
+                            saved_pet["text"],
+                            title="OnlyWhen",
+                            state="waving",
+                            ttl_sec=14,
+                            msg_id=saved_pet["id"],
+                        )
+                        if pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
+                            try:
+                                RelayClient(pairing).send_via_relay(
+                                    "pet",
+                                    {
+                                        "type": "bubble",
+                                        "title": "OnlyWhen",
+                                        "text": saved_pet["text"],
+                                        "state": "waving",
+                                        "urgency": "normal",
+                                        "ttl_sec": 14,
+                                        "msg_id": saved_pet["id"],
+                                    },
+                                )
+                            except Exception:
+                                pass
+
+                    _th.Thread(target=_reply_worker, daemon=True).start()
+                    self._send_json(200, {"ok": True, "message": user_msg})
                     return
                 if path == "/api/events/ingest":
                     import threading as _th
@@ -832,14 +954,36 @@ def make_handler(
                         except Exception:
                             pass
 
-                    def _emit_pet(title_s: str, msg_s: str, state_s: str, urg_s: str) -> None:
-                        broker.say(msg_s, title=title_s, state=state_s, urgency=urg_s)
+                    def _emit_pet(
+                        title_s: str,
+                        msg_s: str,
+                        state_s: str,
+                        urg_s: str,
+                        quote_obj: dict[str, Any] | None = None,
+                    ) -> None:
+                        saved_p = store.add_pet_message("pet", msg_s, title=title_s, quote=quote_obj)
+                        broker.say(
+                            msg_s,
+                            title=title_s,
+                            state=state_s,
+                            urgency=urg_s,
+                            quote=quote_obj,
+                            msg_id=saved_p["id"],
+                        )
                         if pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
                             try:
-                                RelayClient(pairing).send_via_relay(
-                                    "pet",
-                                    {"type": "bubble", "title": title_s, "text": msg_s, "state": state_s, "urgency": urg_s, "ttl_sec": 12},
-                                )
+                                relay_ev: dict[str, Any] = {
+                                    "type": "bubble",
+                                    "title": title_s,
+                                    "text": msg_s,
+                                    "state": state_s,
+                                    "urgency": urg_s,
+                                    "ttl_sec": 12,
+                                    "msg_id": saved_p["id"],
+                                }
+                                if quote_obj:
+                                    relay_ev["quote"] = quote_obj
+                                RelayClient(pairing).send_via_relay("pet", relay_ev)
                             except Exception:
                                 pass
 
@@ -848,6 +992,15 @@ def make_handler(
                             last_ev = batch[-1]
                             is_urg = any(bool(e.get("urgent")) for e in batch)
                             title_s = chat_key or last_ev.get("sender") or source.upper()
+                            acct_tag = str(last_ev.get("account_label") or last_ev.get("account") or "").strip()
+                            quote_obj = {
+                                "source": source,
+                                "source_label": _source_label(source),
+                                "context": str(last_ev.get("chat") or chat_key or "").strip(),
+                                "sender": str(last_ev.get("sender") or "").strip(),
+                                "snippet": str(last_ev.get("text") or "")[:240],
+                                "account": acct_tag,
+                            }
                             if config is not None and not body.get("no_ai"):
                                 try:
                                     from tomcat.harness.registry import resolve_harness
@@ -866,7 +1019,6 @@ def make_handler(
                                     if memory_path and memory_path.is_file():
                                         mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1500]
                                     dialog = "\n".join(f"{m['sender']}：{m['text']}" for m in ctx[-6:])
-                                    acct_tag = str(last_ev.get("account_label") or last_ev.get("account") or "").strip()
                                     bubble_title = f"{title_s} · {acct_tag}" if acct_tag else title_s
                                     sys_p = (
                                         "你是贴在用户屏幕角落的贴身秘书伴聊桌宠，正在实时旁观用户当前打开的聊天窗口。"
@@ -875,11 +1027,11 @@ def make_handler(
                                     usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n当前聊天窗口（{bubble_title}）最近对话：\n{dialog}"
                                     raw_out = runner.run(sys_p, usr_p, budget=15).strip()
                                     reply = raw_out.splitlines()[0][:120] if raw_out else ""
-                                    _emit_pet(bubble_title, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal")
+                                    _emit_pet(bubble_title, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal", quote_obj)
                                 except Exception:
-                                    _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal")
+                                    _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal", quote_obj)
                             else:
-                                _emit_pet(title_s, str(last_ev.get("text") or "")[:140], "waving" if is_urg else "waiting", "urgent" if is_urg else "normal")
+                                _emit_pet(title_s, str(last_ev.get("text") or "")[:140], "waving" if is_urg else "waiting", "urgent" if is_urg else "normal", quote_obj)
 
                         if body.get("urgent"):
                             _th.Thread(

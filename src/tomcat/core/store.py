@@ -123,6 +123,15 @@ CREATE TABLE IF NOT EXISTS mail_actions (
     used_at REAL
 );
 CREATE INDEX IF NOT EXISTS mail_actions_exp ON mail_actions(expires);
+CREATE TABLE IF NOT EXISTS pet_messages (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL,
+    text TEXT NOT NULL,
+    title TEXT,
+    ts REAL NOT NULL,
+    quote TEXT
+);
+CREATE INDEX IF NOT EXISTS pet_messages_ts ON pet_messages(ts);
 """
 
 _REPORT_FIELDS = frozenset(
@@ -479,3 +488,60 @@ class Store:
                 "SELECT COUNT(*) FROM reports WHERE done=0 AND retry_at<=?", (now,)
             ).fetchone()[0]
         return int(interactions), int(reports), int(pending_events), int(pending_reports)
+
+    # -- Pet chat history (bidirectional bubble + main window chat) --
+
+    def add_pet_message(
+        self,
+        role: str,
+        text: str,
+        *,
+        title: str = "",
+        quote: dict[str, Any] | None = None,
+        ts: float | None = None,
+        msg_id: str | None = None,
+    ) -> dict[str, Any]:
+        now_ts = time.time() if ts is None else float(ts)
+        mid = (msg_id or "").strip() or f"pm_{int(now_ts * 1000)}_{hashlib.sha1(f'{role}:{text}:{now_ts}'.encode()).hexdigest()[:6]}"
+        q_clean = quote if isinstance(quote, dict) and quote else None
+        q_json = json.dumps(q_clean, ensure_ascii=False) if q_clean else None
+        with self.connect() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO pet_messages(id, role, text, title, ts, quote) VALUES(?,?,?,?,?,?)",
+                (mid, role, text, title or "", now_ts, q_json),
+            )
+        return {
+            "id": mid,
+            "role": role,
+            "text": text,
+            "title": title or "",
+            "ts": now_ts,
+            "quote": q_clean,
+        }
+
+    def list_pet_messages(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id, role, text, title, ts, quote FROM pet_messages ORDER BY ts DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in reversed(rows):
+            q_raw = r["quote"]
+            q_obj = None
+            if q_raw:
+                try:
+                    q_obj = json.loads(q_raw)
+                except Exception:
+                    q_obj = None
+            out.append(
+                {
+                    "id": r["id"],
+                    "role": r["role"],
+                    "text": r["text"],
+                    "title": r["title"] or "",
+                    "ts": float(r["ts"]),
+                    "quote": q_obj,
+                }
+            )
+        return out

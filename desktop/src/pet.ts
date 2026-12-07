@@ -10,10 +10,18 @@ const petSvg = document.getElementById("white-pet")!;
 const bubbleEl = document.getElementById("bubble")!;
 const menuEl = document.getElementById("menu")!;
 const petBox = document.getElementById("pet-box")!;
+const replyForm = document.getElementById("b-reply-form") as HTMLFormElement;
+const replyInput = document.getElementById("b-input") as HTMLInputElement;
+const quoteBox = document.getElementById("b-quote")!;
+const quoteMeta = document.getElementById("b-quote-meta")!;
+const quoteSnip = document.getElementById("b-quote-snip")!;
 
 let curState = "idle";
 let stateTimer: number | null = null;
 let bubbleTimer: number | null = null;
+let bubbleHovered = false;
+let inputFocused = false;
+let lastTtlSec = 12;
 
 function playState(state: string, durationMs = 3600) {
   curState = state || "idle";
@@ -24,15 +32,73 @@ function playState(state: string, durationMs = 3600) {
   }
 }
 
-function showBubble(title: string, text: string, ttlSec = 10) {
-  document.getElementById("b-title")!.textContent = title || "OnlyWhen";
-  document.getElementById("b-text")!.textContent = text || "";
-  bubbleEl.classList.add("show");
+function scheduleHide(ttlSec: number) {
+  lastTtlSec = Math.max(5, ttlSec);
   if (bubbleTimer) window.clearTimeout(bubbleTimer);
-  bubbleTimer = window.setTimeout(() => bubbleEl.classList.remove("show"), Math.max(4, ttlSec) * 1000);
+  if (bubbleHovered || inputFocused) return;
+  bubbleTimer = window.setTimeout(() => {
+    if (!bubbleHovered && !inputFocused) {
+      bubbleEl.classList.remove("show");
+    }
+  }, lastTtlSec * 1000);
 }
 
-document.getElementById("b-close")!.addEventListener("click", () => bubbleEl.classList.remove("show"));
+function showBubble(title: string, text: string, ttlSec = 12, quote?: any) {
+  document.getElementById("b-title")!.textContent = title || "OnlyWhen";
+  document.getElementById("b-text")!.textContent = text || "";
+  if (quote && typeof quote === "object" && (quote.snippet || quote.context)) {
+    const meta = [quote.source_label || quote.source, quote.context, quote.sender].filter(Boolean).join(" · ");
+    quoteMeta.textContent = `↳ ${meta}`;
+    quoteSnip.textContent = String(quote.snippet || "");
+    quoteBox.classList.add("show");
+  } else {
+    quoteBox.classList.remove("show");
+  }
+  bubbleEl.classList.add("show");
+  scheduleHide(ttlSec);
+}
+
+bubbleEl.addEventListener("mouseenter", () => {
+  bubbleHovered = true;
+  if (bubbleTimer) window.clearTimeout(bubbleTimer);
+});
+bubbleEl.addEventListener("mouseleave", () => {
+  bubbleHovered = false;
+  if (bubbleEl.classList.contains("show")) scheduleHide(6);
+});
+replyInput.addEventListener("focus", () => {
+  inputFocused = true;
+  if (bubbleTimer) window.clearTimeout(bubbleTimer);
+});
+replyInput.addEventListener("blur", () => {
+  inputFocused = false;
+  if (bubbleEl.classList.contains("show")) scheduleHide(6);
+});
+
+document.getElementById("b-close")!.addEventListener("click", () => {
+  bubbleEl.classList.remove("show");
+});
+document.getElementById("b-expand")!.addEventListener("click", () => {
+  invoke("show_main_window").catch(() => {});
+});
+
+replyForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = replyInput.value.trim();
+  if (!text) return;
+  replyInput.value = "";
+  playState("review", 12000);
+  showBubble("OnlyWhen", "思考中…", 15);
+  try {
+    await fetch(`${getServerUrl()}/api/pet/reply`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+  } catch {
+    showBubble("OnlyWhen", "发送失败，请检查引擎连接。", 6);
+  }
+});
 
 // Native cross-platform drag (distinguishes drag vs click cleanly)
 let pointerDown = false;
@@ -72,6 +138,11 @@ petBox.addEventListener("click", (e) => {
 document.addEventListener("click", () => menuEl.classList.remove("open"));
 
 // Menu actions
+document.getElementById("m-chat")!.addEventListener("click", () => {
+  menuEl.classList.remove("open");
+  showBubble("OnlyWhen", "我在听，有什么想聊的或要我记下的？", 20);
+  window.setTimeout(() => replyInput.focus(), 50);
+});
 document.getElementById("m-open")!.addEventListener("click", () => {
   menuEl.classList.remove("open");
   invoke("show_main_window").catch(() => {});
@@ -84,18 +155,14 @@ async function switchMode(mode: "silent" | "companion") {
     body: JSON.stringify({ mode }),
   });
   playState("waving", 2400);
-  showBubble("OnlyWhen", mode === "companion" ? "已切至实时模式，聊天时我会在一旁即时提示。" : "已切至安静模式，仅在必要时提醒。", 6);
+  showBubble(
+    "OnlyWhen",
+    mode === "companion" ? "已切至实时模式，聊天时我会在一旁即时提示。" : "已切至安静模式，仅在必要时提醒。",
+    6
+  );
 }
 document.getElementById("m-silent")!.addEventListener("click", () => switchMode("silent"));
 document.getElementById("m-companion")!.addEventListener("click", () => switchMode("companion"));
-document.getElementById("m-test")!.addEventListener("click", async () => {
-  menuEl.classList.remove("open");
-  await fetch(`${getServerUrl()}/api/pet/say`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: "OnlyWhen", text: "我在这里安静听着，有要紧事我会第一时间提醒你。" }),
-  });
-});
 
 // Real-time SSE connection
 function connectStream() {
@@ -104,8 +171,8 @@ function connectStream() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "bubble") {
-        playState(msg.state || "waving", Math.max(3000, (msg.ttl_sec || 10) * 1000));
-        showBubble(msg.title || "OnlyWhen", msg.text || "", msg.ttl_sec || 10);
+        playState(msg.state || "waving", Math.max(3000, (msg.ttl_sec || 12) * 1000));
+        showBubble(msg.title || "OnlyWhen", msg.text || "", msg.ttl_sec || 12, msg.quote);
       } else if (msg.type === "state") {
         playState(msg.state || "idle", msg.state === "idle" ? 0 : 4000);
       }
