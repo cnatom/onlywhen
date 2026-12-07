@@ -211,12 +211,21 @@ def make_handler(
                 from tomcat.outputs.pet_out import discover_codex_pets
 
                 pets = discover_codex_pets()
+                from tomcat.relay import get_pairing
+
+                pairing = get_pairing(store)
+                remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+                focus_st = (
+                    remote_snap.get("focus")
+                    if isinstance(remote_snap, dict) and isinstance(remote_snap.get("focus"), dict)
+                    else companion_engine.get_status()
+                )
                 self._send_json(
                     200,
                     {
                         "ok": True,
                         "mode": str(store.get("pet_mode") or "silent"),
-                        "focus": companion_engine.get_status(),
+                        "focus": focus_st,
                         "pets": [
                             {k: v for k, v in p.items() if k != "sprite_path"}
                             for p in pets
@@ -431,6 +440,7 @@ def make_handler(
                             "memory": remote_snap.get("memory") or "",
                             "demo_inbox": demo_inbox or [],
                             "feed": remote_snap.get("feed") or [],
+                            "focus": remote_snap.get("focus") or companion_engine.get_status(),
                             "outputs": switchboard.list_outputs() if switchboard is not None else [],
                         },
                     )
@@ -446,6 +456,7 @@ def make_handler(
                         "memory": mem_text,
                         "demo_inbox": demo_inbox or [],
                         "feed": feed_items,
+                        "focus": companion_engine.get_status(),
                         "outputs": switchboard.list_outputs() if switchboard is not None else [],
                     },
                 )
@@ -566,7 +577,13 @@ def make_handler(
                     broker = get_pet_broker()
                     pet_mode = str(store.get("pet_mode") or "silent")
                     should_speak, focus_chat = companion_engine.should_react(payload, now=now_ts)
+                    focus_now = companion_engine.get_status(now=now_ts)
                     broker.set_state("review", mode=pet_mode, detail=f"{source}:{focus_chat or sender}")
+                    if should_speak and pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
+                        try:
+                            RelayClient(pairing).send_via_relay("pet", {"type": "focus", "focus": focus_now})
+                        except Exception:
+                            pass
 
                     def _emit_pet(title_s: str, msg_s: str, state_s: str, urg_s: str) -> None:
                         broker.say(msg_s, title=title_s, state=state_s, urgency=urg_s)

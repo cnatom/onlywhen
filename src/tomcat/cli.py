@@ -426,8 +426,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     pass
 
             def _on_remote_pet(pet_payload: dict[str, Any]) -> None:
-                if pet_payload.get("type") == "sync_overview":
+                ptype = pet_payload.get("type")
+                if ptype == "sync_overview":
                     orch.store.put("remote_overview", pet_payload.get("data") or {})
+                elif ptype == "focus":
+                    snap = orch.store.get("remote_overview")
+                    if isinstance(snap, dict):
+                        snap["focus"] = pet_payload.get("focus") or {}
+                        orch.store.put("remote_overview", snap)
+                    get_pet_broker().publish(pet_payload)
                 else:
                     get_pet_broker().publish(pet_payload)
 
@@ -457,6 +464,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                         "loops": snap.get("loops") or [],
                                         "decisions": (snap.get("decisions") or [])[:30],
                                         "memory": (snap.get("memory") or "")[:6000],
+                                        "focus": snap.get("focus") or {},
                                     },
                                 },
                             )
