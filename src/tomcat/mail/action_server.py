@@ -347,6 +347,17 @@ def make_handler(
                 from tomcat.plugins.base import plugin_ui_dir
 
                 parts = path.split("/", 4)
+                # /plugins/<id>/skill.md (AI-Native plugin setup skill)
+                if len(parts) == 4 and parts[3].lower() == "skill.md":
+                    pid = parts[2]
+                    plug = _find_plugin(pid)
+                    get_skill = getattr(plug, "get_skill_path", None) if plug is not None else None
+                    skill_file = Path(get_skill()) if callable(get_skill) else None
+                    if skill_file is None or not skill_file.is_file():
+                        self._send_json(404, {"ok": False, "error": f"plugin {pid!r} has no SKILL.md"})
+                        return
+                    self._send(200, skill_file.read_bytes(), "text/markdown; charset=utf-8")
+                    return
                 # /plugins/<id>/ui/ or /plugins/<id>/ui/<rel>
                 if len(parts) < 4 or parts[3] != "ui":
                     self._send_json(404, {"ok": False, "error": "plugin ui path invalid"})

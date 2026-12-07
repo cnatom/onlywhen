@@ -34,8 +34,12 @@ def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:
     )
     assert status == 200
     assert data["ok"] is True
-    assert "http://127.0.0.1:18790/api/events/ingest" in data["setup_prompt"]
-    assert "解码" in data["setup_prompt"]
+    assert "SKILL.md" in data["setup_prompt"]
+    assert "\n" not in data["setup_prompt"]
+    assert data["local_skill_url"] == "/plugins/wechat/skill.md"
+    skill_text = plug.get_skill_path().read_text(encoding="utf-8")
+    assert "解码" in skill_text
+    assert "/api/events/ingest" in skill_text
     assert data["accounts"][0]["label"] == "工作号"
 
     # Account CRUD via plugin API

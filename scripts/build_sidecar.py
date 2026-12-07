@@ -49,6 +49,7 @@ def main() -> int:
 
     sep = ";" if is_win else ":"
     wechat_ui = ROOT / "src" / "tomcat" / "plugins" / "wechat" / "ui"
+    wechat_skill = ROOT / "src" / "tomcat" / "plugins" / "wechat" / "SKILL.md"
     work_dir = ROOT / "build" / "sidecar"
     work_dir.mkdir(parents=True, exist_ok=True)
 
@@ -71,6 +72,8 @@ def main() -> int:
         str(ROOT / "src"),
         "--add-data",
         f"{wechat_ui}{sep}tomcat/plugins/wechat/ui",
+        "--add-data",
+        f"{wechat_skill}{sep}tomcat/plugins/wechat",
         "--hidden-import",
         "tomcat.plugins.wechat",
         "--hidden-import",

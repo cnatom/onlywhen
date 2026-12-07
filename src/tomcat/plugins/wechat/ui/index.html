@@ -100,25 +100,44 @@
       background: var(--green-soft); color: var(--green);
     }
 
-    .editor-box {
-      display: none; margin: 10px 0 6px; padding: 12px; border-radius: 8px;
+    .panel-box {
+      display: none; margin: 12px 0 4px; padding: 13px 14px; border-radius: 9px;
       background: var(--surface-muted); border: 1px solid var(--border-strong);
     }
-    .editor-box.open { display: block; }
-    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .panel-box.open { display: block; }
+    .panel-hint { font-size: 12px; color: var(--ink-2); margin-bottom: 9px; }
+    .cmd-box {
+      background: var(--bg); color: var(--ink);
+      border: 1px solid var(--border-strong); border-radius: 7px;
+      padding: 9px 11px; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
+      word-break: break-all; user-select: text;
+    }
+    .panel-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-top: 10px;
+    }
+    .link-btn {
+      border: 0; background: transparent; color: var(--muted); font-size: 11.5px;
+      cursor: pointer; padding: 2px 0; text-decoration: underline;
+    }
+    .link-btn:hover { color: var(--ink); }
+
+    .skill-preview {
+      display: none; margin-top: 10px; max-height: 220px; overflow-y: auto;
+      background: var(--bg); color: var(--ink-2);
+      border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px;
+      font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
+      white-space: pre-wrap; user-select: text;
+    }
+    .skill-preview.open { display: block; }
+
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .in {
       width: 100%; background: var(--bg); color: var(--ink);
       border: 1px solid var(--border-strong); border-radius: 6px;
       padding: 6px 10px; font-size: 12.5px; outline: none;
     }
     .in:focus { border-color: var(--accent); }
-    .prompt {
-      width: 100%; height: 175px; margin-top: 10px;
-      background: var(--surface-muted); color: var(--ink);
-      border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
-      font: 11.5px/1.6 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
-      resize: vertical; outline: none;
-    }
 
     .btn {
       border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink-2);
@@ -181,33 +200,42 @@
       </div>
     </div>
 
-    <!-- Accounts -->
+    <!-- Accounts & AI-Native Add Account -->
     <div class="sec">
       <div class="sec-head">
         <span class="sec-title">已接入微信账号</span>
         <button class="btn sm primary" id="btn-add-acct" type="button">+ 添加账号</button>
       </div>
+
+      <!-- One-sentence AI Skill prompt panel (opened by "+ 添加账号") -->
+      <div class="panel-box" id="add-skill-panel">
+        <div class="panel-hint">复制下面这句话发给你的 Coding Agent（Claude Code / Codex / OpenCode / Hermes），由 AI 自动完成聊天记录解码与接入：</div>
+        <div class="cmd-box" id="prompt-line"></div>
+        <div class="panel-foot">
+          <button class="link-btn" id="btn-toggle-skill" type="button">查看 Skill 原文</button>
+          <div class="row">
+            <button class="btn sm" id="btn-close-add" type="button">收起</button>
+            <button class="btn sm primary" id="btn-copy-prompt" type="button">复制给 Agent</button>
+          </div>
+        </div>
+        <pre class="skill-preview" id="skill-preview"></pre>
+      </div>
+
       <div id="accounts"></div>
-      <div class="editor-box" id="acct-editor">
-        <div class="grid3">
-          <input class="in" id="ed-id" placeholder="标识（如 work）">
+
+      <!-- Lightweight rename/device editor ONLY for already-connected accounts -->
+      <div class="panel-box" id="acct-editor">
+        <div class="panel-hint" id="ed-title">编辑账号显示信息</div>
+        <input type="hidden" id="ed-id">
+        <div class="grid2">
           <input class="in" id="ed-label" placeholder="名称（如 工作号）">
           <input class="in" id="ed-device" placeholder="设备（如 mac）">
         </div>
         <div class="row" style="justify-content:flex-end;margin-top:8px;">
           <button class="btn sm" id="btn-ed-cancel" type="button">取消</button>
-          <button class="btn sm primary" id="btn-ed-save" type="button">保存账号</button>
+          <button class="btn sm primary" id="btn-ed-save" type="button">保存</button>
         </div>
       </div>
-    </div>
-
-    <!-- AI-Native Setup Prompt -->
-    <div class="sec">
-      <div class="sec-head">
-        <span class="sec-title">AI 配置提示词（聊天记录解码与接入）</span>
-        <button class="btn sm primary" id="btn-copy-prompt" type="button">一键复制给 Agent</button>
-      </div>
-      <textarea class="prompt" id="prompt" readonly></textarea>
     </div>
 
     <!-- Ingest & Push -->
@@ -253,6 +281,9 @@
 
   <script>
     let accountsCache = [];
+    let setupPromptText = "";
+    let localSkillUrl = "/plugins/wechat/skill.md";
+    let skillLoaded = false;
 
     function applyTheme(t) {
       if (t === "light" || t === "dark") {
@@ -276,15 +307,14 @@
       return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
     }
 
-    function openEditor(acct) {
-      const box = document.getElementById("acct-editor");
-      const idIn = document.getElementById("ed-id");
-      idIn.value = acct ? (acct.id || "") : "";
-      idIn.readOnly = Boolean(acct);
-      document.getElementById("ed-label").value = acct ? (acct.label || "") : "";
-      document.getElementById("ed-device").value = acct ? (acct.device || "") : "";
-      box.classList.add("open");
-      (acct ? document.getElementById("ed-label") : idIn).focus();
+    function openRenameEditor(acct) {
+      document.getElementById("add-skill-panel").classList.remove("open");
+      document.getElementById("ed-id").value = acct.id || "";
+      document.getElementById("ed-title").textContent = `编辑账号（${acct.id}）`;
+      document.getElementById("ed-label").value = acct.label || "";
+      document.getElementById("ed-device").value = acct.device || "";
+      document.getElementById("acct-editor").classList.add("open");
+      document.getElementById("ed-label").focus();
     }
 
     function renderFocus(focus, petMode) {
@@ -310,7 +340,7 @@
     function renderAccounts() {
       const el = document.getElementById("accounts");
       if (!accountsCache.length) {
-        el.innerHTML = `<div class="empty">暂无微信账号，点右上角「+ 添加账号」或复制下方提示词给你的 Coding Agent。</div>`;
+        el.innerHTML = `<div class="empty">暂无微信账号，点右上角「+ 添加账号」获取一句话 AI 接入指令。</div>`;
         return;
       }
       el.innerHTML = accountsCache.map(a => {
@@ -333,7 +363,7 @@
       el.querySelectorAll("[data-edit]").forEach(b =>
         b.addEventListener("click", () => {
           const item = accountsCache.find(x => x.id === b.dataset.edit);
-          if (item) openEditor(item);
+          if (item) openRenameEditor(item);
         })
       );
       el.querySelectorAll("[data-del]").forEach(b =>
@@ -356,7 +386,9 @@
       const res = await fetch("/api/plugins/wechat/config");
       const data = await res.json();
       document.getElementById("ingest-url").value = data.ingest_url || "";
-      document.getElementById("prompt").value = data.setup_prompt || "";
+      setupPromptText = data.setup_prompt || "";
+      localSkillUrl = data.local_skill_url || "/plugins/wechat/skill.md";
+      document.getElementById("prompt-line").textContent = setupPromptText;
       document.getElementById("sw-input").checked = Boolean(data.input_enabled);
       document.getElementById("sw-output").checked = Boolean(data.output_enabled);
       document.getElementById("btn-test-out").style.display = data.output_configured ? "inline-block" : "none";
@@ -364,6 +396,37 @@
       renderFocus(data.focus || {}, data.pet_mode || "silent");
       renderAccounts();
     }
+
+    // "+ 添加账号" toggles the one-sentence AI Skill prompt panel
+    document.getElementById("btn-add-acct").addEventListener("click", () => {
+      document.getElementById("acct-editor").classList.remove("open");
+      document.getElementById("add-skill-panel").classList.toggle("open");
+    });
+    document.getElementById("btn-close-add").addEventListener("click", () => {
+      document.getElementById("add-skill-panel").classList.remove("open");
+    });
+    document.getElementById("btn-copy-prompt").addEventListener("click", () => {
+      if (setupPromptText) {
+        navigator.clipboard.writeText(setupPromptText);
+        notifyHost("已复制，直接发给你的 Coding Agent 即可");
+      }
+    });
+    document.getElementById("btn-toggle-skill").addEventListener("click", async () => {
+      const pre = document.getElementById("skill-preview");
+      const opening = !pre.classList.contains("open");
+      pre.classList.toggle("open", opening);
+      document.getElementById("btn-toggle-skill").textContent = opening ? "收起 Skill 原文" : "查看 Skill 原文";
+      if (opening && !skillLoaded) {
+        pre.textContent = "加载中…";
+        try {
+          const r = await fetch(localSkillUrl);
+          pre.textContent = await r.text();
+          skillLoaded = true;
+        } catch {
+          pre.textContent = "无法加载本地 Skill 原文";
+        }
+      }
+    });
 
     document.getElementById("sw-input").addEventListener("change", async (ev) => {
       const enabled = ev.target.checked;
@@ -418,7 +481,6 @@
       });
     });
 
-    document.getElementById("btn-add-acct").addEventListener("click", () => openEditor(null));
     document.getElementById("btn-ed-cancel").addEventListener("click", () => {
       document.getElementById("acct-editor").classList.remove("open");
     });
@@ -426,13 +488,14 @@
       const id = document.getElementById("ed-id").value.trim();
       const label = document.getElementById("ed-label").value.trim() || id;
       const device = document.getElementById("ed-device").value.trim();
-      if (!id) { notifyHost("请填写账号标识"); return; }
+      if (!id) return;
       document.getElementById("acct-editor").classList.remove("open");
       const idx = accountsCache.findIndex(x => x.id === id);
-      const next = { id, label, device, status: idx >= 0 ? accountsCache[idx].status : "pending", last_seen_text: idx >= 0 ? accountsCache[idx].last_seen_text : "等待消息" };
-      if (idx >= 0) accountsCache[idx] = next; else accountsCache.push(next);
-      renderAccounts();
-      notifyHost("已保存账号", true);
+      if (idx >= 0) {
+        accountsCache[idx] = { ...accountsCache[idx], label, device };
+        renderAccounts();
+      }
+      notifyHost("已保存修改", true);
       await fetch("/api/plugins/wechat/accounts/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -441,10 +504,6 @@
       load();
     });
 
-    document.getElementById("btn-copy-prompt").addEventListener("click", () => {
-      const v = document.getElementById("prompt").value;
-      if (v) { navigator.clipboard.writeText(v); notifyHost("已复制解码与配置提示词"); }
-    });
     document.getElementById("btn-copy-url").addEventListener("click", () => {
       const v = document.getElementById("ingest-url").value;
       if (v) { navigator.clipboard.writeText(v); notifyHost("已复制接入地址"); }

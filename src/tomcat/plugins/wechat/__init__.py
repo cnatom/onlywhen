@@ -29,42 +29,17 @@ SIGNAL_WORDS = (
 )
 
 
+WECHAT_SKILL_URL = "https://raw.githubusercontent.com/cnatom/onlywhen/main/src/tomcat/plugins/wechat/SKILL.md"
+
+
 def build_wechat_setup_prompt(
-    ingest_url: str,
+    ingest_url: str = "",
     *,
     accounts: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Return an AI-Native setup prompt covering local decoding, multi-account sync, and ingest."""
-    existing = ""
-    if accounts:
-        lines = [
-            f"- {a.get('label') or a.get('id')} (id={a.get('id')}, 设备={a.get('device') or 'unknown'}, 状态={a.get('status') or 'unknown'})"
-            for a in accounts
-        ]
-        existing = "\n当前已登记的微信账号：\n" + "\n".join(lines) + "\n"
-    return (
-        "请帮我把本机/跨设备的微信聊天记录解码并接入 OnlyWhen 的多账号微信通道（禁止使用窗口截图或辅助功能读取，必须直接基于聊天记录本身做解码与增量同步）：\n"
-        f"{existing}\n"
-        "【步骤 1 · 勘察环境与聊天记录解码】\n"
-        "1. 检查当前操作系统（macOS / Windows）、微信客户端数据目录，以及本机是否已安装开源聊天记录导出/解码工具（如 WeFlow、chatlog 等）或已有解密后的 SQLite 数据库。\n"
-        "2. 如有多台设备登录不同微信号（例如 Mac 工作号 + Windows 个人号），请为每个账号建立独立增量通道，并支持汇总到引擎端统一解码、存储与沉淀长期记忆。\n"
-        "3. 解码时请将消息正文还原为 UTF-8 明文，映射联系人备注/昵称与群聊名称，过滤无意义系统噪音，并准确标注 `is_self`（是否本人发出，用于自动锁定当前伴聊焦点）。\n\n"
-        "【步骤 2 · 实时增量推送规范】\n"
-        f"1. 推送地址：{ingest_url}（POST JSON，建议通过文件变动触发或 3~5 秒增量轮询）\n"
-        "2. 每条新消息（包含我发出和对方发来的）按以下格式发送：\n"
-        "   {\n"
-        '     "source": "wechat",\n'
-        '     "account": "work",          // 账号标识（如 work / personal）\n'
-        '     "account_label": "工作号",  // 显示名\n'
-        '     "device": "mac",            // 来源设备\n'
-        '     "chat": "联系人或群名",\n'
-        '     "sender": "发送人",\n'
-        '     "text": "解码后的消息正文",\n'
-        '     "is_self": true\n'
-        "   }\n\n"
-        "【步骤 3 · 自检验收】\n"
-        "配置完成后，发送一条测试或真实增量 POST 到上述地址，确认返回 `{\"ok\": true}`，并告知我已在桌面端「通道 → WeChat」中可以看到对应账号亮绿灯在线。"
-    )
+    """Return a single-sentence AI-Native setup prompt backed by the online plugin SKILL.md."""
+    del ingest_url, accounts
+    return f"请阅读 {WECHAT_SKILL_URL} ，帮我把当前设备的微信账号接入 OnlyWhen。"
 
 
 def upsert_wechat_account(
@@ -247,6 +222,14 @@ class WeChatPlugin:
                 return frozen
         return Path(__file__).resolve().parent / "ui"
 
+    def get_skill_path(self) -> Path:
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            frozen = Path(meipass) / "tomcat" / "plugins" / "wechat" / "SKILL.md"
+            if frozen.is_file():
+                return frozen
+        return Path(__file__).resolve().parent / "SKILL.md"
+
     def get_accounts(self, store: Store, plugin_cfg: dict[str, Any]) -> list[dict[str, Any]]:
         return list_wechat_accounts(store, plugin_cfg)
 
@@ -277,6 +260,8 @@ class WeChatPlugin:
                 "ingest_url": ingest_url,
                 "accounts": accounts,
                 "setup_prompt": build_wechat_setup_prompt(ingest_url, accounts=accounts),
+                "skill_url": WECHAT_SKILL_URL,
+                "local_skill_url": "/plugins/wechat/skill.md",
                 "input_enabled": bool(ctx.get("input_enabled", True)),
                 "output_enabled": out_enabled,
                 "output_configured": out_configured,
