@@ -303,6 +303,42 @@ def make_handler(
                     inputs.append({"name": p.name, "label": p.name, "tier": "3RD-PARTY", "enabled": enabled})
                 self._send_json(200, {"ok": True, "outputs": outs, "inputs": inputs})
                 return
+            if path == "/api/channels/config":
+                if not self._require_local():
+                    return
+                from tomcat.config import load_config
+                from tomcat.relay import get_pairing
+
+                cfg_obj = load_config(home=home) if home else config
+                mcfg = cfg_obj.mail if cfg_obj is not None else None
+                pairing = get_pairing(store)
+                host_str = mcfg.action_host if mcfg else "127.0.0.1"
+                port_num = mcfg.action_port if mcfg else 18790
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "mail_presets": MAIL_PRESETS,
+                        "email": {
+                            "configured": bool(mcfg and mcfg.smtp_host and mcfg.email_to),
+                            "address": mcfg.email_to if mcfg else "",
+                            "smtp_host": mcfg.smtp_host if mcfg else "",
+                            "smtp_port": mcfg.smtp_port if mcfg else 465,
+                            "imap_host": mcfg.imap_host if mcfg else "",
+                        },
+                        "wechat": {
+                            "ingest_url": f"http://{host_str}:{port_num}/api/events/ingest",
+                            "configured": bool(cfg_obj and cfg_obj.plugins.get("wechat", {}).get("enabled", False)),
+                        },
+                        "link": {
+                            "paired": bool(pairing),
+                            "role": pairing.get("role") if pairing else "",
+                            "relay_url": pairing.get("relay_url") if pairing else "https://onlywhen-relay.cnatom.workers.dev",
+                            "room_id": pairing.get("room_id") if pairing else "",
+                        },
+                    },
+                )
+                return
             if path == "/api/setup/presets":
                 if not self._require_local():
                     return
@@ -667,6 +703,140 @@ def make_handler(
                     in_map[name] = bool(body.get("enabled", False))
                     store.put("input_switches", in_map)
                     self._send_json(200, {"ok": True, "name": name, "enabled": in_map[name]})
+                    return
+                if path == "/api/channels/email/save":
+                    if home is None:
+                        self._send_json(400, {"ok": False, "error": "home not configured"})
+                        return
+                    from tomcat.config import load_config
+
+                    preset_key = str(body.get("mail_preset") or "icloud")
+                    email_addr = str(body.get("email") or "").strip()
+                    password = str(body.get("password") or "").strip()
+                    if not email_addr:
+                        self._send_json(400, {"ok": False, "error": "请填写邮箱地址"})
+                        return
+                    cur_cfg = load_config(home=home)
+                    payload = {
+                        "mail_preset": preset_key,
+                        "email": email_addr,
+                        "mail_password": password,
+                        "smtp_host": body.get("smtp_host") or "",
+                        "smtp_port": body.get("smtp_port") or 0,
+                        "imap_host": body.get("imap_host") or "",
+                        "enable_imap": True,
+                        "harness_provider": cur_cfg.harness.provider or "auto",
+                        "user_name": cur_cfg.persona.user_name,
+                        "bot_name": cur_cfg.persona.bot_name,
+                    }
+                    apply_web_setup(home, payload)
+                    if switchboard is not None:
+                        switchboard.set_enabled("email", True)
+                    cur_in = store.get("input_switches")
+                    in_map = dict(cur_in) if isinstance(cur_in, dict) else {}
+                    in_map["email"] = True
+                    store.put("input_switches", in_map)
+                    self._send_json(200, {"ok": True, "email": email_addr})
+                    return
+                if path == "/api/channels/email/test":
+                    from tomcat.config import Config, MailConfig, PathsConfig, load_config
+                    from tomcat.doctor import _probe_imap, _probe_smtp
+
+                    base_cfg = load_config(home=home) if home else config
+                    preset_key = str(body.get("mail_preset") or "")
+                    mp = MAIL_PRESETS.get(preset_key, {}) if preset_key else {}
+                    email_addr = str(body.get("email") or (base_cfg.mail.email_to if base_cfg else "")).strip()
+                    smtp_host = str(body.get("smtp_host") or mp.get("smtp_host") or (base_cfg.mail.smtp_host if base_cfg else "")).strip()
+                    smtp_port = int(body.get("smtp_port") or mp.get("smtp_port") or (base_cfg.mail.smtp_port if base_cfg else 465))
+                    smtp_ssl = bool(mp["smtp_ssl"]) if "smtp_ssl" in mp else (smtp_port == 465)
+                    imap_host = str(body.get("imap_host") or mp.get("imap_host") or (base_cfg.mail.imap_host if base_cfg else "")).strip()
+                    imap_port = int(body.get("imap_port") or mp.get("imap_port") or 993)
+                    raw_pw = str(body.get("password") or "").strip()
+
+                    import os as _os
+                    tmp_env = "ONLYWHEN_TMP_MAIL_TEST_PW"
+                    if raw_pw:
+                        _os.environ[tmp_env] = raw_pw
+                    try:
+                        test_mail = MailConfig(
+                            email_to=email_addr,
+                            bot_from=email_addr,
+                            smtp_host=smtp_host,
+                            smtp_port=smtp_port,
+                            smtp_ssl=smtp_ssl,
+                            smtp_user=email_addr,
+                            smtp_password_env=tmp_env if raw_pw else (base_cfg.mail.smtp_password_env if base_cfg else "TOMCAT_SMTP_PASSWORD"),
+                            imap_host=imap_host,
+                            imap_port=imap_port,
+                            imap_user=email_addr,
+                            imap_password_env=tmp_env if raw_pw else (base_cfg.mail.imap_password_env if base_cfg else "TOMCAT_IMAP_PASSWORD"),
+                        )
+                        test_cfg = Config(paths=PathsConfig.from_home(home or Path.cwd()), mail=test_mail)
+                        smtp_res = _probe_smtp(test_cfg)
+                        imap_res = _probe_imap(test_cfg)
+                    finally:
+                        _os.environ.pop(tmp_env, None)
+                    self._send_json(200, {"ok": bool(smtp_res.get("ok") or imap_res.get("ok")), "smtp": smtp_res, "imap": imap_res})
+                    return
+                if path == "/api/channels/wechat/install":
+                    import shutil as _sh
+                    import subprocess as _sp
+                    import sys as _sys
+
+                    pkg = str(body.get("package") or "").strip()
+                    if not pkg or any(ch in pkg for ch in (";", "&", "|", "`", "$", "\n")):
+                        self._send_json(400, {"ok": False, "error": "请输入有效的插件包名或 Git 仓库地址"})
+                        return
+                    uv_bin = _sh.which("uv")
+                    cmd = (
+                        [uv_bin, "pip", "install", "--python", _sys.executable, pkg]
+                        if uv_bin
+                        else [_sys.executable, "-m", "pip", "install", pkg]
+                    )
+                    proc = _sp.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+                    self._send_json(
+                        200 if proc.returncode == 0 else 400,
+                        {"ok": proc.returncode == 0, "output": (proc.stdout or proc.stderr or "").strip()[-400:]},
+                    )
+                    return
+                if path == "/api/link/init":
+                    from urllib.parse import urlencode
+
+                    from tomcat.relay import init_pairing
+
+                    relay_url = str(body.get("relay_url") or "https://onlywhen-relay.cnatom.workers.dev").strip()
+                    direct_url = str(body.get("direct_url") or "").strip()
+                    rec = init_pairing(store, relay_url=relay_url, direct_url=direct_url, role="brain")
+                    params = {"room": rec["room_id"], "secret": rec["secret"]}
+                    if rec["relay_url"]:
+                        params["relay"] = rec["relay_url"]
+                    if rec["direct_url"]:
+                        params["direct"] = rec["direct_url"]
+                    link_uri = "onlywhen://link?" + urlencode(params)
+                    self._send_json(200, {"ok": True, "link_uri": link_uri, "room_id": rec["room_id"]})
+                    return
+                if path == "/api/link/join":
+                    from urllib.parse import parse_qs, urlparse
+
+                    from tomcat.relay import join_pairing
+
+                    uri = str(body.get("link_uri") or "").strip()
+                    room = str(body.get("room_id") or "").strip()
+                    secret = str(body.get("secret") or "").strip()
+                    relay_url = str(body.get("relay_url") or "").strip()
+                    direct_url = str(body.get("direct_url") or "").strip()
+                    if uri.startswith("onlywhen://"):
+                        parsed = urlparse(uri)
+                        qs = parse_qs(parsed.query)
+                        room = (qs.get("room") or [room])[0]
+                        secret = (qs.get("secret") or [secret])[0]
+                        relay_url = (qs.get("relay") or [relay_url])[0]
+                        direct_url = (qs.get("direct") or [direct_url])[0]
+                    if not room or not secret:
+                        self._send_json(400, {"ok": False, "error": "配对码格式无效，请粘贴完整的 onlywhen://link?... 配对串"})
+                        return
+                    rec = join_pairing(store, room_id=room, secret=secret, relay_url=relay_url, direct_url=direct_url, role="companion")
+                    self._send_json(200, {"ok": True, "room_id": rec["room_id"], "relay_url": rec["relay_url"]})
                     return
                 if path == "/api/setup/install-service":
                     if home is None:

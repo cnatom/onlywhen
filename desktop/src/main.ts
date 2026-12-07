@@ -95,37 +95,210 @@ petBtn.addEventListener("click", async () => {
   } catch {}
 });
 
-// Modal for remote settings
-const modal = document.getElementById("modal-conn")!;
+// Generic modal open/close helpers
+function openModal(id: string) {
+  document.getElementById(id)?.classList.add("open");
+}
+function closeModal(id: string) {
+  document.getElementById(id)?.classList.remove("open");
+}
+document.querySelectorAll<HTMLButtonElement>("[data-close-modal]").forEach((b) =>
+  b.addEventListener("click", () => closeModal(b.dataset.closeModal!))
+);
+document.querySelectorAll<HTMLElement>(".modal-backdrop").forEach((m) =>
+  m.addEventListener("click", (e) => {
+    if (e.target === m) m.classList.remove("open");
+  })
+);
+
+// Cross-device Link modal tabs
+document.querySelectorAll<HTMLButtonElement>("[data-link-tab]").forEach((b) =>
+  b.addEventListener("click", () => {
+    const t = b.dataset.linkTab!;
+    document.querySelectorAll("[data-link-tab]").forEach((x) => x.classList.toggle("active", x === b));
+    ["join", "init", "direct"].forEach((k) => {
+      const p = document.getElementById(`link-pane-${k}`);
+      if (p) p.style.display = k === t ? "block" : "none";
+    });
+  })
+);
+
 const srvUrlIn = document.getElementById("srv-url") as HTMLInputElement;
 const srvTokIn = document.getElementById("srv-token") as HTMLInputElement;
-function openModal() {
+function openConnModal() {
   srvUrlIn.value = getServerUrl();
   srvTokIn.value = getServerToken();
-  modal.classList.add("open");
+  openModal("modal-conn");
 }
-document.getElementById("btn-settings")!.addEventListener("click", openModal);
-document.getElementById("conn-chip")!.addEventListener("click", openModal);
-document.getElementById("btn-close-modal")!.addEventListener("click", () => modal.classList.remove("open"));
-modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+document.getElementById("btn-settings")!.addEventListener("click", openConnModal);
+document.getElementById("conn-chip")!.addEventListener("click", openConnModal);
 
 document.getElementById("btn-save-conn")!.addEventListener("click", () => {
   localStorage.setItem("ow_server_url", srvUrlIn.value.trim() || DEFAULT_SERVER);
   localStorage.setItem("ow_server_token", srvTokIn.value.trim());
-  modal.classList.remove("open");
+  closeModal("modal-conn");
   toast("已保存连接");
   loadAll();
 });
 document.getElementById("btn-reset-conn")!.addEventListener("click", () => {
   localStorage.removeItem("ow_server_url");
   localStorage.removeItem("ow_server_token");
-  modal.classList.remove("open");
+  closeModal("modal-conn");
   toast("已恢复本机");
   loadAll();
+});
+document.getElementById("btn-link-init")!.addEventListener("click", async () => {
+  try {
+    const relayUrl = (document.getElementById("link-relay-url") as HTMLInputElement).value.trim();
+    const res = await api("/api/link/init", { relay_url: relayUrl });
+    (document.getElementById("link-generated-uri") as HTMLInputElement).value = res.link_uri;
+    toast("已生成配对码，请复制并在另一台电脑粘贴");
+  } catch (e: any) {
+    toast(e.message);
+  }
+});
+document.getElementById("btn-link-copy")!.addEventListener("click", () => {
+  const v = (document.getElementById("link-generated-uri") as HTMLInputElement).value;
+  if (v) {
+    navigator.clipboard.writeText(v);
+    toast("已复制配对码");
+  }
+});
+document.getElementById("btn-link-join")!.addEventListener("click", async () => {
+  try {
+    const uri = (document.getElementById("link-join-uri") as HTMLInputElement).value.trim();
+    await api("/api/link/join", { link_uri: uri });
+    closeModal("modal-conn");
+    toast("配对成功，重启后台服务后生效");
+    loadAll();
+  } catch (e: any) {
+    toast(e.message);
+  }
 });
 document.getElementById("btn-refresh")!.addEventListener("click", () => {
   loadAll();
   toast("已刷新");
+});
+
+// Email & WeChat Channel Config Modals
+let mailPresetsCache: Record<string, any> = {};
+
+async function openEmailModal() {
+  try {
+    const cfg = await api("/api/channels/config");
+    mailPresetsCache = cfg.mail_presets || {};
+    const sel = document.getElementById("em-preset") as HTMLSelectElement;
+    sel.innerHTML = Object.entries(mailPresetsCache)
+      .map(([k, v]: [string, any]) => `<option value="${esc(k)}">${esc(v.label)}</option>`)
+      .join("");
+    (document.getElementById("em-addr") as HTMLInputElement).value = cfg.email?.address || "";
+    (document.getElementById("em-pass") as HTMLInputElement).value = "";
+    (document.getElementById("em-smtp-host") as HTMLInputElement).value = cfg.email?.smtp_host || "";
+    (document.getElementById("em-smtp-port") as HTMLInputElement).value = String(cfg.email?.smtp_port || 465);
+    (document.getElementById("em-imap-host") as HTMLInputElement).value = cfg.email?.imap_host || "";
+    const probe = document.getElementById("em-probe")!;
+    probe.textContent = "";
+    probe.className = "probe-out";
+    updateEmailPresetHint();
+    openModal("modal-email");
+  } catch (e: any) {
+    toast(e.message);
+  }
+}
+function updateEmailPresetHint() {
+  const key = (document.getElementById("em-preset") as HTMLSelectElement).value;
+  const p = mailPresetsCache[key];
+  document.getElementById("em-hint")!.textContent = p ? p.hint_zh || p.hint_en || "" : "";
+  document.getElementById("em-custom-fields")!.style.display = key === "custom" ? "block" : "none";
+}
+document.getElementById("em-preset")!.addEventListener("change", updateEmailPresetHint);
+
+document.getElementById("btn-em-test")!.addEventListener("click", async () => {
+  const probe = document.getElementById("em-probe")!;
+  probe.className = "probe-out";
+  probe.textContent = "正在连接 SMTP / IMAP…";
+  try {
+    const res = await api("/api/channels/email/test", {
+      mail_preset: (document.getElementById("em-preset") as HTMLSelectElement).value,
+      email: (document.getElementById("em-addr") as HTMLInputElement).value,
+      password: (document.getElementById("em-pass") as HTMLInputElement).value,
+      smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value,
+      smtp_port: Number((document.getElementById("em-smtp-port") as HTMLInputElement).value) || 465,
+      imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value,
+    });
+    const s = res.smtp?.ok ? `✓ SMTP 正常 (${res.smtp.detail})` : `× SMTP: ${res.smtp?.detail || "失败"}`;
+    const im = res.imap?.ok ? `✓ IMAP 正常 (${res.imap.detail})` : `× IMAP: ${res.imap?.detail || "失败"}`;
+    probe.textContent = `${s}\n${im}`;
+    probe.className = `probe-out ${res.smtp?.ok && res.imap?.ok ? "ok" : "err"}`;
+  } catch (e: any) {
+    probe.textContent = e.message;
+    probe.className = "probe-out err";
+  }
+});
+
+document.getElementById("btn-em-save")!.addEventListener("click", async () => {
+  try {
+    await api("/api/channels/email/save", {
+      mail_preset: (document.getElementById("em-preset") as HTMLSelectElement).value,
+      email: (document.getElementById("em-addr") as HTMLInputElement).value,
+      password: (document.getElementById("em-pass") as HTMLInputElement).value,
+      smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value,
+      smtp_port: Number((document.getElementById("em-smtp-port") as HTMLInputElement).value) || 465,
+      imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value,
+    });
+    closeModal("modal-email");
+    toast("邮箱已保存并启用");
+    loadAll();
+  } catch (e: any) {
+    toast(e.message);
+  }
+});
+
+async function openWeChatModal() {
+  try {
+    const cfg = await api("/api/channels/config");
+    (document.getElementById("wx-ingest-url") as HTMLInputElement).value = cfg.wechat?.ingest_url || `${getServerUrl()}/api/events/ingest`;
+    const probe = document.getElementById("wx-probe")!;
+    probe.textContent = "";
+    probe.className = "probe-out";
+    openModal("modal-wechat");
+  } catch (e: any) {
+    toast(e.message);
+  }
+}
+document.getElementById("btn-wx-copy")!.addEventListener("click", () => {
+  const v = (document.getElementById("wx-ingest-url") as HTMLInputElement).value;
+  navigator.clipboard.writeText(v);
+  toast("已复制接入地址");
+});
+document.getElementById("btn-wx-sim")!.addEventListener("click", async () => {
+  try {
+    await api("/api/events/ingest", {
+      source: "wechat",
+      chat: "测试群",
+      sender: "同事",
+      text: "明天上午 10:00 的评审提前到 9:30 了，记得确认一下。",
+      urgent: true,
+    });
+    toast("已发送模拟微信消息，请看桌面小气泡");
+  } catch (e: any) {
+    toast(e.message);
+  }
+});
+document.getElementById("btn-wx-install")!.addEventListener("click", async () => {
+  const pkg = (document.getElementById("wx-pkg") as HTMLInputElement).value.trim();
+  const probe = document.getElementById("wx-probe")!;
+  if (!pkg) { toast("请输入插件包名或 Git 地址"); return; }
+  probe.className = "probe-out";
+  probe.textContent = "正在安装插件…";
+  try {
+    const res = await api("/api/channels/wechat/install", { package: pkg });
+    probe.className = "probe-out ok";
+    probe.textContent = "✓ 安装成功\n" + (res.output || "");
+  } catch (e: any) {
+    probe.className = "probe-out err";
+    probe.textContent = e.message;
+  }
 });
 
 function renderFeed(overview: any) {
@@ -267,10 +440,16 @@ async function loadAll() {
           </div>
           <div class="card-foot">
             <span class="tag blue">INPUT</span>
-            <span class="tag">${esc(inp.tier || "OFFICIAL")}</span>
+            <button class="btn sm ${inp.enabled ? "" : "primary"}" data-cfg-in="${esc(inp.name)}">${inp.enabled ? "设置" : "去连接"}</button>
           </div>
         </div>`;
     }).join("");
+    inGrid.querySelectorAll<HTMLButtonElement>("[data-cfg-in]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (b.dataset.cfgIn === "email") openEmailModal();
+        else openWeChatModal();
+      })
+    );
     inGrid.querySelectorAll<HTMLInputElement>("[data-in-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
         await api("/api/inputs/toggle", { name: cb.dataset.inSw, enabled: cb.checked });
@@ -309,12 +488,28 @@ async function loadAll() {
           </div>
           <div class="card-foot">
             <span class="tag ${o.configured ? "ok" : ""}">${o.configured ? "已就绪" : "未配置"}</span>
-            ${o.configured ? `<button class="btn sm" data-out-test="${esc(o.name)}">测试</button>` : `<span class="tag">OUTPUT</span>`}
+            <div style="display:flex;gap:5px;">
+              ${(o.name === "email" || o.name === "weixin") ? `<button class="btn sm ${o.configured ? "" : "primary"}" data-cfg-out="${esc(o.name)}">${o.configured ? "设置" : "去连接"}</button>` : ""}
+              ${o.configured ? `<button class="btn sm" data-out-test="${esc(o.name)}">测试</button>` : ""}
+            </div>
           </div>
         </div>`;
     }).join("");
+    outGrid.querySelectorAll<HTMLButtonElement>("[data-cfg-out]").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (b.dataset.cfgOut === "email") openEmailModal();
+        else openWeChatModal();
+      })
+    );
     outGrid.querySelectorAll<HTMLInputElement>("[data-out-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
+        const targetOut = outs.find((x: any) => x.name === cb.dataset.outSw);
+        if (cb.checked && targetOut && !targetOut.configured && (cb.dataset.outSw === "email" || cb.dataset.outSw === "weixin")) {
+          cb.checked = false;
+          if (cb.dataset.outSw === "email") openEmailModal();
+          else openWeChatModal();
+          return;
+        }
         await api("/api/outputs/toggle", { name: cb.dataset.outSw, enabled: cb.checked });
         if (cb.dataset.outSw === "pet") {
           petBtn.classList.toggle("active", cb.checked);

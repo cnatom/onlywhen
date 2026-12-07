@@ -97,22 +97,123 @@
     </main>
   </div>
 
-  <!-- Compact Remote Link Modal -->
-  <div class="modal-backdrop" id="modal-conn">
-    <div class="modal">
+  <!-- Modal 1: Email Connection -->
+  <div class="modal-backdrop" id="modal-email">
+    <div class="modal" style="width:410px;">
       <div class="modal-head">
-        <span>跨设备连接</span>
-        <button class="icon-btn" id="btn-close-modal" type="button">×</button>
+        <span>连接邮箱（输入 &amp; 输出通用）</span>
+        <button class="icon-btn" data-close-modal="modal-email" type="button">×</button>
       </div>
       <div class="modal-body">
-        <div class="field-lbl">服务地址</div>
-        <input class="field-in" id="srv-url" placeholder="http://127.0.0.1:18790">
-        <div class="field-lbl" style="margin-top:10px;">配对密钥（本机留空）</div>
-        <input class="field-in" id="srv-token" type="password" placeholder="Bearer Token">
+        <div class="field-lbl">邮箱服务商</div>
+        <select class="field-in" id="em-preset"></select>
+        <div class="hint-box" id="em-hint"></div>
+
+        <div class="field-lbl" style="margin-top:10px;">邮箱地址</div>
+        <input class="field-in" id="em-addr" type="email" placeholder="you@icloud.com">
+
+        <div class="field-lbl" style="margin-top:10px;">授权码 / 应用专用密码</div>
+        <input class="field-in" id="em-pass" type="password" placeholder="填写新密码，留空保持原密码">
+
+        <div id="em-custom-fields" style="display:none;margin-top:10px;">
+          <div class="field-lbl">SMTP 主机 / 端口</div>
+          <div style="display:flex;gap:6px;">
+            <input class="field-in" id="em-smtp-host" placeholder="smtp.example.com" style="flex:1;">
+            <input class="field-in" id="em-smtp-port" placeholder="465" style="width:78px;">
+          </div>
+          <div class="field-lbl" style="margin-top:8px;">IMAP 主机</div>
+          <input class="field-in" id="em-imap-host" placeholder="imap.example.com">
+        </div>
+        <div class="probe-out" id="em-probe"></div>
       </div>
       <div class="modal-foot">
-        <button class="btn" id="btn-reset-conn" type="button">恢复本机</button>
-        <button class="btn primary" id="btn-save-conn" type="button">保存并重连</button>
+        <button class="btn" id="btn-em-test" type="button">测试连接</button>
+        <button class="btn primary" id="btn-em-save" type="button">保存并启用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: WeChat Connection -->
+  <div class="modal-backdrop" id="modal-wechat">
+    <div class="modal" style="width:420px;">
+      <div class="modal-head">
+        <span>连接微信（第三方桥接）</span>
+        <button class="icon-btn" data-close-modal="modal-wechat" type="button">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="hint-box">OnlyWhen 核心不包含任何微信逆向代码。你可以通过标准实时接口接入本地桥接，或安装第三方插件。</div>
+
+        <div class="field-lbl" style="margin-top:12px;">实时事件接入地址（POST JSON）</div>
+        <div style="display:flex;gap:6px;">
+          <input class="field-in" id="wx-ingest-url" readonly>
+          <button class="btn" id="btn-wx-copy" type="button">复制</button>
+        </div>
+
+        <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span class="field-lbl" style="margin:0;">测试整条接收 → 气泡提醒链路</span>
+          <button class="btn sm primary" id="btn-wx-sim" type="button">发送模拟微信消息</button>
+        </div>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+          <div class="field-lbl">安装第三方微信插件（包名或 Git 地址）</div>
+          <div style="display:flex;gap:6px;">
+            <input class="field-in" id="wx-pkg" placeholder="例如：git+https://...">
+            <button class="btn" id="btn-wx-install" type="button">安装</button>
+          </div>
+          <div class="probe-out" id="wx-probe"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn primary" data-close-modal="modal-wechat" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Cross-Device Pairing (Zero CLI) -->
+  <div class="modal-backdrop" id="modal-conn">
+    <div class="modal" style="width:410px;">
+      <div class="modal-head">
+        <span>跨设备连接</span>
+        <button class="icon-btn" data-close-modal="modal-conn" type="button">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="mode-seg" style="margin-bottom:12px;width:100%;display:flex;">
+          <button class="mode-opt active" data-link-tab="join" style="flex:1;" type="button">加入已有设备</button>
+          <button class="mode-opt" data-link-tab="init" style="flex:1;" type="button">生成配对码</button>
+          <button class="mode-opt" data-link-tab="direct" style="flex:1;" type="button">直连地址</button>
+        </div>
+
+        <div id="link-pane-join">
+          <div class="field-lbl">粘贴另一台电脑生成的配对码</div>
+          <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
+          <div class="hint-box" style="margin-top:8px;">通过端到端加密中继互联，无需 Tailscale 或开放公网端口。</div>
+          <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+            <button class="btn primary" id="btn-link-join" type="button">立即配对</button>
+          </div>
+        </div>
+
+        <div id="link-pane-init" style="display:none;">
+          <div class="field-lbl">中继地址（默认官方免费 Cloudflare Worker 模板）</div>
+          <input class="field-in" id="link-relay-url" value="https://onlywhen-relay.cnatom.workers.dev">
+          <div style="margin-top:10px;display:flex;gap:6px;">
+            <input class="field-in" id="link-generated-uri" readonly placeholder="点击下方生成配对码">
+            <button class="btn" id="btn-link-copy" type="button">复制</button>
+          </div>
+          <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+            <button class="btn primary" id="btn-link-init" type="button">生成配对码</button>
+          </div>
+        </div>
+
+        <div id="link-pane-direct" style="display:none;">
+          <div class="field-lbl">服务地址</div>
+          <input class="field-in" id="srv-url" placeholder="http://127.0.0.1:18790">
+          <div class="field-lbl" style="margin-top:8px;">配对密钥（本机留空）</div>
+          <input class="field-in" id="srv-token" type="password" placeholder="Bearer Token">
+          <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;">
+            <button class="btn" id="btn-reset-conn" type="button">恢复本机</button>
+            <button class="btn primary" id="btn-save-conn" type="button">保存并重连</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
