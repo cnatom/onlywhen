@@ -416,7 +416,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     pass
 
             def _on_remote_pet(pet_payload: dict[str, Any]) -> None:
-                get_pet_broker().publish(pet_payload)
+                if pet_payload.get("type") == "sync_overview":
+                    orch.store.put("remote_overview", pet_payload.get("data") or {})
+                else:
+                    get_pet_broker().publish(pet_payload)
 
             bridge = RelayBridge(
                 pairing,
@@ -425,6 +428,33 @@ def main(argv: Sequence[str] | None = None) -> int:
                 logger=orch.logger,
             )
             threading.Thread(target=bridge.run_forever, daemon=True).start()
+            if pairing.get("role") == "brain":
+                def _push_overview_loop() -> None:
+                    import time as _t
+
+                    from tomcat.relay import RelayClient
+
+                    client = RelayClient(pairing, timeout=15)
+                    while True:
+                        try:
+                            with urllib.request.urlopen(f"{local_base}/api/overview", timeout=5) as resp:
+                                snap = json.loads(resp.read().decode("utf-8"))
+                            client.send_via_relay(
+                                "pet",
+                                {
+                                    "type": "sync_overview",
+                                    "data": {
+                                        "loops": snap.get("loops") or [],
+                                        "decisions": (snap.get("decisions") or [])[:30],
+                                        "memory": (snap.get("memory") or "")[:6000],
+                                    },
+                                },
+                            )
+                        except Exception:
+                            pass
+                        _t.sleep(15)
+
+                threading.Thread(target=_push_overview_loop, daemon=True).start()
             orch.logger.info("relay_bridge_started role=%s relay=%s", pairing.get("role"), pairing.get("relay_url"))
 
         orch.logger.info("action_server_listening %s/health", local_base)

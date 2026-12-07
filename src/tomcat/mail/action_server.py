@@ -333,10 +333,41 @@ def make_handler(
                     from tomcat.outputs.html_feed import HtmlFeedOutput
 
                     feed_items = HtmlFeedOutput(state_dir, tz=tz).load_items()[:40]
+                from tomcat.relay import get_pairing
+
+                pairing = get_pairing(store)
+                link_info = (
+                    {
+                        "paired": True,
+                        "role": pairing.get("role"),
+                        "relay_url": pairing.get("relay_url") or "",
+                        "direct_url": pairing.get("direct_url") or "",
+                    }
+                    if pairing
+                    else {"paired": False}
+                )
+                remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
+                if isinstance(remote_snap, dict):
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "link": link_info,
+                            "loops": remote_snap.get("loops") or [],
+                            "timers": remote_snap.get("timers") or [],
+                            "decisions": remote_snap.get("decisions") or [],
+                            "memory": remote_snap.get("memory") or "",
+                            "demo_inbox": demo_inbox or [],
+                            "feed": remote_snap.get("feed") or [],
+                            "outputs": switchboard.list_outputs() if switchboard is not None else [],
+                        },
+                    )
+                    return
                 self._send_json(
                     200,
                     {
                         "ok": True,
+                        "link": link_info,
                         "loops": store.loops(include_snoozed=True),
                         "timers": timer_svc.list(limit=50),
                         "decisions": decisions,

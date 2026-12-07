@@ -94,7 +94,14 @@ async function loadAll() {
     ]);
 
     dot.classList.add("ok");
-    lbl.textContent = isRemote ? "远程电脑" : "本机运行";
+    const link = overview.link || {};
+    if (link.paired && link.role === "companion") {
+      lbl.textContent = "已连远程大脑（中继）";
+    } else if (isRemote) {
+      lbl.textContent = "远程电脑";
+    } else {
+      lbl.textContent = "本机运行";
+    }
 
     const mode = petMeta.mode === "companion" ? "companion" : "silent";
     modeSilent.classList.toggle("active", mode === "silent");
