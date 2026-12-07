@@ -42,44 +42,49 @@
       padding: 14px;
       -webkit-font-smoothing: antialiased;
     }
-    .hint {
-      font-size: 11.5px; color: var(--ink-2);
-      background: var(--surface-muted); border-radius: 7px; padding: 8px 10px;
-    }
-    .lbl { font-size: 11.5px; color: var(--ink-2); margin: 11px 0 4px; font-weight: 500; }
+    .lbl { font-size: 11.5px; color: var(--ink-2); font-weight: 500; }
     .row { display: flex; gap: 6px; align-items: center; }
-    .between { display: flex; justify-content: space-between; align-items: center; margin-top: 11px; }
-    .acct-list { display: flex; flex-direction: column; gap: 4px; }
+    .between { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 5px; }
+    .acct-list { display: flex; flex-direction: column; gap: 5px; }
     .acct-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 5px 8px; border-radius: 6px; background: var(--surface-muted); font-size: 11.5px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 7px; background: var(--surface-muted); font-size: 12px;
     }
-    .acct-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
-    .acct-name { font-weight: 500; color: var(--ink); }
-    .acct-meta { font-size: 10.5px; color: var(--muted); }
+    .acct-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .acct-name { font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .acct-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+    .acct-acts { display: flex; gap: 4px; flex-shrink: 0; }
     .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
     .dot.online { background: var(--green); }
     .dot.idle { background: var(--amber); }
-    .empty { font-size: 11px; color: var(--muted); }
+    .empty { font-size: 11.5px; color: var(--muted); padding: 4px 2px; }
+    .editor-box {
+      display: none; margin-top: 6px; padding: 9px; border-radius: 7px;
+      background: var(--surface-muted); border: 1px solid var(--border-strong);
+    }
+    .editor-box.open { display: block; }
+    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
     .in {
-      width: 100%; background: var(--surface-muted); color: var(--ink);
-      border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; outline: none;
+      width: 100%; background: var(--bg); color: var(--ink);
+      border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none;
     }
     .in:focus { border-color: var(--accent); }
     .prompt {
-      width: 100%; height: 175px; margin-top: 5px;
+      width: 100%; height: 170px; margin-top: 5px;
       background: var(--surface-muted); color: var(--ink);
       border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px;
       font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
       resize: none; outline: none;
     }
     .btn {
-      border: 1px solid var(--border); background: transparent; color: var(--ink-2);
-      padding: 4px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
+      border: 1px solid var(--border); background: var(--bg); color: var(--ink-2);
+      padding: 3px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
     }
     .btn:hover { border-color: var(--border-strong); color: var(--ink); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn.primary:hover { opacity: 0.9; }
+    .btn.danger { color: var(--red); }
+    .btn.xs { padding: 2px 6px; font-size: 11px; }
     .probe { margin-top: 6px; font-size: 11px; color: var(--muted); white-space: pre-wrap; }
     .probe.ok { color: var(--green); }
     .probe.err { color: var(--red); }
@@ -88,18 +93,33 @@
   </style>
 </head>
 <body>
-  <div class="hint">此界面由 <strong>WeChat 插件自身</strong>提供。支持多微信并行与跨设备汇聚到引擎端统一处理——将下方提示词发给你的 Coding Agent（Codex / Claude Code / Hermes / OpenCode）即可自动配通并验证。</div>
-
-  <div class="lbl">当前已接入的微信账号</div>
+  <div class="between" style="margin-top:0;">
+    <span class="lbl">微信账号列表（支持多号并行与增删改）</span>
+    <button class="btn primary" id="btn-add-acct" type="button">+ 添加账号</button>
+  </div>
   <div class="acct-list" id="accounts"></div>
 
+  <div class="editor-box" id="acct-editor">
+    <div class="grid3">
+      <input class="in" id="ed-id" placeholder="标识（如 work）">
+      <input class="in" id="ed-label" placeholder="名称（如 工作号）">
+      <input class="in" id="ed-device" placeholder="设备（如 mac）">
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:7px;">
+      <button class="btn" id="btn-ed-cancel" type="button">取消</button>
+      <button class="btn primary" id="btn-ed-save" type="button">保存账号</button>
+    </div>
+  </div>
+
   <div class="between">
-    <span class="lbl" style="margin:0;">发给 Agent 的配置提示词（Prompt）</span>
+    <span class="lbl">发给 Agent 的解码与配置提示词</span>
     <button class="btn primary" id="btn-copy-prompt" type="button">一键复制给 Agent</button>
   </div>
   <textarea class="prompt" id="prompt" readonly></textarea>
 
-  <div class="lbl">实时事件接入地址（POST JSON）</div>
+  <div class="between" style="margin-bottom:4px;">
+    <span class="lbl">实时事件接入地址</span>
+  </div>
   <div class="row">
     <input class="in" id="ingest-url" readonly>
     <button class="btn" id="btn-copy-url" type="button">复制</button>
@@ -116,6 +136,7 @@
   </details>
 
   <script>
+    let accountsCache = [];
     function notifyHost(msg, refresh) {
       try {
         window.parent.postMessage({ type: "onlywhen:toast", message: msg, refresh: Boolean(refresh) }, "*");
@@ -124,23 +145,91 @@
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c));
     }
+    function openEditor(acct) {
+      const box = document.getElementById("acct-editor");
+      const idIn = document.getElementById("ed-id");
+      idIn.value = acct ? (acct.id || "") : "";
+      idIn.readOnly = Boolean(acct);
+      document.getElementById("ed-label").value = acct ? (acct.label || "") : "";
+      document.getElementById("ed-device").value = acct ? (acct.device || "") : "";
+      box.classList.add("open");
+      (acct ? document.getElementById("ed-label") : idIn).focus();
+    }
+    function renderAccounts() {
+      const el = document.getElementById("accounts");
+      if (!accountsCache.length) {
+        el.innerHTML = `<div class="empty">暂无微信账号，点右上角「+ 添加账号」或直接复制提示词给 Agent。</div>`;
+        return;
+      }
+      el.innerHTML = accountsCache.map(a => {
+        const cls = a.status === "online" ? "online" : a.status === "idle" ? "idle" : "";
+        const meta = [a.device, a.last_seen_text].filter(Boolean).join(" · ");
+        return `<div class="acct-row">
+          <div class="acct-left">
+            <span class="dot ${cls}"></span>
+            <span class="acct-name">${esc(a.label || a.id)}</span>
+            <span class="acct-meta">${esc(meta || a.status || "")}</span>
+          </div>
+          <div class="acct-acts">
+            <button class="btn xs" data-edit="${esc(a.id)}" type="button">编辑</button>
+            <button class="btn xs danger" data-del="${esc(a.id)}" type="button">删除</button>
+          </div>
+        </div>`;
+      }).join("");
+      el.querySelectorAll("[data-edit]").forEach(b =>
+        b.addEventListener("click", () => {
+          const item = accountsCache.find(x => x.id === b.dataset.edit);
+          if (item) openEditor(item);
+        })
+      );
+      el.querySelectorAll("[data-del]").forEach(b =>
+        b.addEventListener("click", async () => {
+          const id = b.dataset.del;
+          accountsCache = accountsCache.filter(x => x.id !== id);
+          renderAccounts();
+          notifyHost("已删除账号", true);
+          await fetch("/api/plugins/wechat/accounts/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id })
+          });
+          load();
+        })
+      );
+    }
     async function load() {
       const res = await fetch("/api/plugins/wechat/config");
       const data = await res.json();
       document.getElementById("ingest-url").value = data.ingest_url || "";
       document.getElementById("prompt").value = data.setup_prompt || "";
-      const list = data.accounts || [];
-      document.getElementById("accounts").innerHTML = list.length
-        ? list.map(a => {
-            const cls = a.status === "online" ? "online" : a.status === "idle" ? "idle" : "";
-            const meta = [a.device, a.last_seen_text].filter(Boolean).join(" · ");
-            return `<div class="acct-row"><div class="acct-left"><span class="dot ${cls}"></span><span class="acct-name">${esc(a.label || a.id)}</span></div><span class="acct-meta">${esc(meta || a.status || "")}</span></div>`;
-          }).join("")
-        : `<div class="empty">暂未检测到已接入的微信号，复制下方提示词给 Agent 即可自动接通。</div>`;
+      accountsCache = data.accounts || [];
+      renderAccounts();
     }
+    document.getElementById("btn-add-acct").addEventListener("click", () => openEditor(null));
+    document.getElementById("btn-ed-cancel").addEventListener("click", () => {
+      document.getElementById("acct-editor").classList.remove("open");
+    });
+    document.getElementById("btn-ed-save").addEventListener("click", async () => {
+      const id = document.getElementById("ed-id").value.trim();
+      const label = document.getElementById("ed-label").value.trim() || id;
+      const device = document.getElementById("ed-device").value.trim();
+      if (!id) { notifyHost("请填写账号标识"); return; }
+      document.getElementById("acct-editor").classList.remove("open");
+      const idx = accountsCache.findIndex(x => x.id === id);
+      const next = { id, label, device, status: idx >= 0 ? accountsCache[idx].status : "pending", last_seen_text: idx >= 0 ? accountsCache[idx].last_seen_text : "等待消息" };
+      if (idx >= 0) accountsCache[idx] = next; else accountsCache.push(next);
+      renderAccounts();
+      notifyHost("已保存账号", true);
+      await fetch("/api/plugins/wechat/accounts/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, label, device })
+      });
+      load();
+    });
     document.getElementById("btn-copy-prompt").addEventListener("click", () => {
       const v = document.getElementById("prompt").value;
-      if (v) { navigator.clipboard.writeText(v); notifyHost("已复制提示词，发给你的 Agent 即可"); }
+      if (v) { navigator.clipboard.writeText(v); notifyHost("已复制解码与配置提示词"); }
     });
     document.getElementById("btn-copy-url").addEventListener("click", () => {
       const v = document.getElementById("ingest-url").value;
@@ -153,8 +242,8 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             source: "wechat",
-            account: "demo",
-            account_label: "测试号",
+            account: "work",
+            account_label: "工作号",
             chat: "测试群",
             sender: "同事",
             text: "明天上午 10:00 的评审提前到 9:30 了，记得确认一下。",

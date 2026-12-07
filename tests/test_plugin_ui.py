@@ -35,4 +35,17 @@ def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:
     assert status == 200
     assert data["ok"] is True
     assert "http://127.0.0.1:18790/api/events/ingest" in data["setup_prompt"]
+    assert "解码" in data["setup_prompt"]
     assert data["accounts"][0]["label"] == "工作号"
+
+    # Account CRUD via plugin API
+    s2, d2 = plug.handle_api(
+        "accounts/save", "POST", {"id": "personal", "label": "个人号", "device": "win"}, {"store": store}
+    )
+    assert s2 == 200 and d2["ok"] is True
+    assert len(plug.get_accounts(store, {})) == 2
+
+    s3, d3 = plug.handle_api("accounts/delete", "POST", {"id": "work"}, {"store": store})
+    assert s3 == 200 and d3["ok"] is True
+    remaining = plug.get_accounts(store, {})
+    assert [a["id"] for a in remaining] == ["personal"]

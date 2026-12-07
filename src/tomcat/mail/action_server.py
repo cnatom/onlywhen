@@ -112,15 +112,40 @@ def make_handler(
     companion_engine = CompanionEngine()
 
     def _relay_control(cmd: str, payload: dict[str, Any]) -> bool:
+        import threading as _th
+
         from tomcat.relay import RelayClient, get_pairing
 
         pairing = get_pairing(store)
         if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
-            try:
-                RelayClient(pairing).send_via_relay("events", {"_control": cmd, **payload})
-                return True
-            except Exception:
-                return False
+            # Optimistically mirror WeChat account CRUD into local remote_overview cache
+            if cmd in ("wechat_account_save", "wechat_account_delete"):
+                snap = store.get("remote_overview")
+                if isinstance(snap, dict) and isinstance(snap.get("channels"), dict):
+                    wx = snap["channels"].get("wechat")
+                    if isinstance(wx, dict):
+                        accts = [a for a in (wx.get("accounts") or []) if str(a.get("id")) != str(payload.get("id"))]
+                        if cmd == "wechat_account_save":
+                            accts.append(
+                                {
+                                    "id": str(payload.get("id")),
+                                    "label": str(payload.get("label") or payload.get("id")),
+                                    "device": str(payload.get("device") or ""),
+                                    "status": "pending",
+                                    "last_seen_text": "等待消息",
+                                }
+                            )
+                        wx["accounts"] = accts
+                        store.put("remote_overview", snap)
+
+            def _send_async() -> None:
+                try:
+                    RelayClient(pairing).send_via_relay("events", {"_control": cmd, **payload})
+                except Exception:
+                    pass
+
+            _th.Thread(target=_send_async, daemon=True).start()
+            return True
         return False
 
     def _get_dismissed() -> list[str]:
@@ -163,6 +188,7 @@ def make_handler(
             "ingest_url": ingest_url,
             "accounts": accounts,
             "home": home,
+            "relay_control": _relay_control,
         }
 
     def _build_local_channels() -> dict[str, Any]:

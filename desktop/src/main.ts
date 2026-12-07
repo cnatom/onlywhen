@@ -70,12 +70,15 @@ document.querySelectorAll<HTMLButtonElement>(".f-pill").forEach((btn) => {
 const modeSilent = document.getElementById("mode-silent")!;
 const modeComp = document.getElementById("mode-companion")!;
 async function setPetMode(mode: "silent" | "companion") {
+  const prevSilent = modeSilent.classList.contains("active");
+  modeSilent.classList.toggle("active", mode === "silent");
+  modeComp.classList.toggle("active", mode === "companion");
+  toast(mode === "companion" ? "已切至实时模式" : "已切至安静模式");
   try {
     await api("/api/pet/mode", { mode });
-    modeSilent.classList.toggle("active", mode === "silent");
-    modeComp.classList.toggle("active", mode === "companion");
-    toast(mode === "companion" ? "已切至实时模式" : "已切至安静模式");
   } catch (e: any) {
+    modeSilent.classList.toggle("active", prevSilent);
+    modeComp.classList.toggle("active", !prevSilent);
     toast(e.message);
   }
 }
@@ -375,34 +378,76 @@ function renderFeed(overview: any, focusChat = "") {
 
   el.querySelectorAll<HTMLButtonElement>("[data-close-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await api("/api/loops/close", { id: b.dataset.closeLoop });
+      const id = b.dataset.closeLoop!;
+      if (cachedOverview) {
+        cachedOverview.loops = (cachedOverview.loops || []).filter((x: any) => String(x.id) !== id);
+        renderFeed(cachedOverview, focusChat);
+      }
       toast("已完成");
-      loadAll();
+      try {
+        await api("/api/loops/close", { id });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-snooze-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await api("/api/loops/snooze", { id: b.dataset.snoozeLoop, hours: 24 });
+      const id = b.dataset.snoozeLoop!;
+      if (cachedOverview) {
+        cachedOverview.loops = (cachedOverview.loops || []).filter((x: any) => String(x.id) !== id);
+        renderFeed(cachedOverview, focusChat);
+      }
       toast("已延后 24h");
-      loadAll();
+      try {
+        await api("/api/loops/snooze", { id, hours: 24 });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-ack-id]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await api("/api/decisions/ack", { decision_id: b.dataset.ackId });
+      const decId = b.dataset.ackId!;
+      if (cachedOverview) {
+        for (const d of cachedOverview.decisions || []) {
+          if (String(d.id) === decId) d.acknowledged = true;
+        }
+        renderFeed(cachedOverview, focusChat);
+      }
       toast("已标为已读");
-      loadAll();
+      try {
+        await api("/api/decisions/ack", { decision_id: decId });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-toloop-id]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await api("/api/decisions/to-loop", {
-        decision_id: b.dataset.toloopId,
-        what: b.dataset.toloopWhat,
-        who: b.dataset.toloopWho,
-      });
+      const decId = b.dataset.toloopId!;
+      const what = b.dataset.toloopWhat || "";
+      const who = b.dataset.toloopWho || "";
+      if (cachedOverview) {
+        for (const d of cachedOverview.decisions || []) {
+          if (String(d.id) === decId) d.acknowledged = true;
+        }
+        cachedOverview.loops = [
+          { id: `opt-${decId}`, who: who || "我", what, due: null },
+          ...(cachedOverview.loops || []),
+        ];
+        renderFeed(cachedOverview, focusChat);
+      }
       toast("已转为待办");
-      loadAll();
+      try {
+        await api("/api/decisions/to-loop", { decision_id: decId, what, who });
+      } catch (e: any) {
+        toast(e.message);
+        loadAll();
+      }
     })
   );
 }
@@ -452,8 +497,9 @@ async function loadAll() {
         inp.name === "email" ? "尚未连接邮箱" : "尚未接入账号"
       );
       const btnText = inp.has_ui
-        ? (isPrompt ? "让 Agent 配置" : "打开插件界面")
-        : (accts.length ? "配置表单" : "去连接");
+        ? "管理与配置"
+        : (accts.length ? "设置" : "去连接");
+      const statusHint = accts.length ? `已连接 ${accts.length} 个账号` : "未连接";
       return `
         <div class="card ${inp.enabled ? "active" : ""}">
           <div class="card-top">
@@ -471,10 +517,7 @@ async function loadAll() {
           </div>
           ${acctHtml}
           <div class="card-foot">
-            <div style="display:flex;gap:5px;align-items:center;">
-              <span class="tag blue">INPUT</span>
-              <span class="tag">${inp.has_ui ? "PLUGIN UI" : isPrompt ? "PROMPT" : "FORM"}</span>
-            </div>
+            <span style="font-size:11px;color:var(--muted);">${esc(statusHint)}</span>
             <button class="btn sm ${accts.length ? "" : "primary"}" data-cfg-in="${esc(inp.name)}">${btnText}</button>
           </div>
         </div>`;
@@ -491,8 +534,15 @@ async function loadAll() {
     );
     inGrid.querySelectorAll<HTMLInputElement>("[data-in-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
-        await api("/api/inputs/toggle", { name: cb.dataset.inSw, enabled: cb.checked });
-        loadAll();
+        const card = cb.closest(".card");
+        card?.classList.toggle("active", cb.checked);
+        try {
+          await api("/api/inputs/toggle", { name: cb.dataset.inSw, enabled: cb.checked });
+        } catch (e: any) {
+          cb.checked = !cb.checked;
+          card?.classList.toggle("active", cb.checked);
+          toast(e.message);
+        }
       })
     );
 
@@ -561,12 +611,19 @@ async function loadAll() {
           }
           return;
         }
-        await api("/api/outputs/toggle", { name: cb.dataset.outSw, enabled: cb.checked });
+        const card = cb.closest(".card");
+        card?.classList.toggle("active", cb.checked);
         if (cb.dataset.outSw === "pet") {
           petBtn.classList.toggle("active", cb.checked);
           try { await invoke("set_pet_visible", { visible: cb.checked }); } catch {}
         }
-        loadAll();
+        try {
+          await api("/api/outputs/toggle", { name: cb.dataset.outSw, enabled: cb.checked });
+        } catch (e: any) {
+          cb.checked = !cb.checked;
+          card?.classList.toggle("active", cb.checked);
+          toast(e.message);
+        }
       })
     );
     outGrid.querySelectorAll<HTMLButtonElement>("[data-out-test]").forEach((b) =>

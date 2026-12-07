@@ -411,6 +411,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "decision_to_loop": "/api/decisions/to-loop",
                     "loop_close": "/api/loops/close",
                     "loop_snooze": "/api/loops/snooze",
+                    "wechat_account_save": "/api/plugins/wechat/accounts/save",
+                    "wechat_account_delete": "/api/plugins/wechat/accounts/delete",
                 }
                 ctrl = str(ev_payload.get("_control") or "")
                 endpoint = ctrl_routes.get(ctrl, "/api/events/ingest")

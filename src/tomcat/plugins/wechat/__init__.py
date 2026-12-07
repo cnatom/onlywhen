@@ -34,33 +34,82 @@ def build_wechat_setup_prompt(
     *,
     accounts: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Return an AI-Native setup prompt users can hand to their coding agent."""
+    """Return an AI-Native setup prompt covering local decoding, multi-account sync, and ingest."""
     existing = ""
     if accounts:
         lines = [
-            f"- {a.get('label') or a.get('id')} ({a.get('id')}, 设备: {a.get('device') or 'unknown'}, 状态: {a.get('status') or 'unknown'})"
+            f"- {a.get('label') or a.get('id')} (id={a.get('id')}, 设备={a.get('device') or 'unknown'}, 状态={a.get('status') or 'unknown'})"
             for a in accounts
         ]
-        existing = "\n当前已接入的微信账号：\n" + "\n".join(lines) + "\n"
+        existing = "\n当前已登记的微信账号：\n" + "\n".join(lines) + "\n"
     return (
-        "请帮我把本地/跨设备的微信聊天记录接入 OnlyWhen 的多账号微信通道（不要使用窗口截图或辅助功能读取，直接基于聊天记录本身做增量同步）：\n"
+        "请帮我把本机/跨设备的微信聊天记录解码并接入 OnlyWhen 的多账号微信通道（禁止使用窗口截图或辅助功能读取，必须直接基于聊天记录本身做解码与增量同步）：\n"
         f"{existing}\n"
-        "【接入规范】\n"
-        f"1. 实时事件推送地址：{ingest_url}\n"
-        "2. 每当有新消息（包含我发出的和对方发来的），POST JSON 到上述地址：\n"
+        "【步骤 1 · 勘察环境与聊天记录解码】\n"
+        "1. 检查当前操作系统（macOS / Windows）、微信客户端数据目录，以及本机是否已安装开源聊天记录导出/解码工具（如 WeFlow、chatlog 等）或已有解密后的 SQLite 数据库。\n"
+        "2. 如有多台设备登录不同微信号（例如 Mac 工作号 + Windows 个人号），请为每个账号建立独立增量通道，并支持汇总到引擎端统一解码、存储与沉淀长期记忆。\n"
+        "3. 解码时请将消息正文还原为 UTF-8 明文，映射联系人备注/昵称与群聊名称，过滤无意义系统噪音，并准确标注 `is_self`（是否本人发出，用于自动锁定当前伴聊焦点）。\n\n"
+        "【步骤 2 · 实时增量推送规范】\n"
+        f"1. 推送地址：{ingest_url}（POST JSON，建议通过文件变动触发或 3~5 秒增量轮询）\n"
+        "2. 每条新消息（包含我发出和对方发来的）按以下格式发送：\n"
         "   {\n"
         '     "source": "wechat",\n'
-        '     "account": "work",          // 账号标识，例如 work / personal，支持多微信并行\n'
-        '     "account_label": "工作号",  // 可选显示名\n'
-        '     "device": "mac",            // 来源设备名\n'
+        '     "account": "work",          // 账号标识（如 work / personal）\n'
+        '     "account_label": "工作号",  // 显示名\n'
+        '     "device": "mac",            // 来源设备\n'
         '     "chat": "联系人或群名",\n'
         '     "sender": "发送人",\n'
-        '     "text": "消息正文",\n'
-        '     "is_self": true             // 是否是我本人发出的消息（用于自动锁定当前伴聊焦点）\n'
-        "   }\n"
-        "3. 如果微信登录在不同设备（例如 Mac 工作号 + Windows 个人号），请把所有账号都汇聚到引擎端统一处理与沉淀记忆，并确保增量延迟在 3~5 秒内。\n"
-        "4. 配置完成后，请用一条真实的或测试的 POST 请求向上述地址发一条消息，确认返回 `{\"ok\": true}`，随后告知我已完成并在桌面端「通道」页可以看到对应微信号在线。"
+        '     "text": "解码后的消息正文",\n'
+        '     "is_self": true\n'
+        "   }\n\n"
+        "【步骤 3 · 自检验收】\n"
+        "配置完成后，发送一条测试或真实增量 POST 到上述地址，确认返回 `{\"ok\": true}`，并告知我已在桌面端「通道 → WeChat」中可以看到对应账号亮绿灯在线。"
     )
+
+
+def upsert_wechat_account(
+    store: Store,
+    *,
+    account_id: str,
+    label: str = "",
+    device: str = "",
+) -> dict[str, Any]:
+    """Create or update a WeChat account entry and un-hide it if previously deleted."""
+    aid = account_id.strip()
+    if not aid:
+        raise ValueError("账号标识不能为空")
+    raw = store.get("wechat_accounts")
+    reg = dict(raw) if isinstance(raw, dict) else {}
+    prev = dict(reg.get(aid) or {})
+    entry = {
+        "id": aid,
+        "label": label.strip() or prev.get("label") or aid,
+        "device": device.strip() or prev.get("device") or "",
+        "last_seen": float(prev.get("last_seen") or 0.0),
+        "count": int(prev.get("count") or 0),
+    }
+    reg[aid] = entry
+    store.put("wechat_accounts", reg)
+    deleted = set(store.get("wechat_deleted_accounts") or [])
+    if aid in deleted:
+        deleted.discard(aid)
+        store.put("wechat_deleted_accounts", sorted(deleted))
+    return entry
+
+
+def delete_wechat_account(store: Store, account_id: str) -> bool:
+    """Delete a WeChat account entry (and hide it even if still declared in config.toml)."""
+    aid = account_id.strip()
+    if not aid:
+        return False
+    raw = store.get("wechat_accounts")
+    reg = dict(raw) if isinstance(raw, dict) else {}
+    reg.pop(aid, None)
+    store.put("wechat_accounts", reg)
+    deleted = set(store.get("wechat_deleted_accounts") or [])
+    deleted.add(aid)
+    store.put("wechat_deleted_accounts", sorted(deleted))
+    return True
 
 
 def record_wechat_account_seen(
@@ -145,8 +194,11 @@ def list_wechat_accounts(
             cur["count"] = max(int(cur.get("count") or 0), int(info.get("count") or 0))
             merged[aid] = cur
 
+    deleted_ids = set(store.get("wechat_deleted_accounts") or [])
     out: list[dict[str, Any]] = []
     for aid, info in merged.items():
+        if aid in deleted_ids:
+            continue
         last_seen = float(info.get("last_seen") or 0.0)
         age = (ts - last_seen) if last_seen > 0 else 1e9
         if last_seen <= 0:
@@ -155,9 +207,12 @@ def list_wechat_accounts(
         elif age < 900:
             status = "online"
             seen_text = "刚刚活跃" if age < 120 else f"{int(age // 60)} 分钟前"
+        elif age < 3600:
+            status = "idle"
+            seen_text = f"{int(age // 60)} 分钟前"
         elif age < 86400:
             status = "idle"
-            seen_text = f"{int(age // 3600)} 小时前"
+            seen_text = f"{max(1, int(age // 3600))} 小时前"
         else:
             status = "stale"
             seen_text = dt.datetime.fromtimestamp(last_seen).strftime("%m-%d %H:%M")
@@ -212,6 +267,26 @@ class WeChatPlugin:
                 "accounts": accounts,
                 "setup_prompt": build_wechat_setup_prompt(ingest_url, accounts=accounts),
             }
+        if action == "accounts/save" and method == "POST":
+            aid = str(body.get("id") or "").strip()
+            label = str(body.get("label") or "").strip()
+            device = str(body.get("device") or "").strip()
+            if not aid:
+                return 400, {"ok": False, "error": "请填写账号标识（如 work / personal）"}
+            entry = upsert_wechat_account(ctx["store"], account_id=aid, label=label, device=device)
+            relay_fn = ctx.get("relay_control")
+            if callable(relay_fn):
+                relay_fn("wechat_account_save", {"id": aid, "label": entry["label"], "device": entry["device"]})
+            return 200, {"ok": True, "account": entry}
+        if action == "accounts/delete" and method == "POST":
+            aid = str(body.get("id") or "").strip()
+            if not aid:
+                return 400, {"ok": False, "error": "id is required"}
+            delete_wechat_account(ctx["store"], aid)
+            relay_fn = ctx.get("relay_control")
+            if callable(relay_fn):
+                relay_fn("wechat_account_delete", {"id": aid})
+            return 200, {"ok": True, "id": aid}
         if action == "install" and method == "POST":
             pkg = str(body.get("package") or "").strip()
             if not pkg or any(ch in pkg for ch in (";", "&", "|", "`", "$", "\n")):
