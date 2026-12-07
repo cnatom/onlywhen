@@ -84,7 +84,7 @@ async function switchMode(mode: "silent" | "companion") {
     body: JSON.stringify({ mode }),
   });
   playState("waving", 2400);
-  showBubble("OnlyWhen", mode === "companion" ? "已切到话痨模式，聊天时我会在一旁搭话。" : "已切回静默模式，有要事再叫你。", 6);
+  showBubble("OnlyWhen", mode === "companion" ? "已切至实时模式，聊天时我会在一旁即时提示。" : "已切至安静模式，仅在必要时提醒。", 6);
 }
 document.getElementById("m-silent")!.addEventListener("click", () => switchMode("silent"));
 document.getElementById("m-companion")!.addEventListener("click", () => switchMode("companion"));

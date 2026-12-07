@@ -74,7 +74,7 @@ async function setPetMode(mode: "silent" | "companion") {
     await api("/api/pet/mode", { mode });
     modeSilent.classList.toggle("active", mode === "silent");
     modeComp.classList.toggle("active", mode === "companion");
-    toast(mode === "companion" ? "已切至话痨模式" : "已切至静默模式");
+    toast(mode === "companion" ? "已切至实时模式" : "已切至安静模式");
   } catch (e: any) {
     toast(e.message);
   }
@@ -232,10 +232,8 @@ async function loadAll() {
     cachedOverview = overview;
     dot.classList.add("ok");
     const link = overview.link || {};
-    if (link.paired && link.role === "companion") {
-      lbl.textContent = "远程中继";
-    } else if (isRemote) {
-      lbl.textContent = "远程直连";
+    if ((link.paired && link.role === "companion") || isRemote) {
+      lbl.textContent = "远端";
     } else {
       lbl.textContent = "本机";
     }
@@ -356,7 +354,7 @@ async function loadAll() {
           </div>
           <div class="card-foot">
             <span class="tag">${esc(h.name)}</span>
-            ${active ? `<span class="tag blue">默认大脑</span>` : `<button class="btn sm primary" data-use-har="${esc(h.name)}">切换使用</button>`}
+            ${active ? `<span class="tag blue">当前使用</span>` : `<button class="btn sm primary" data-use-har="${esc(h.name)}">切换使用</button>`}
           </div>
         </div>`;
     }).join("");
