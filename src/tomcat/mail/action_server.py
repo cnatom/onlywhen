@@ -106,7 +106,34 @@ def make_handler(
     config: Any | None = None,
     logger: logging.Logger | None = None,
 ) -> type[BaseHTTPRequestHandler]:
+    from tomcat.companion import CompanionEngine
+
     timer_svc = timers or TimerService(store, tz)
+    companion_engine = CompanionEngine()
+
+    def _relay_control(cmd: str, payload: dict[str, Any]) -> bool:
+        from tomcat.relay import RelayClient, get_pairing
+
+        pairing = get_pairing(store)
+        if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+            try:
+                RelayClient(pairing).send_via_relay("events", {"_control": cmd, **payload})
+                return True
+            except Exception:
+                return False
+        return False
+
+    def _get_dismissed() -> list[str]:
+        raw = store.get("dismissed_decisions")
+        return [str(x) for x in raw] if isinstance(raw, list) else []
+
+    def _mark_dismissed(decision_id: str) -> None:
+        if not decision_id:
+            return
+        items = _get_dismissed()
+        if decision_id not in items:
+            items.append(decision_id)
+            store.put("dismissed_decisions", items[-500:])
 
     class ActionHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -189,6 +216,7 @@ def make_handler(
                     {
                         "ok": True,
                         "mode": str(store.get("pet_mode") or "silent"),
+                        "focus": companion_engine.get_status(),
                         "pets": [
                             {k: v for k, v in p.items() if k != "sprite_path"}
                             for p in pets
@@ -359,10 +387,12 @@ def make_handler(
                 mem_text = ""
                 if memory_path and memory_path.is_file():
                     mem_text = memory_path.read_text(encoding="utf-8", errors="replace")
+                dismissed_set = set(_get_dismissed())
                 decisions = []
                 for row in store.recent_decisions(50):
                     item = dict(row)
                     item["ts_iso"] = dt.datetime.fromtimestamp(float(row["ts"]), tz).isoformat(timespec="minutes")
+                    item["acknowledged"] = str(row.get("id") or "") in dismissed_set
                     decisions.append(item)
                 feed_items: list[dict[str, Any]] = []
                 if state_dir is not None:
@@ -384,6 +414,12 @@ def make_handler(
                 )
                 remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
                 if isinstance(remote_snap, dict):
+                    remote_decs = []
+                    for d in remote_snap.get("decisions") or []:
+                        item = dict(d)
+                        if str(item.get("id") or "") in dismissed_set:
+                            item["acknowledged"] = True
+                        remote_decs.append(item)
                     self._send_json(
                         200,
                         {
@@ -391,7 +427,7 @@ def make_handler(
                             "link": link_info,
                             "loops": remote_snap.get("loops") or [],
                             "timers": remote_snap.get("timers") or [],
-                            "decisions": remote_snap.get("decisions") or [],
+                            "decisions": remote_decs,
                             "memory": remote_snap.get("memory") or "",
                             "demo_inbox": demo_inbox or [],
                             "feed": remote_snap.get("feed") or [],
@@ -456,7 +492,15 @@ def make_handler(
                     mode = "companion" if str(body.get("mode") or "").lower() == "companion" else "silent"
                     store.put("pet_mode", mode)
                     get_pet_broker().set_state("waving", mode=mode)
+                    _relay_control("pet_mode", {"mode": mode})
                     self._send_json(200, {"ok": True, "mode": mode})
+                    return
+                if path == "/api/pet/focus":
+                    chat_name = str(body.get("chat") or "").strip()
+                    paused = bool(body.get("paused", False))
+                    st = companion_engine.set_focus(chat_name, paused=paused)
+                    _relay_control("pet_focus", {"chat": chat_name, "paused": paused})
+                    self._send_json(200, {"ok": True, "focus": st})
                     return
                 if path == "/api/pet/say":
                     from tomcat.outputs.pet_out import get_pet_broker
@@ -487,27 +531,42 @@ def make_handler(
                         return
                     now_ts = _t.time()
                     ev_key = str(body.get("ev_key") or f"rt:{source}:{int(now_ts * 1000)}")
-                    payload = {"source": source, "sender": sender, "chat": chat, "text": text, "urgent": bool(body.get("urgent"))}
+                    payload = {
+                        "source": source,
+                        "sender": sender,
+                        "chat": chat,
+                        "text": text,
+                        "is_self": bool(body.get("is_self")),
+                        "active_chat": str(body.get("active_chat") or "").strip(),
+                        "urgent": bool(body.get("urgent")),
+                    }
 
                     pairing = get_pairing(store)
                     if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                        # Keep local focus status mirrored for UI display
+                        companion_engine.should_react(payload, now=now_ts)
                         # Companion mode: seal & forward E2EE to Brain via blind Cloudflare Worker Relay
                         try:
                             RelayClient(pairing).send_via_relay("events", payload)
-                            get_pet_broker().set_state("review", detail="forwarded-to-brain")
-                            self._send_json(200, {"ok": True, "ev_key": ev_key, "relayed": True})
+                            get_pet_broker().set_state("review", detail=f"focus:{companion_engine.get_status().get('focus_chat', '')}")
+                            self._send_json(
+                                200,
+                                {"ok": True, "ev_key": ev_key, "relayed": True, "focus": companion_engine.get_status()},
+                            )
                             return
                         except Exception as exc:
                             self._send_json(502, {"ok": False, "error": f"relay forward failed: {exc}"})
                             return
 
                     enqueued = store.enqueue(ev_key, source, payload, now=now_ts)
+                    direction = "out" if payload["is_self"] else "in"
                     store.add_interaction(
-                        ev_key, source, "in", now_ts, subject=chat or sender, summary=text[:500]
+                        ev_key, source, direction, now_ts, subject=chat or sender, summary=text[:500]
                     )
                     broker = get_pet_broker()
                     pet_mode = str(store.get("pet_mode") or "silent")
-                    broker.set_state("review", mode=pet_mode, detail=f"{source}:{sender}")
+                    should_speak, focus_chat = companion_engine.should_react(payload, now=now_ts)
+                    broker.set_state("review", mode=pet_mode, detail=f"{source}:{focus_chat or sender}")
 
                     def _emit_pet(title_s: str, msg_s: str, state_s: str, urg_s: str) -> None:
                         broker.say(msg_s, title=title_s, state=state_s, urgency=urg_s)
@@ -520,10 +579,12 @@ def make_handler(
                             except Exception:
                                 pass
 
-                    who = f"{chat} · {sender}" if (chat and sender) else (sender or chat or source.upper())
-                    if body.get("urgent") or pet_mode == "companion":
-                        if config is not None and not body.get("no_ai"):
-                            def _ai_whisper() -> None:
+                    if body.get("urgent") or (pet_mode == "companion" and should_speak):
+                        def _handle_batch(chat_key: str, batch: list[dict[str, Any]], ctx: list[dict[str, Any]]) -> None:
+                            last_ev = batch[-1]
+                            is_urg = any(bool(e.get("urgent")) for e in batch)
+                            title_s = chat_key or last_ev.get("sender") or source.upper()
+                            if config is not None and not body.get("no_ai"):
                                 try:
                                     from tomcat.harness.registry import resolve_harness
 
@@ -536,21 +597,40 @@ def make_handler(
                                     mem = ""
                                     if memory_path and memory_path.is_file():
                                         mem = memory_path.read_text(encoding="utf-8", errors="replace")[:1500]
+                                    dialog = "\n".join(f"{m['sender']}：{m['text']}" for m in ctx[-6:])
                                     sys_p = (
-                                        "你是贴在用户屏幕角落的极简小白气泡桌宠，正在陪用户聊天。"
-                                        "结合用户的长期记忆，对刚收到的消息给出一句简短、自然、有帮助的旁白或建议（不超过35字，不要废话，直接说重点）。"
+                                        "你是贴在用户屏幕角落的贴身秘书伴聊桌宠，正在实时旁观用户当前打开的聊天窗口。"
+                                        "根据最近几句对话和用户的长期记忆，给出一条简短、自然、带一点幽默感或实用提醒的伴聊吐槽/建议（不超过38字，不要官腔，不要复述原话，直接开口）。"
                                     )
-                                    usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n新消息（{who}）：\n{text}"
-                                    reply = runner.run(sys_p, usr_p, budget=25).strip().splitlines()[0][:120]
-                                    _emit_pet(who, reply or text[:120], "waving", "urgent" if body.get("urgent") else "normal")
+                                    usr_p = f"长期记忆：\n{mem or '（暂无）'}\n\n当前聊天窗口（{title_s}）最近对话：\n{dialog}"
+                                    raw_out = runner.run(sys_p, usr_p, budget=25).strip()
+                                    reply = raw_out.splitlines()[0][:120] if raw_out else ""
+                                    _emit_pet(title_s, reply or str(last_ev.get("text") or "")[:120], "waving", "urgent" if is_urg else "normal")
                                 except Exception:
-                                    _emit_pet(who, text[:120], "waiting", "urgent" if body.get("urgent") else "normal")
+                                    _emit_pet(title_s, str(last_ev.get("text") or "")[:120], "waiting", "urgent" if is_urg else "normal")
+                            else:
+                                _emit_pet(title_s, str(last_ev.get("text") or "")[:140], "waving" if is_urg else "waiting", "urgent" if is_urg else "normal")
 
-                            _th.Thread(target=_ai_whisper, daemon=True).start()
+                        if body.get("urgent"):
+                            _th.Thread(
+                                target=_handle_batch,
+                                args=(focus_chat, [payload], companion_engine.get_recent_context(focus_chat)),
+                                daemon=True,
+                            ).start()
                         else:
-                            _emit_pet(who, text[:140], "waving" if body.get("urgent") else "waiting", "urgent" if body.get("urgent") else "normal")
+                            companion_engine.submit_debounced(focus_chat, payload, _handle_batch)
 
-                    self._send_json(200, {"ok": True, "ev_key": ev_key, "enqueued": enqueued, "pet_mode": pet_mode})
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "ev_key": ev_key,
+                            "enqueued": enqueued,
+                            "pet_mode": pet_mode,
+                            "reacted": bool(body.get("urgent") or (pet_mode == "companion" and should_speak)),
+                            "focus": companion_engine.get_status(),
+                        },
+                    )
                     return
                 if path == "/api/loops":
                     what = str(body.get("what") or "").strip()
@@ -569,12 +649,63 @@ def make_handler(
                     self._send_json(200, {"ok": True, "id": lid})
                     return
                 if path == "/api/loops/close":
-                    ok = store.close_loop(str(body.get("id") or ""), "dashboard")
+                    lid = str(body.get("id") or "")
+                    if _relay_control("loop_close", {"id": lid}):
+                        snap = store.get("remote_overview")
+                        if isinstance(snap, dict):
+                            snap["loops"] = [x for x in (snap.get("loops") or []) if str(x.get("id")) != lid]
+                            store.put("remote_overview", snap)
+                        self._send_json(200, {"ok": True, "relayed": True})
+                        return
+                    ok = store.close_loop(lid, "dashboard")
                     self._send_json(200 if ok else 404, {"ok": ok})
                     return
                 if path == "/api/loops/snooze":
-                    ok = store.snooze_loop(str(body.get("id") or ""), int(body.get("hours") or 24))
+                    lid = str(body.get("id") or "")
+                    hrs = int(body.get("hours") or 24)
+                    if _relay_control("loop_snooze", {"id": lid, "hours": hrs}):
+                        self._send_json(200, {"ok": True, "relayed": True})
+                        return
+                    ok = store.snooze_loop(lid, hrs)
                     self._send_json(200 if ok else 404, {"ok": ok})
+                    return
+                if path == "/api/decisions/ack":
+                    dec_id = str(body.get("decision_id") or "").strip()
+                    if not dec_id:
+                        self._send_json(400, {"ok": False, "error": "decision_id is required"})
+                        return
+                    _mark_dismissed(dec_id)
+                    _relay_control("decision_ack", {"decision_id": dec_id})
+                    self._send_json(200, {"ok": True, "decision_id": dec_id})
+                    return
+                if path == "/api/decisions/to-loop":
+                    dec_id = str(body.get("decision_id") or "").strip()
+                    what = str(body.get("what") or "").strip()
+                    who = str(body.get("who") or "").strip()
+                    if not what:
+                        self._send_json(400, {"ok": False, "error": "what is required"})
+                        return
+                    if dec_id:
+                        _mark_dismissed(dec_id)
+                    if _relay_control("decision_to_loop", {"decision_id": dec_id, "what": what, "who": who}):
+                        snap = store.get("remote_overview")
+                        if isinstance(snap, dict):
+                            loops_list = list(snap.get("loops") or [])
+                            loops_list.insert(0, {"id": f"pending-{dec_id or 'new'}", "who": who or "我", "what": what, "due": None})
+                            snap["loops"] = loops_list
+                            store.put("remote_overview", snap)
+                        self._send_json(200, {"ok": True, "relayed": True})
+                        return
+                    lid = store.upsert_loop(
+                        {
+                            "owner": "me",
+                            "who": who[:80],
+                            "what": what[:300],
+                            "due": None,
+                            "source": "signal",
+                        }
+                    )
+                    self._send_json(200, {"ok": True, "id": lid})
                     return
                 if path == "/api/timers":
                     res = timer_svc.create(

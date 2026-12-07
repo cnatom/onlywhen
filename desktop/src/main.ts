@@ -301,18 +301,29 @@ document.getElementById("btn-wx-install")!.addEventListener("click", async () =>
   }
 });
 
-function renderFeed(overview: any) {
+function renderFeed(overview: any, focusChat = "") {
   const loops: any[] = overview.loops || [];
   const decisions: any[] = overview.decisions || [];
   const spoken = decisions.filter((d) => d.decision === "speak");
+  const spokenActive = spoken.filter((d) => !d.acknowledged);
   const silent = decisions.filter((d) => d.decision === "silent");
 
-  const activeCount = loops.length + spoken.length;
+  const activeCount = loops.length + spokenActive.length;
   document.getElementById("badge-feed")!.textContent = String(activeCount);
   document.getElementById("cnt-active")!.textContent = String(activeCount);
   document.getElementById("cnt-silent")!.textContent = String(silent.length);
   document.getElementById("cnt-all")!.textContent = String(loops.length + decisions.length);
-  document.getElementById("feed-summary")!.textContent = `filtered ${silent.length} · kept ${activeCount}`;
+  const summaryEl = document.getElementById("feed-summary")!;
+  if (focusChat) {
+    summaryEl.innerHTML = `<span class="tag blue" style="margin-right:8px;cursor:pointer;" id="btn-clear-focus" title="点击退出当前伴聊焦点">伴聊中：${esc(focusChat)} ×</span>filtered ${silent.length} · kept ${activeCount}`;
+    document.getElementById("btn-clear-focus")?.addEventListener("click", async () => {
+      await api("/api/pet/focus", { chat: "", paused: false });
+      toast("已退出当前伴聊焦点");
+      loadAll();
+    });
+  } else {
+    summaryEl.textContent = `filtered ${silent.length} · kept ${activeCount}`;
+  }
 
   const rows: string[] = [];
   if (currentFilter === "active" || currentFilter === "all") {
@@ -332,19 +343,28 @@ function renderFeed(overview: any) {
           </div>
         </div>`);
     }
-    for (const d of spoken) {
+    const listToShow = currentFilter === "active" ? spokenActive : spoken;
+    for (const d of listToShow) {
+      const isAck = Boolean(d.acknowledged);
+      const subj = d.message_subject || "重要提醒";
       rows.push(`
         <div class="sig-row">
           <div class="sig-main">
             <div class="sig-head">
-              <span class="tag ok">${esc(d.trigger_kind || "signal")}</span>
-              <span class="sig-title">${esc(d.message_subject || "重要提醒")}</span>
+              <span class="tag ${isAck ? "" : "ok"}">${esc(d.trigger_kind || "signal")}</span>
+              ${isAck ? `<span class="tag">已读</span>` : ""}
+              <span class="sig-title">${esc(subj)}</span>
             </div>
             <div class="sig-desc">${esc(d.reason || "")}</div>
           </div>
-          <div class="sig-acts">
-            <button class="btn sm" data-vote-id="${esc(d.id)}" data-vote="noisy">太吵</button>
-          </div>
+          ${
+            isAck
+              ? ""
+              : `<div class="sig-acts">
+            <button class="btn sm" data-ack-id="${esc(d.id)}">已读</button>
+            <button class="btn sm" data-toloop-id="${esc(d.id)}" data-toloop-what="${esc(subj)}" data-toloop-who="${esc(d.trigger_kind || "")}">转待办</button>
+          </div>`
+          }
         </div>`);
     }
   }
@@ -380,10 +400,21 @@ function renderFeed(overview: any) {
       loadAll();
     })
   );
-  el.querySelectorAll<HTMLButtonElement>("[data-vote-id]").forEach((b) =>
+  el.querySelectorAll<HTMLButtonElement>("[data-ack-id]").forEach((b) =>
     b.addEventListener("click", async () => {
-      await api("/api/decisions/feedback", { decision_id: b.dataset.voteId, vote: b.dataset.vote });
-      toast("已记录偏好");
+      await api("/api/decisions/ack", { decision_id: b.dataset.ackId });
+      toast("已标为已读");
+      loadAll();
+    })
+  );
+  el.querySelectorAll<HTMLButtonElement>("[data-toloop-id]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/api/decisions/to-loop", {
+        decision_id: b.dataset.toloopId,
+        what: b.dataset.toloopWhat,
+        who: b.dataset.toloopWho,
+      });
+      toast("已转为待办");
       loadAll();
     })
   );
@@ -414,8 +445,9 @@ async function loadAll() {
     const mode = petMeta.mode === "companion" ? "companion" : "silent";
     modeSilent.classList.toggle("active", mode === "silent");
     modeComp.classList.toggle("active", mode === "companion");
+    const focusChat = mode === "companion" ? (petMeta.focus?.focus_chat || "") : "";
 
-    renderFeed(overview);
+    renderFeed(overview, focusChat);
 
     // Inputs grid (CC Switch card style)
     const inGrid = document.getElementById("grid-inputs")!;

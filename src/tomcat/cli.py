@@ -404,8 +404,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         pairing = get_pairing(orch.store)
         if pairing and pairing.get("relay_url"):
             def _on_remote_event(ev_payload: dict[str, Any]) -> None:
+                ctrl_routes = {
+                    "pet_mode": "/api/pet/mode",
+                    "pet_focus": "/api/pet/focus",
+                    "decision_ack": "/api/decisions/ack",
+                    "decision_to_loop": "/api/decisions/to-loop",
+                    "loop_close": "/api/loops/close",
+                    "loop_snooze": "/api/loops/snooze",
+                }
+                ctrl = str(ev_payload.get("_control") or "")
+                endpoint = ctrl_routes.get(ctrl, "/api/events/ingest")
                 req = urllib.request.Request(
-                    f"{local_base}/api/events/ingest",
+                    f"{local_base}{endpoint}",
                     data=json.dumps(ev_payload, ensure_ascii=False).encode("utf-8"),
                     headers={"Content-Type": "application/json"},
                     method="POST",
