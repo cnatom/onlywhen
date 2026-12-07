@@ -112,6 +112,24 @@ def build_parser() -> argparse.ArgumentParser:
     # action-server
     sub.add_parser("action-server", help="Run local HTTP callback server & /ui dashboard")
 
+    # pet (native floating Codex-standard desktop pet)
+    p_pet = sub.add_parser("pet", help="Launch the floating desktop pet (Codex v1/v2 spritesheet compatible)")
+    p_pet.add_argument("--url", default="", help="Override pet server URL (defaults to local or paired brain)")
+    p_pet.add_argument("--token", default="", help="Override link Bearer token")
+
+    # link (zero-Tailscale remote pairing & E2EE relay)
+    p_link = sub.add_parser("link", help="Pair two machines (Brain + Companion/Pet) without Tailscale or open ports")
+    l_sub = p_link.add_subparsers(dest="link_cmd", required=True)
+    l_init = l_sub.add_parser("init", help="Generate pairing credentials on the Brain machine")
+    l_init.add_argument("--relay", default="", help="Cloudflare Worker or self-hosted Relay URL")
+    l_init.add_argument("--direct", default="", help="Optional direct HTTPS tunnel URL")
+    l_join = l_sub.add_parser("join", help="Pair this Companion machine using Brain credentials")
+    l_join.add_argument("--room", required=True, help="Room ID from `owhen link init`")
+    l_join.add_argument("--secret", required=True, help="Shared E2EE secret from `owhen link init`")
+    l_join.add_argument("--relay", default="", help="Relay URL")
+    l_join.add_argument("--direct", default="", help="Optional direct HTTPS URL")
+    l_sub.add_parser("status", help="Show current remote pairing status")
+
     # harness (external agent harness connector)
     p_har = sub.add_parser("harness", help="Detect or switch external agent harnesses (Codex, OpenCode, Hermes, Claude)")
     h_sub = p_har.add_subparsers(dest="harness_cmd", required=True)
@@ -339,6 +357,102 @@ def main(argv: Sequence[str] | None = None) -> int:
             except Exception as exc:
                 _dump({"ok": False, "output": args.name, "error": f"{type(exc).__name__}: {exc}"})
                 return 1
+
+    if args.cmd == "link":
+        from tomcat.relay import get_pairing, init_pairing, join_pairing
+
+        if args.link_cmd == "init":
+            rec = init_pairing(orch.store, relay_url=args.relay, direct_url=args.direct, role="brain")
+            join_cmd = f"owhen link join --room {rec['room_id']} --secret {rec['secret']}"
+            if rec["relay_url"]:
+                join_cmd += f" --relay {rec['relay_url']}"
+            if rec["direct_url"]:
+                join_cmd += f" --direct {rec['direct_url']}"
+            _dump({"ok": True, "pairing": rec, "join_command": join_cmd})
+            return 0
+        if args.link_cmd == "join":
+            rec = join_pairing(
+                orch.store,
+                room_id=args.room,
+                secret=args.secret,
+                relay_url=args.relay,
+                direct_url=args.direct,
+                role="companion",
+            )
+            _dump({"ok": True, "pairing": {k: v for k, v in rec.items() if k != "secret"}})
+            return 0
+        if args.link_cmd == "status":
+            rec = get_pairing(orch.store)
+            if not rec:
+                _dump({"ok": True, "paired": False})
+            else:
+                _dump({"ok": True, "paired": True, **{k: v for k, v in rec.items() if k != "secret"}})
+            return 0
+
+    if args.cmd == "pet":
+        import shutil
+        import subprocess
+        import threading
+
+        from tomcat.relay import get_pairing
+
+        pairing = get_pairing(orch.store)
+        target_url = args.url.strip()
+        token = args.token.strip()
+        if not target_url:
+            if pairing and pairing.get("direct_url") and pairing.get("role") == "companion":
+                target_url = pairing["direct_url"].rstrip("/") + "/pet"
+                token = token or str(pairing.get("secret") or "")
+            else:
+                # Start an embedded local action-server if targeting localhost
+                server = serve_actions(
+                    cfg.mail.action_host,
+                    cfg.mail.action_port,
+                    orch.store,
+                    orch.tokens,
+                    reminders=orch.reminders,
+                    timers=orch.timers,
+                    memory_path=cfg.secretary_memory_path,
+                    state_dir=cfg.paths.state_dir,
+                    home=cfg.paths.home,
+                    tz=cfg.tz,
+                    switchboard=orch.switchboard,
+                    plugins=orch.plugins,
+                    config=cfg,
+                    logger=orch.logger,
+                )
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                target_url = f"http://{cfg.mail.action_host}:{cfg.mail.action_port}/pet"
+
+        if sys.platform == "darwin" and shutil.which("swiftc"):
+            repo_root = find_repo_root(Path(__file__).resolve())
+            swift_src = (repo_root / "pet" / "macos" / "OnlyWhenPet.swift") if repo_root else None
+            if swift_src and swift_src.is_file():
+                cache_bin = Path.home() / ".onlywhen" / "OnlyWhenPet"
+                cache_bin.parent.mkdir(parents=True, exist_ok=True)
+                if not cache_bin.is_file() or cache_bin.stat().st_mtime < swift_src.stat().st_mtime:
+                    subprocess.run(
+                        [
+                            "swiftc", "-O", str(swift_src),
+                            "-framework", "Cocoa", "-framework", "WebKit",
+                            "-o", str(cache_bin),
+                        ],
+                        check=True,
+                    )
+                cmd = [str(cache_bin), "--url", target_url]
+                if token:
+                    cmd.extend(["--token", token])
+                if sys.stdout is not None:
+                    print(f"● Launching OnlyWhen Pet ({target_url})")
+                subprocess.run(cmd)
+                return 0
+
+        import webbrowser
+
+        webbrowser.open(target_url)
+        if sys.stdout is not None:
+            print(f"● Opened OnlyWhen Pet in browser: {target_url}")
+        return 0
 
     if args.cmd in ("action-server", "setup", "ui"):
         import webbrowser

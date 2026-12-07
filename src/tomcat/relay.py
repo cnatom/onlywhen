@@ -1,0 +1,181 @@
+"""Zero-Tailscale remote pairing & end-to-end encrypted Relay client (Python stdlib only).
+
+Supports two modes behind one unified pairing record:
+  1. **Direct mode**: Outbound HTTPS/SSE to an existing tunnel or LAN URL (e.g. Cloudflare Tunnel)
+     using ``Authorization: Bearer <secret>``.
+  2. **Relay mode**: Both machines make outbound-only HTTPS requests to a blind Relay
+     (such as the bundled Cloudflare Worker in ``relay/cloudflare-worker/``).  Payloads are
+     sealed with Encrypt-then-MAC (SHA-256 CTR keystream + HMAC-SHA256) before leaving the host.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+import urllib.request
+from typing import Any
+
+from tomcat.core.store import Store
+
+PAIRING_META_KEY = "link_pairing"
+
+
+def _derive_keys(secret: str, nonce: bytes) -> tuple[bytes, bytes]:
+    enc_key = hashlib.sha256(b"onlywhen-enc:" + secret.encode("utf-8") + nonce).digest()
+    mac_key = hashlib.sha256(b"onlywhen-mac:" + secret.encode("utf-8") + nonce).digest()
+    return enc_key, mac_key
+
+
+def _keystream(enc_key: bytes, nonce: bytes, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        block = hashlib.sha256(enc_key + nonce + counter.to_bytes(4, "big")).digest()
+        out.extend(block)
+        counter += 1
+    return bytes(out[:length])
+
+
+def seal_envelope(payload: dict[str, Any], secret: str) -> dict[str, str]:
+    """Encrypt and authenticate a JSON payload using only Python stdlib primitives."""
+    plaintext = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    nonce = os.urandom(16)
+    enc_key, mac_key = _derive_keys(secret, nonce)
+    ks = _keystream(enc_key, nonce, len(plaintext))
+    ct = bytes(a ^ b for a, b in zip(plaintext, ks, strict=True))
+    mac = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+    return {
+        "v": "1",
+        "n": base64.urlsafe_b64encode(nonce).decode("ascii"),
+        "c": base64.urlsafe_b64encode(ct).decode("ascii"),
+        "m": base64.urlsafe_b64encode(mac).decode("ascii"),
+    }
+
+
+def open_envelope(envelope: dict[str, Any], secret: str) -> dict[str, Any]:
+    """Verify MAC and decrypt an envelope sealed by ``seal_envelope``."""
+    nonce = base64.urlsafe_b64decode(str(envelope["n"]))
+    ct = base64.urlsafe_b64decode(str(envelope["c"]))
+    mac = base64.urlsafe_b64decode(str(envelope["m"]))
+    enc_key, mac_key = _derive_keys(secret, nonce)
+    expected = hmac.new(mac_key, nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(mac, expected):
+        raise ValueError("Envelope authentication failed (wrong secret or tampered payload)")
+    ks = _keystream(enc_key, nonce, len(ct))
+    pt = bytes(a ^ b for a, b in zip(ct, ks, strict=True))
+    parsed = json.loads(pt.decode("utf-8"))
+    if not isinstance(parsed, dict):
+        raise ValueError("Decrypted payload must be a JSON object")
+    return parsed
+
+
+def init_pairing(
+    store: Store,
+    *,
+    relay_url: str = "",
+    direct_url: str = "",
+    role: str = "brain",
+) -> dict[str, Any]:
+    """Generate and persist a new pairing record on this machine."""
+    room_id = secrets.token_hex(8)
+    secret = secrets.token_urlsafe(32)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    record = {
+        "room_id": room_id,
+        "secret": secret,
+        "code": code,
+        "role": role,
+        "relay_url": relay_url.rstrip("/"),
+        "direct_url": direct_url.rstrip("/"),
+        "created_at": time.time(),
+    }
+    store.put(PAIRING_META_KEY, record)
+    return record
+
+
+def join_pairing(
+    store: Store,
+    *,
+    room_id: str,
+    secret: str,
+    relay_url: str = "",
+    direct_url: str = "",
+    role: str = "companion",
+) -> dict[str, Any]:
+    """Persist pairing credentials on the companion machine (e.g. Mac running OnlyWhen Pet)."""
+    record = {
+        "room_id": room_id.strip(),
+        "secret": secret.strip(),
+        "role": role,
+        "relay_url": relay_url.rstrip("/"),
+        "direct_url": direct_url.rstrip("/"),
+        "joined_at": time.time(),
+    }
+    store.put(PAIRING_META_KEY, record)
+    return record
+
+
+def get_pairing(store: Store) -> dict[str, Any] | None:
+    raw = store.get(PAIRING_META_KEY)
+    return dict(raw) if isinstance(raw, dict) and raw.get("secret") else None
+
+
+class RelayClient:
+    """Outbound-only E2EE client for pushing/polling events across NAT without Tailscale."""
+
+    def __init__(self, pairing: dict[str, Any], *, timeout: int = 20) -> None:
+        self.room_id = str(pairing["room_id"])
+        self.secret = str(pairing["secret"])
+        self.relay_url = str(pairing.get("relay_url") or "").rstrip("/")
+        self.direct_url = str(pairing.get("direct_url") or "").rstrip("/")
+        self.timeout = timeout
+
+    def send_via_relay(self, channel: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.relay_url:
+            raise RuntimeError("relay_url is not configured")
+        env = seal_envelope({"channel": channel, "payload": payload, "ts": time.time()}, self.secret)
+        url = f"{self.relay_url}/room/{self.room_id}/send"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps({"channel": channel, "envelope": env}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+    def poll_via_relay(self, channel: str, *, since: int = 0) -> tuple[int, list[dict[str, Any]]]:
+        if not self.relay_url:
+            raise RuntimeError("relay_url is not configured")
+        url = f"{self.relay_url}/room/{self.room_id}/poll?channel={channel}&since={since}"
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        cursor = int(data.get("cursor") or since)
+        decoded: list[dict[str, Any]] = []
+        for item in data.get("items") or []:
+            env = item.get("envelope")
+            if isinstance(env, dict):
+                decoded.append(open_envelope(env, self.secret))
+        return cursor, decoded
+
+    def send_direct_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.direct_url:
+            raise RuntimeError("direct_url is not configured")
+        url = f"{self.direct_url}/api/events/ingest"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.secret}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))

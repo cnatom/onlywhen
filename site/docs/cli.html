@@ -50,6 +50,12 @@ owhen output enable html                # Turn an output ON immediately
 owhen output disable email              # Turn an output OFF immediately
 owhen output test html                  # Send a live test signal to a specific output</code></pre>
 
+      <h2>Desktop Pet &amp; Remote Pairing</h2>
+      <pre><code>owhen pet                               # Launch native floating pet (Codex v1/v2 spritesheet compatible)
+owhen link init --relay &lt;worker-url&gt;    # Generate E2EE pairing credentials on the Brain machine
+owhen link join --room &lt;id&gt; --secret &lt;s&gt; --relay &lt;url&gt;  # Pair Companion machine (zero Tailscale / zero open ports)
+owhen link status                       # Show current pairing status</code></pre>
+
       <h2>Console, Runtime &amp; Memory</h2>
       <pre><code>owhen ui                                # Open local console (Feed, Switches, Harness, Loops, Memory)
 owhen setup                             # Open browser setup wizard at /ui#setup

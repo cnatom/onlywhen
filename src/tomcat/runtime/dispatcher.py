@@ -18,6 +18,7 @@ from tomcat.outputs.base import OutputAdapter, OutputMessage
 from tomcat.outputs.channels_out import NotifierOutput
 from tomcat.outputs.email_out import EmailOutput
 from tomcat.outputs.html_feed import HtmlFeedOutput
+from tomcat.outputs.pet_out import PetOutput
 from tomcat.outputs.switchboard import OutputSwitchboard
 from tomcat.outputs.webhook import WebhookOutput
 from tomcat.plugins.base import CollectorPlugin
@@ -36,6 +37,7 @@ def build_default_switchboard(
 ) -> OutputSwitchboard:
     """Assemble the default set of independently switchable OutputAdapters."""
     html_cfg = config.outputs.get("html")
+    pet_cfg = config.outputs.get("pet")
     email_cfg = config.outputs.get("email")
     wh_cfg = config.outputs.get("webhook")
 
@@ -45,6 +47,9 @@ def build_default_switchboard(
             tz=config.tz,
             min_urgency=html_cfg.min_urgency if html_cfg else "all",
             max_items=html_cfg.max_items if html_cfg else 200,
+        ),
+        PetOutput(
+            min_urgency=pet_cfg.min_urgency if pet_cfg else "normal",
         ),
         EmailOutput(
             mail,

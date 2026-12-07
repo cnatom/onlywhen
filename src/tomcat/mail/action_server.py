@@ -136,6 +136,24 @@ def make_handler(
                 return False
             return True
 
+        def _require_local_or_link(self) -> bool:
+            """Allow direct localhost OR authenticated remote paired client (Bearer link_secret)."""
+            if _is_direct_localhost(self):
+                return True
+            import hmac
+
+            link_cfg = store.get("link_pairing")
+            expected = str(link_cfg.get("secret") or "") if isinstance(link_cfg, dict) else ""
+            if not expected:
+                self._send_json(403, {"ok": False, "error": "remote access requires `owhen link` pairing"})
+                return False
+            auth = str(self.headers.get("Authorization") or "")
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            if not token or not hmac.compare_digest(token, expected):
+                self._send_json(401, {"ok": False, "error": "invalid link token"})
+                return False
+            return True
+
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
             if path == "/health":
@@ -145,6 +163,78 @@ def make_handler(
                 if not self._require_local():
                     return
                 self._send(200, DASHBOARD_HTML.encode("utf-8"))
+                return
+            if path in ("/pet", "/pet/"):
+                if not self._require_local_or_link():
+                    return
+                from tomcat.pet_ui import PET_HTML
+
+                self._send(200, PET_HTML.encode("utf-8"))
+                return
+            if path == "/api/pet/pets":
+                if not self._require_local_or_link():
+                    return
+                from tomcat.outputs.pet_out import discover_codex_pets
+
+                pets = discover_codex_pets()
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "mode": str(store.get("pet_mode") or "silent"),
+                        "pets": [
+                            {k: v for k, v in p.items() if k != "sprite_path"}
+                            for p in pets
+                        ],
+                    },
+                )
+                return
+            if path.startswith("/api/pet/sprite/"):
+                if not self._require_local_or_link():
+                    return
+                from urllib.parse import unquote
+
+                from tomcat.outputs.pet_out import discover_codex_pets
+
+                target_id = unquote(path[len("/api/pet/sprite/") :]).strip("/")
+                match = next(
+                    (p for p in discover_codex_pets() if p["dir_name"] == target_id or p["id"] == target_id),
+                    None,
+                )
+                if not match:
+                    self._send_json(404, {"ok": False, "error": "pet not found"})
+                    return
+                raw_bytes = Path(match["sprite_path"]).read_bytes()
+                ctype = "image/png" if match["sprite_path"].endswith(".png") else "image/webp"
+                self._send(200, raw_bytes, ctype)
+                return
+            if path == "/api/pet/stream":
+                if not self._require_local_or_link():
+                    return
+                import queue as _q
+
+                from tomcat.outputs.pet_out import get_pet_broker
+
+                broker = get_pet_broker()
+                sub_q = broker.subscribe()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.end_headers()
+                try:
+                    while True:
+                        try:
+                            ev = sub_q.get(timeout=20)
+                            frame = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode()
+                        except _q.Empty:
+                            frame = b": heartbeat\n\n"
+                        self.wfile.write(frame)
+                        self.wfile.flush()
+                except Exception:
+                    pass
+                finally:
+                    broker.unsubscribe(sub_q)
                 return
             if path in ("/feed", "/feed/"):
                 if not self._require_local():
@@ -277,10 +367,67 @@ def make_handler(
             if not path.startswith("/api/"):
                 self._send_json(404, {"ok": False, "error": "not found"})
                 return
-            if not self._require_local():
+            remote_ok_paths = ("/api/events/ingest", "/api/pet/mode", "/api/pet/say")
+            if path in remote_ok_paths:
+                if not self._require_local_or_link():
+                    return
+            elif not self._require_local():
                 return
             try:
                 body = self._read_json()
+                if path == "/api/pet/mode":
+                    from tomcat.outputs.pet_out import get_pet_broker
+
+                    mode = "companion" if str(body.get("mode") or "").lower() == "companion" else "silent"
+                    store.put("pet_mode", mode)
+                    get_pet_broker().set_state("waving", mode=mode)
+                    self._send_json(200, {"ok": True, "mode": mode})
+                    return
+                if path == "/api/pet/say":
+                    from tomcat.outputs.pet_out import get_pet_broker
+
+                    text = str(body.get("text") or "").strip()
+                    title = str(body.get("title") or "ONLYWHEN").strip()
+                    state = str(body.get("state") or "waving").strip()
+                    ttl = int(body.get("ttl_sec") or 12)
+                    if not text:
+                        self._send_json(400, {"ok": False, "error": "text is required"})
+                        return
+                    get_pet_broker().say(text, title=title, state=state, ttl_sec=ttl)
+                    self._send_json(200, {"ok": True})
+                    return
+                if path == "/api/events/ingest":
+                    import time as _t
+
+                    from tomcat.outputs.pet_out import get_pet_broker
+
+                    source = str(body.get("source") or "wechat").strip()
+                    sender = str(body.get("sender") or "").strip()
+                    chat = str(body.get("chat") or "").strip()
+                    text = str(body.get("text") or "").strip()
+                    if not text:
+                        self._send_json(400, {"ok": False, "error": "text is required"})
+                        return
+                    now_ts = _t.time()
+                    ev_key = str(body.get("ev_key") or f"rt:{source}:{int(now_ts * 1000)}")
+                    payload = {"source": source, "sender": sender, "chat": chat, "text": text}
+                    enqueued = store.enqueue(ev_key, source, payload, now=now_ts)
+                    store.add_interaction(
+                        ev_key, source, "in", now_ts, subject=chat or sender, summary=text[:500]
+                    )
+                    broker = get_pet_broker()
+                    pet_mode = str(store.get("pet_mode") or "silent")
+                    broker.set_state("review", mode=pet_mode, detail=f"{source}:{sender}")
+                    if body.get("urgent") or pet_mode == "companion":
+                        who = f"{chat} · {sender}" if (chat and sender) else (sender or chat or source.upper())
+                        broker.say(
+                            text[:140],
+                            title=who,
+                            state="waving" if body.get("urgent") else "waiting",
+                            urgency="urgent" if body.get("urgent") else "normal",
+                        )
+                    self._send_json(200, {"ok": True, "ev_key": ev_key, "enqueued": enqueued, "pet_mode": pet_mode})
+                    return
                 if path == "/api/loops":
                     what = str(body.get("what") or "").strip()
                     if not what:
