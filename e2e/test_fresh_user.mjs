@@ -41,8 +41,9 @@ async function run() {
   await page.waitForSelector("#onboard-overlay", { state: "hidden" });
   console.log("  ✓ Onboarding modal verified and dismissed");
 
-  // 2. Verify Signals -> Pet Chat clean empty state (no vision/AI-smell bar, no leaked private data)
+  // 2. Verify Signals -> Pet Chat clean empty state + in-page floating pet overlay
   await page.waitForSelector("#chat-input", { state: "visible" });
+  await page.waitForSelector("#web-pet-overlay", { state: "visible" });
   const hasVisionBar = await page.$("#chat-vision-bar");
   assert(!hasVisionBar, "Old noisy #chat-vision-bar should be completely removed");
   const bodyText = await page.textContent("body");

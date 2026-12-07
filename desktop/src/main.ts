@@ -184,21 +184,58 @@ async function setPetMode(mode: "silent" | "companion") {
 modeSilent.addEventListener("click", () => setPetMode("silent"));
 modeComp.addEventListener("click", () => setPetMode("companion"));
 
-// Core Pet window toggle button in topbar
+// Core Pet window toggle button in topbar (native Tauri window OR in-page floating overlay in browser)
+const isTauriRuntime = Boolean((window as any).__TAURI_INTERNALS__);
 const petBtn = document.getElementById("btn-pet-toggle")!;
-invoke<boolean>("get_pet_visible")
-  .then((v) => {
-    cachedPetVisible = v;
-    petBtn.classList.toggle("active", v);
-  })
-  .catch(() => {});
+let webPetFrame: HTMLIFrameElement | null = null;
+
+function ensureWebPetOverlay(visible: boolean) {
+  if (isTauriRuntime) return;
+  if (!webPetFrame) {
+    webPetFrame = document.createElement("iframe");
+    webPetFrame.id = "web-pet-overlay";
+    webPetFrame.src = "/pet.html";
+    webPetFrame.title = "OnlyWhen Pet";
+    Object.assign(webPetFrame.style, {
+      position: "fixed",
+      right: "12px",
+      bottom: "12px",
+      width: "116px",
+      height: "116px",
+      border: "0",
+      background: "transparent",
+      zIndex: "90",
+      transition: "width 0.16s ease, height 0.16s ease",
+    });
+    document.body.appendChild(webPetFrame);
+  }
+  webPetFrame.style.display = visible ? "block" : "none";
+}
+
+if (isTauriRuntime) {
+  invoke<boolean>("get_pet_visible")
+    .then((v) => {
+      cachedPetVisible = v;
+      petBtn.classList.toggle("active", v);
+    })
+    .catch(() => {});
+} else {
+  cachedPetVisible = localStorage.getItem("ow_web_pet_visible") !== "0";
+  petBtn.classList.toggle("active", cachedPetVisible);
+  ensureWebPetOverlay(cachedPetVisible);
+}
 
 async function setPetVisible(next: boolean) {
   cachedPetVisible = next;
   petBtn.classList.toggle("active", next);
-  try {
-    await invoke("set_pet_visible", { visible: next });
-  } catch {}
+  if (isTauriRuntime) {
+    try {
+      await invoke("set_pet_visible", { visible: next });
+    } catch {}
+  } else {
+    localStorage.setItem("ow_web_pet_visible", next ? "1" : "0");
+    ensureWebPetOverlay(next);
+  }
   try {
     await api("/api/outputs/toggle", { name: "pet", enabled: next });
   } catch {}
@@ -214,12 +251,19 @@ document.getElementById("btn-refresh")!.addEventListener("click", () => {
   toast("已刷新");
 });
 
-// Listen for toast / refresh notifications from plugin iframes
+// Listen for toast / refresh / in-page pet notifications from iframes
 window.addEventListener("message", (ev) => {
   const data = ev.data;
-  if (data && typeof data === "object" && data.type === "onlywhen:toast") {
+  if (!data || typeof data !== "object") return;
+  if (data.type === "onlywhen:toast") {
     if (data.message) toast(String(data.message));
     if (data.refresh) loadAll();
+  } else if (data.type === "onlywhen:pet-size" && webPetFrame) {
+    webPetFrame.style.width = data.expanded ? "310px" : "116px";
+    webPetFrame.style.height = data.expanded ? "340px" : "116px";
+  } else if (data.type === "onlywhen:open-chat") {
+    activeFeedNav = "chat";
+    switchView("feed");
   }
 });
 

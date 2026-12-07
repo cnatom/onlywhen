@@ -37,6 +37,16 @@ function playState(state: string, durationMs = 3600) {
   }
 }
 
+const isEmbeddedInPage = window.parent && window.parent !== window;
+
+function notifyParentSize() {
+  if (!isEmbeddedInPage) return;
+  const open = bubbleEl.classList.contains("show") || menuEl.classList.contains("open");
+  try {
+    window.parent.postMessage({ type: "onlywhen:pet-size", expanded: open }, "*");
+  } catch {}
+}
+
 function scheduleHide(ttlSec: number) {
   lastTtlSec = Math.max(3, ttlSec);
   if (bubbleTimer) window.clearTimeout(bubbleTimer);
@@ -44,6 +54,7 @@ function scheduleHide(ttlSec: number) {
   bubbleTimer = window.setTimeout(() => {
     if (!bubbleHovered && !petHovered && !inputFocused && !replyInput.value.trim()) {
       bubbleEl.classList.remove("show");
+      notifyParentSize();
     }
   }, lastTtlSec * 1000);
 }
@@ -61,6 +72,7 @@ function showBubble(title: string, text: string, ttlSec = 12, quote?: any, isRea
     quoteBox.classList.remove("show");
   }
   bubbleEl.classList.add("show");
+  notifyParentSize();
   scheduleHide(ttlSec);
 }
 
@@ -89,8 +101,13 @@ replyInput.addEventListener("blur", () => {
 
 document.getElementById("b-close")!.addEventListener("click", () => {
   bubbleEl.classList.remove("show");
+  notifyParentSize();
 });
 document.getElementById("b-expand")!.addEventListener("click", () => {
+  if (isEmbeddedInPage) {
+    window.parent.postMessage({ type: "onlywhen:open-chat" }, "*");
+    return;
+  }
   invoke("show_main_window").catch(() => {});
 });
 
@@ -159,8 +176,12 @@ petBox.addEventListener("click", (e) => {
     return;
   }
   menuEl.classList.toggle("open");
+  notifyParentSize();
 });
-document.addEventListener("click", () => menuEl.classList.remove("open"));
+document.addEventListener("click", () => {
+  menuEl.classList.remove("open");
+  notifyParentSize();
+});
 
 // Menu actions
 document.getElementById("m-chat")!.addEventListener("click", () => {
@@ -170,6 +191,11 @@ document.getElementById("m-chat")!.addEventListener("click", () => {
 });
 document.getElementById("m-open")!.addEventListener("click", () => {
   menuEl.classList.remove("open");
+  notifyParentSize();
+  if (isEmbeddedInPage) {
+    window.parent.postMessage({ type: "onlywhen:open-chat" }, "*");
+    return;
+  }
   invoke("show_main_window").catch(() => {});
 });
 async function switchMode(mode: "silent" | "companion") {
