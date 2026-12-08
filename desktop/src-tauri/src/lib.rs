@@ -116,6 +116,24 @@ fn spawn_embedded_engine(app: &tauri::App) -> Option<Child> {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("Only http/https URLs are allowed".into());
+    }
+    #[cfg(target_os = "macos")]
+    let status = Command::new("open").arg(trimmed).status();
+    #[cfg(target_os = "windows")]
+    let status = Command::new("cmd").args(["/c", "start", "", trimmed]).status();
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let status = Command::new("xdg-open").arg(trimmed).status();
+
+    status
+        .map_err(|e| format!("Failed to launch browser: {e}"))
+        .and_then(|s| if s.success() { Ok(()) } else { Err("Browser launcher exited with error".into()) })
+}
+
+#[tauri::command]
 fn show_main_window(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -318,6 +336,7 @@ pub fn run() {
             applied_delta: (0, 0),
         })))
         .invoke_handler(tauri::generate_handler![
+            open_external_url,
             show_main_window,
             focus_window,
             set_pet_visible,

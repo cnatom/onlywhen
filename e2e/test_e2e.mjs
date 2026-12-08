@@ -522,6 +522,8 @@ async function runVeteranPersona(browser) {
   });
   await page.waitForSelector("#eng-device-auth-box", { state: "visible", timeout: 5000 });
   assert((await page.textContent("#eng-auth-code")).includes("DEMO-8421"), "Device auth code not displayed!");
+  assert((await page.textContent("#eng-auth-url-txt")).includes("https://auth.openai.com/codex/device"), "Auth URL not displayed!");
+  await clickWithAudit(page, page.locator("#eng-btn-open-auth-url"), "Veteran: 复制验证码并打开登录");
   await page.click("#eng-btn-close-auth");
 
   // Refresh models button

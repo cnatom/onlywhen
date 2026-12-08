@@ -2381,6 +2381,39 @@ function renderEnginesView(harData: any) {
   renderEngineDetail(harData);
 }
 
+async function copyText(text: string) {
+  const s = String(text || "");
+  if (!s) return;
+  try {
+    await navigator.clipboard.writeText(s);
+    return;
+  } catch {
+    // Fallback for restricted clipboard contexts
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = s;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  } catch {}
+}
+
+async function openExternalUrl(url: string) {
+  const target = (url || "").trim();
+  if (!target) return;
+  try {
+    await invoke("open_external_url", { url: target });
+    return;
+  } catch {
+    // Non-Tauri browser fallback (e.g. Playwright E2E)
+  }
+  window.open(target, "_blank", "noopener,noreferrer");
+}
+
 const upgradingEngines = new Set<string>();
 const upgradePollers = new Map<string, number>();
 
@@ -2616,11 +2649,12 @@ function renderEngineDetail(harData: any) {
       <!-- Remote Device-Code OAuth panel (Codex) -->
       <div class="form-block" id="eng-device-auth-box" style="display:none;margin:12px 0;padding:14px 16px;border-radius:9px;background:var(--surface-muted);border:1px solid var(--border-strong);">
         <div style="font-size:12.5px;color:var(--ink-2);margin-bottom:8px;" id="eng-auth-hint">请在浏览器打开下方链接并输入一次性验证码：</div>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
           <code id="eng-auth-code" style="font-size:16px;font-weight:600;letter-spacing:0.08em;padding:6px 12px;border-radius:7px;background:var(--bg);border:1px solid var(--border-strong);user-select:text;"></code>
-          <button class="btn sm primary" id="eng-btn-open-auth-url" type="button">复制验证码并打开登录</button>
+          <button class="btn sm primary" id="eng-btn-open-auth-url" data-e2e="engine.open-auth-url" type="button">复制验证码并打开登录</button>
           <button class="btn sm" id="eng-btn-close-auth" type="button" style="margin-left:auto;">关闭</button>
         </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;word-break:break-all;user-select:text;" id="eng-auth-url-txt"></div>
         <div style="font-size:11.5px;color:var(--muted);" id="eng-auth-status-txt">等待浏览器授权完成…</div>
       </div>
 
@@ -2804,11 +2838,15 @@ function renderEngineDetail(harData: any) {
       statusEl.textContent = res.message || "等待浏览器授权完成…";
       box.style.display = "block";
       const authUrl = res.url || "https://auth.openai.com/codex/device";
+      const urlEl = document.getElementById("eng-auth-url-txt");
+      if (urlEl) urlEl.textContent = authUrl;
+      btn.disabled = false;
+      btn.textContent = orig;
       const openBtn = document.getElementById("eng-btn-open-auth-url") as HTMLButtonElement;
       openBtn.onclick = async () => {
         if (res.code) await copyText(res.code);
-        toast("已复制验证码，正在打开浏览器登录…");
-        window.open(authUrl, "_blank");
+        toast("已复制验证码，正在系统浏览器打开登录页…");
+        await openExternalUrl(authUrl);
       };
       let pollId: number | null = null;
       const closeBtn = document.getElementById("eng-btn-close-auth") as HTMLButtonElement;
