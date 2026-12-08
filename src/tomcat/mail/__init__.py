@@ -1,48 +1,15 @@
-"""Mail subsystem: rendering, action tokens, action HTTP server, SMTP/IMAP, guard."""
+"""Mail transport, rendering, watchers, and lazy compatibility exports."""
 
-from tomcat.mail.action_server import execute_action, serve_actions
-from tomcat.mail.actions import ActionTokenService, inject_buttons, parse_actions
-from tomcat.mail.guard import check_health, guard_tick
-from tomcat.mail.render import (
-    email_html,
-    html_document,
-    html_to_text,
-    looks_like_html,
-    markdown_to_html,
-    plain_for_chat,
-    sanitize_html,
-    split_subject,
-    strip_ansi,
-)
-from tomcat.mail.reply import ReplyWatcher, strip_quoted
-from tomcat.mail.sent_followups import extract_commitments, ingest_sent_message
-from tomcat.mail.transport import DeliveryUnknown, MailTransport, MemoryMailTransport, SMTPTransport
-from tomcat.mail.watch import MailWatcher
+from __future__ import annotations
 
-__all__ = [
-    "ActionTokenService",
-    "DeliveryUnknown",
-    "MailTransport",
-    "MailWatcher",
-    "MemoryMailTransport",
-    "ReplyWatcher",
-    "SMTPTransport",
-    "check_health",
-    "email_html",
-    "execute_action",
-    "extract_commitments",
-    "guard_tick",
-    "html_document",
-    "html_to_text",
-    "ingest_sent_message",
-    "inject_buttons",
-    "looks_like_html",
-    "markdown_to_html",
-    "parse_actions",
-    "plain_for_chat",
-    "sanitize_html",
-    "serve_actions",
-    "split_subject",
-    "strip_ansi",
-    "strip_quoted",
-]
+from typing import Any
+
+__all__ = ["execute_action", "serve_actions"]
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("execute_action", "serve_actions"):
+        from tomcat.mail import action_server
+
+        return getattr(action_server, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

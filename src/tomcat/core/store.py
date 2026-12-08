@@ -18,12 +18,14 @@ import hashlib
 import json
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from tomcat.core.models import SENT_FOLLOWUP_SOURCE, SINGLETON_EVENT_KINDS
+
+SCHEMA_VERSION = 1
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS events (
@@ -175,6 +177,13 @@ class Store:
                 db.execute('ALTER TABLE decisions RENAME COLUMN "trigger" TO trigger_kind')
             if "feedback" not in dec_cols:
                 db.execute("ALTER TABLE decisions ADD COLUMN feedback TEXT")
+            cur_ver = int(db.execute("PRAGMA user_version").fetchone()[0])
+            if cur_ver < SCHEMA_VERSION:
+                db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def schema_version(self) -> int:
+        with self.connect() as db:
+            return int(db.execute("PRAGMA user_version").fetchone()[0])
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -199,6 +208,26 @@ class Store:
                 "INSERT OR REPLACE INTO meta VALUES (?,?)",
                 (key, json.dumps(value, ensure_ascii=False)),
             )
+
+    def update_meta(self, key: str, fn: Callable[[Any], Any], *, default: Any = None) -> Any:
+        """Atomically read-modify-write a JSON meta key inside a BEGIN IMMEDIATE transaction."""
+        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+            current = json.loads(row[0]) if row else default
+            updated = fn(current)
+            db.execute(
+                "INSERT OR REPLACE INTO meta VALUES (?,?)",
+                (key, json.dumps(updated, ensure_ascii=False)),
+            )
+            db.execute("COMMIT")
+            return updated
+        except Exception:
+            db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
 
     def delete_meta(self, *keys: str) -> None:
         if not keys:
@@ -405,6 +434,9 @@ class Store:
         with self.connect() as db:
             cur = db.execute("DELETE FROM open_loops WHERE id=?", (key,))
             return cur.rowcount > 0
+
+    def list_open_loops(self, limit: int = 50, *, include_snoozed: bool = True) -> list[dict[str, Any]]:
+        return self.loops(include_snoozed=include_snoozed)[:limit]
 
     def list_closed_loops(self, limit: int = 50) -> list[dict[str, Any]]:
         with self.connect() as db:
