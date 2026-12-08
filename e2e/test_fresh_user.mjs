@@ -35,7 +35,7 @@ async function run() {
   // 1. Verify OpenClaw-style First-Launch Onboarding appears for brand-new user
   await page.waitForSelector("#onboard-overlay", { state: "visible", timeout: 5000 });
   const obText = await page.textContent("#onboard-overlay");
-  assert(obText.includes("在这台电脑上使用") && obText.includes("连接远端电脑或服务器"), "Onboarding choices missing");
+  assert(obText.includes("在这台电脑上使用") && obText.includes("连接其他设备或服务器"), "Onboarding choices missing");
   await page.screenshot({ path: path.join(SHOT_DIR, "01-onboarding.png") });
   await page.click("#ob-btn-local");
   await page.waitForSelector("#onboard-overlay", { state: "hidden" });

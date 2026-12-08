@@ -180,7 +180,7 @@
     <div class="page-head">
       <div>
         <div class="page-title">微信</div>
-        <div class="page-sub">多设备聊天记录解码接入、实时伴聊焦点与外部推送</div>
+        <div class="page-sub">管理已接入的微信账号与当前跟进的会话</div>
       </div>
       <label class="sw" title="启用或停用微信通道">
         <input type="checkbox" id="sw-input">
@@ -191,12 +191,12 @@
     <!-- Active Companion Focus (owned strictly by WeChat plugin) -->
     <div class="kv-row" id="focus-row" style="border-top:1px solid var(--border);">
       <div class="kv-left">
-        <div class="kv-name">当前伴聊焦点</div>
-        <div class="kv-desc" id="focus-desc">实时模式下，你在哪个聊天里发消息，就会自动锁定该会话</div>
+        <div class="kv-name">当前跟进会话</div>
+        <div class="kv-desc" id="focus-desc">实时模式下，你在哪个聊天里发消息，就会自动跟进该会话</div>
       </div>
       <div class="kv-right">
         <span class="pill" id="focus-pill" style="display:none;"></span>
-        <button class="btn sm" id="btn-clear-focus" type="button" style="display:none;">退出焦点</button>
+        <button class="btn sm" id="btn-clear-focus" type="button" style="display:none;">取消跟进</button>
       </div>
     </div>
 
@@ -209,13 +209,13 @@
 
       <!-- One-sentence AI Skill prompt panel (opened by "+ 添加账号") -->
       <div class="panel-box" id="add-skill-panel">
-        <div class="panel-hint">复制下面这句话发给你的 Coding Agent（Claude Code / Codex / OpenCode / Hermes），由 AI 自动完成聊天记录解码与接入：</div>
+        <div class="panel-hint">复制下面这句话发给你的 AI 助手，自动完成聊天记录解码与接入：</div>
         <div class="cmd-box" id="prompt-line"></div>
         <div class="panel-foot">
           <button class="link-btn" id="btn-toggle-skill" type="button">查看 Skill 原文</button>
           <div class="row">
             <button class="btn sm" id="btn-close-add" type="button">收起</button>
-            <button class="btn sm primary" id="btn-copy-prompt" type="button">复制给 Agent</button>
+            <button class="btn sm primary" id="btn-copy-prompt" type="button">复制给 AI 助手</button>
           </div>
         </div>
         <pre class="skill-preview" id="skill-preview"></pre>
@@ -325,7 +325,7 @@
       } else {
         pill.style.display = "none";
         btn.style.display = "none";
-        desc.textContent = "暂无活跃伴聊焦点；你在某个微信聊天发出消息后会自动锁定";
+        desc.textContent = "未锁定会话；你在某个微信聊天发消息后会自动跟进，其他群聊保持安静";
       }
     }
 
@@ -398,7 +398,7 @@
     document.getElementById("btn-copy-prompt").addEventListener("click", () => {
       if (setupPromptText) {
         navigator.clipboard.writeText(setupPromptText);
-        notifyHost("已复制，直接发给你的 Coding Agent 即可");
+        notifyHost("已复制，发给你的 AI 助手即可");
       }
     });
     document.getElementById("btn-toggle-skill").addEventListener("click", async () => {
@@ -434,7 +434,7 @@
 
     document.getElementById("btn-clear-focus").addEventListener("click", async () => {
       renderFocus({}, "silent");
-      notifyHost("已退出当前伴聊焦点");
+      notifyHost("已取消跟进当前会话");
       await fetch("/api/pet/focus", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

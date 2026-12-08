@@ -473,7 +473,7 @@ def make_handler(
                 hosts.append(
                     {
                         "id": f"host:{rid[:8]}",
-                        "name": "远端大脑",
+                        "name": "远程设备",
                         "kind": "relay",
                         "room_id": rid,
                         "secret": str(pairing.get("secret") or ""),
@@ -501,8 +501,9 @@ def make_handler(
             sel = "local"
 
         local_name = "本机"
-        if config is not None and getattr(config.persona, "host_name", ""):
-            local_name = f"本机（{config.persona.host_name}）"
+        host_nm = str(getattr(config.persona, "host_name", "") or "").strip() if config is not None else ""
+        if host_nm and host_nm not in ("本机", "localhost", "127.0.0.1"):
+            local_name = f"本机（{host_nm}）"
         all_hosts: list[dict[str, Any]] = [
             {"id": "local", "name": local_name, "kind": "local", "online": True}
         ]
@@ -2464,7 +2465,7 @@ def make_handler(
                         relay_url = (qs.get("relay") or [relay_url])[0]
                         direct_url = (qs.get("direct") or [direct_url])[0]
                     if not room or not secret:
-                        self._send_json(400, {"ok": False, "error": "配对码格式无效，请粘贴完整的 onlywhen://link?... 配对串"})
+                        self._send_json(400, {"ok": False, "error": "连接码格式无效，请粘贴完整的 onlywhen://link?... 连接码"})
                         return
                     rec = join_pairing(store, room_id=room, secret=secret, relay_url=relay_url, direct_url=direct_url, role="companion")
                     hid = f"host:{room[:8]}"

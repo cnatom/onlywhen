@@ -174,7 +174,7 @@ function renderHostMenu() {
   const hosts: any[] = cachedHosts?.hosts || [{ id: "local", name: "本机", kind: "local", online: true }];
   const activeId = cachedHosts?.active_host_id || "local";
   hostMenuEl.innerHTML = `
-    <div class="host-menu-cap">切换运行后端</div>
+    <div class="host-menu-cap">切换设备</div>
     ${hosts
       .map(
         (h) => `<button class="host-menu-item ${h.id === activeId ? "active" : ""}" data-pick-host="${esc(h.id)}" type="button">
@@ -828,7 +828,7 @@ function renderFeed(overview: any) {
                 <span class="tag">已静默</span>
                 <span class="sig-title">${esc(d.message_subject || d.trigger_kind || "信号")}</span>
               </div>
-              <div class="sig-desc">${esc(d.reason || "无需打扰，已沉淀入记忆")}</div>
+              <div class="sig-desc">${esc(d.reason || "已忽略，无需处理")}</div>
               <div class="sig-detail-meta">触发源：${esc(d.trigger_kind || "signal")}${d.ts_iso ? ` · 时间：${esc(d.ts_iso)}` : ""}</div>
             </div>
           </div>`);
@@ -840,7 +840,7 @@ function renderFeed(overview: any) {
     active: "待处理信号与待办",
     silent: "已静默记录",
     all: "全部信号记录",
-    done: "已完成 / 回收站",
+    done: "已归档",
   };
   const subMap: Record<string, string> = {
     done: "已完成待办与已读信号会暂存于此，可随时恢复或二次确认后彻底删除（单击卡片可展开全貌）",
@@ -958,7 +958,7 @@ function renderFeed(overview: any) {
         }
         renderFeed(cachedOverview);
       }
-      toast("已完成，可在「已完成 / 回收站」中查看或恢复");
+      toast("已归档，可在「已归档」中查看或恢复");
       try {
         await api("/api/loops/close", { id });
       } catch (e: any) {
@@ -1424,7 +1424,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
         <!-- 1. Receive (Inboxes) -->
         <div class="detail-sec" style="margin-top:0;">
           <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;">
-            <span>帮我盯着（收件箱）</span>
+            <span>收件箱（监听）</span>
             <div style="display:flex;align-items:center;gap:10px;">
               <button class="btn sm" id="btn-toggle-add-inbox" type="button">+ 添加收件箱</button>
               <label class="sw" title="收件箱监听总开关">
@@ -1479,7 +1479,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
         <!-- 2. Send (Targets) -->
         <div class="detail-sec">
           <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;">
-            <span>有事发邮件给我（提醒邮箱）</span>
+            <span>提醒邮箱（发送）</span>
             <div style="display:flex;align-items:center;gap:10px;">
               <button class="btn sm" id="btn-toggle-add-target" type="button">+ 添加提醒邮箱</button>
               <label class="sw" title="邮件提醒总开关">
@@ -1902,7 +1902,7 @@ function renderSettingsDetail() {
             <div class="kv-desc">${
               cachedPetMode === "companion"
                 ? "实时模式：实时响应当前活跃会话与重要信号"
-                : "安静模式：仅在高优重要信号到达时浮现，平时不打扰"
+                : "安静模式：仅在有重要消息时提醒，平时不打扰"
             }</div>
           </div>
           <div class="kv-right">
@@ -1932,12 +1932,12 @@ function renderSettingsDetail() {
   const lanUrl = linkInfo.lan_url || "http://127.0.0.1:18790";
   const savedRelay = linkInfo.relay_url || "";
   const skillUrl = linkInfo.remote_skill_url || "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md";
-  const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare E2EE 中继并生成 OnlyWhen 跨设备配对码。`;
-  const aiServerPrompt = `请阅读 ${skillUrl} ，帮我把 OnlyWhen Core 部署到我的远端电脑或 Linux 服务器，并配置好安全连接。`;
+  const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare 加密中继并生成 OnlyWhen 连接码。`;
+  const aiServerPrompt = `请阅读 ${skillUrl} ，帮我把 OnlyWhen 部署到我的远程电脑或 Linux 服务器，并配置好安全连接。`;
   const pairedDesc =
     activeHostId === "local"
-      ? `当前正在使用：${activeHostName}（随时可在右上角下拉切换其他设备）`
-      : `当前正在使用远端后端：${activeHostName}`;
+      ? `当前设备：${activeHostName}（可在右上角随时切换其他设备）`
+      : `当前已连接远程设备：${activeHostName}`;
 
   const savedHostRows = remoteHosts.length
     ? remoteHosts
@@ -1958,7 +1958,7 @@ function renderSettingsDetail() {
           </div>`
         )
         .join("")
-    : `<div class="kv-row"><div class="kv-desc">暂未添加远端设备，在下方粘贴配对码即可保存并随时切换。</div></div>`;
+    : `<div class="kv-row"><div class="kv-desc">暂未添加远程设备，在下方粘贴连接码即可保存并随时切换。</div></div>`;
 
   detail.innerHTML = `
     <div class="detail-page">
@@ -1975,41 +1975,41 @@ function renderSettingsDetail() {
       </div>
 
       <div class="mode-seg" style="margin-bottom:16px;">
-        <button class="mode-opt ${activeLinkSubTab === "init" ? "active" : ""}" data-link-sub="init" type="button">本机作为后端</button>
+        <button class="mode-opt ${activeLinkSubTab === "init" ? "active" : ""}" data-link-sub="init" type="button">共享这台电脑</button>
         <button class="mode-opt ${activeLinkSubTab === "join" ? "active" : ""}" data-link-sub="join" type="button">连接其他设备</button>
-        <button class="mode-opt ${activeLinkSubTab === "direct" ? "active" : ""}" data-link-sub="direct" type="button">服务器直连 / SSH</button>
+        <button class="mode-opt ${activeLinkSubTab === "direct" ? "active" : ""}" data-link-sub="direct" type="button">服务器 / SSH</button>
       </div>
 
       ${
         activeLinkSubTab === "init"
           ? `<div class="form-block" style="border-top:1px solid var(--border);">
-              <div class="hint-box">生成配对码仅用于允许其他设备连接本机，不会覆盖你当前选中的远端设备。</div>
+              <div class="hint-box">生成连接码仅用于允许其他设备访问这台电脑，不会影响你当前选中的远程设备。</div>
               <div>
-                <div class="field-lbl">局域网直连地址（同一 Wi-Fi 免中继）</div>
+                <div class="field-lbl">局域网地址（同一 Wi-Fi 免中继）</div>
                 <div style="display:flex;gap:8px;">
                   <input class="field-in" id="link-lan-url" value="${esc(lanUrl)}" readonly>
                   <button class="btn" id="btn-copy-lan" type="button">复制</button>
                 </div>
               </div>
               <div>
-                <div class="field-lbl">外网访问：填写你自己部署的 E2EE 中继地址（可选）</div>
+                <div class="field-lbl">外网访问：填写你自己部署的加密中继地址（可选）</div>
                 <input class="field-in" id="link-relay-url" value="${esc(savedRelay)}" placeholder="https://onlywhen-relay.<你的域名>.workers.dev">
                 <div class="hint-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
-                  <span>还没有自己的免费中继？复制一句话发给你的 Coding Agent 自动部署：</span>
-                  <button class="btn sm" id="btn-copy-ai-relay" type="button" style="flex-shrink:0;">复制 AI 配置指令</button>
+                  <span>还没有自己的中继？复制指令交给 AI 助手自动部署：</span>
+                  <button class="btn sm" id="btn-copy-ai-relay" type="button" style="flex-shrink:0;">复制 AI 指令</button>
                 </div>
               </div>
               <div style="display:flex;gap:8px;">
-                <input class="field-in" id="link-generated-uri" readonly placeholder="点击下方生成配对码，在另一台设备粘贴即可">
+                <input class="field-in" id="link-generated-uri" readonly placeholder="点击下方生成连接码，在另一台设备粘贴即可">
                 <button class="btn" id="btn-link-copy" type="button">复制</button>
               </div>
               <div style="display:flex;justify-content:flex-end;">
-                <button class="btn primary" id="btn-link-init" type="button">生成配对码</button>
+                <button class="btn primary" id="btn-link-init" type="button">生成连接码</button>
               </div>
             </div>`
           : activeLinkSubTab === "join"
           ? `<div class="detail-sec" style="margin-top:0;">
-              <div class="detail-sec-head">已保存的远端设备</div>
+              <div class="detail-sec-head">已保存的远程设备</div>
               ${savedHostRows}
             </div>
             <div class="detail-sec">
@@ -2018,10 +2018,10 @@ function renderSettingsDetail() {
                 <div class="form-row-2">
                   <div>
                     <div class="field-lbl">设备备注名</div>
-                    <input class="field-in" id="link-join-name" placeholder="如：Windows 大脑 / 公司电脑">
+                    <input class="field-in" id="link-join-name" placeholder="如：Windows 电脑 / 公司电脑">
                   </div>
                   <div>
-                    <div class="field-lbl">配对码</div>
+                    <div class="field-lbl">连接码</div>
                     <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
                   </div>
                 </div>
@@ -2042,12 +2042,12 @@ function renderSettingsDetail() {
                 </div>
               </div>
               <div>
-                <div class="field-lbl">Core 服务地址（HTTPS / Tailscale / SSH 隧道映射端口）</div>
+                <div class="field-lbl">服务器地址（HTTPS / Tailscale / SSH 隧道端口）</div>
                 <input class="field-in" id="srv-url" value="${esc(getServerUrl())}" placeholder="https://onlywhen.example.com 或 http://127.0.0.1:18790">
               </div>
               <div class="hint-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                <span>想把 Core 部署到 Linux 服务器或配置 SSH 隧道？让 AI 一键搞定：</span>
-                <button class="btn sm" id="btn-copy-ai-server" type="button" style="flex-shrink:0;">复制 AI 部署指令</button>
+                <span>需要部署到服务器或配置 SSH 隧道？复制指令交给 AI 助手处理：</span>
+                <button class="btn sm" id="btn-copy-ai-server" type="button" style="flex-shrink:0;">复制 AI 指令</button>
               </div>
               <div style="display:flex;justify-content:flex-end;gap:8px;">
                 <button class="btn" id="btn-reset-conn" type="button">切回本机</button>
@@ -2085,11 +2085,11 @@ function renderSettingsDetail() {
   });
   document.getElementById("btn-copy-ai-relay")?.addEventListener("click", () => {
     navigator.clipboard.writeText(aiRelayPrompt);
-    toast("已复制，直接发给你的 Coding Agent 即可");
+    toast("已复制，发给你的 AI 助手即可");
   });
   document.getElementById("btn-copy-ai-server")?.addEventListener("click", () => {
     navigator.clipboard.writeText(aiServerPrompt);
-    toast("已复制，直接发给你的 Coding Agent 即可");
+    toast("已复制，发给你的 AI 助手即可");
   });
   document.getElementById("btn-link-join")?.addEventListener("click", async () => {
     try {
@@ -2169,7 +2169,7 @@ function renderEnginesView(harData: any) {
 
   sidebar.innerHTML = `
     <div class="md-head">引擎</div>
-    <div class="md-group">已启用 CLI</div>
+    <div class="md-group">已启用</div>
     ${
       visibleList.length
         ? visibleList.map(mkRow).join("")
@@ -2339,7 +2339,7 @@ function renderEngineDetail(harData: any) {
           ? `<div class="kv-row" style="border-top:1px solid var(--border);">
               <div class="kv-left">
                 <div class="kv-name">推理强度</div>
-                <div class="kv-desc">较低档位响应更快，适合日常实时伴聊</div>
+                <div class="kv-desc">较低档位响应更快，适合日常对话</div>
               </div>
               <div class="kv-right">
                 <div class="mode-seg">
