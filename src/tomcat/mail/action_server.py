@@ -124,26 +124,6 @@ def make_handler(
 
         pairing = get_pairing(store)
         if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
-            # Optimistically mirror WeChat account CRUD into local remote_overview cache
-            if cmd in ("wechat_account_save", "wechat_account_delete"):
-                snap = store.get("remote_overview")
-                if isinstance(snap, dict) and isinstance(snap.get("channels"), dict):
-                    wx = snap["channels"].get("wechat")
-                    if isinstance(wx, dict):
-                        accts = [a for a in (wx.get("accounts") or []) if str(a.get("id")) != str(payload.get("id"))]
-                        if cmd == "wechat_account_save":
-                            accts.append(
-                                {
-                                    "id": str(payload.get("id")),
-                                    "label": str(payload.get("label") or payload.get("id")),
-                                    "device": str(payload.get("device") or ""),
-                                    "status": "pending",
-                                    "last_seen_text": "等待消息",
-                                }
-                            )
-                        wx["accounts"] = accts
-                        store.put("remote_overview", snap)
-
             def _send_async() -> None:
                 try:
                     RelayClient(pairing).send_via_relay("events", {"_control": cmd, **payload})
@@ -864,11 +844,21 @@ def make_handler(
             if path.startswith("/api/plugins/"):
                 if not self._require_local():
                     return
+                from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
+
                 parts = path.split("/", 4)
                 if len(parts) < 5 or not parts[4]:
                     self._send_json(404, {"ok": False, "error": "plugin action required"})
                     return
                 pid, action = parts[3], parts[4]
+                pairing = get_pairing(store)
+                if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                    rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "GET", path, timeout=8.0)
+                    if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
+                        rbody = rpc_resp.get("body")
+                        if isinstance(rbody, dict):
+                            self._send_json(200, rbody)
+                            return
                 plug = _find_plugin(pid)
                 handler_fn = getattr(plug, "handle_api", None) if plug is not None else None
                 if not callable(handler_fn):
@@ -1680,7 +1670,7 @@ def make_handler(
                     from tomcat.outputs.pet_out import get_pet_broker
                     from tomcat.relay import RelayClient, get_pairing
 
-                    source = str(body.get("source") or "wechat").strip()
+                    source = str(body.get("source") or "custom").strip()
                     sender = str(body.get("sender") or "").strip()
                     chat = str(body.get("chat") or "").strip()
                     text = str(body.get("text") or "").strip()
@@ -2442,27 +2432,6 @@ def make_handler(
                     finally:
                         _os.environ.pop(tmp_env, None)
                     self._send_json(200, {"ok": bool(smtp_res.get("ok") or imap_res.get("ok")), "smtp": smtp_res, "imap": imap_res})
-                    return
-                if path == "/api/channels/wechat/install":
-                    import shutil as _sh
-                    import subprocess as _sp
-                    import sys as _sys
-
-                    pkg = str(body.get("package") or "").strip()
-                    if not pkg or any(ch in pkg for ch in (";", "&", "|", "`", "$", "\n")):
-                        self._send_json(400, {"ok": False, "error": "请输入有效的插件包名或 Git 仓库地址"})
-                        return
-                    uv_bin = _sh.which("uv")
-                    cmd = (
-                        [uv_bin, "pip", "install", "--python", _sys.executable, pkg]
-                        if uv_bin
-                        else [_sys.executable, "-m", "pip", "install", pkg]
-                    )
-                    proc = _sp.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
-                    self._send_json(
-                        200 if proc.returncode == 0 else 400,
-                        {"ok": proc.returncode == 0, "output": (proc.stdout or proc.stderr or "").strip()[-400:]},
-                    )
                     return
                 if path == "/api/hosts/select":
                     from tomcat.relay import PAIRING_META_KEY
