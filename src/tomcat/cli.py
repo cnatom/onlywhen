@@ -146,12 +146,25 @@ def build_parser() -> argparse.ArgumentParser:
     s_sub.add_parser("uninstall", help="Remove installed OS services")
     s_sub.add_parser("status", help="Show OS service status")
 
-    # plugin (Plugin Marketplace CLI)
-    p_plg = sub.add_parser("plugin", help="List or install built-in and third-party OnlyWhen plugins")
+    # plugin (Plugin Lifecycle, SDK & Dynamic Plugin CLI Dispatch)
+    p_plg = sub.add_parser("plugin", help="Manage OnlyWhen plugins or invoke an installed plugin's CLI")
     plg_sub = p_plg.add_subparsers(dest="plugin_cmd", required=True)
-    plg_sub.add_parser("list", help="List all discovered built-in and third-party plugins")
-    plg_inst = plg_sub.add_parser("install", help="Install a third-party plugin package via uv/pip")
-    plg_inst.add_argument("package", help="PyPI package name or git+https://... URL")
+    plg_sub.add_parser("list", help="List all installed OnlyWhen plugins")
+    plg_inst = plg_sub.add_parser("install", help="Install a plugin by catalog ID, local dir, or github:owner/repo")
+    plg_inst.add_argument("target", help="Catalog ID (e.g. wechat), local plugin directory, or github:owner/repo[@tag]")
+    plg_uninst = plg_sub.add_parser("uninstall", help="Uninstall a plugin cleanly")
+    plg_uninst.add_argument("plugin_id", help="Plugin ID to uninstall")
+    plg_init = plg_sub.add_parser("init", help="Scaffold a new standards-compliant OnlyWhen plugin")
+    plg_init.add_argument("plugin_id", help="Plugin ID (normalized to lowercase hyphen-case)")
+    plg_init.add_argument("--dir", default=".", help="Parent directory where <plugin_id>/ will be created")
+    plg_init.add_argument("--name", default="", help="Human-readable display name")
+    plg_val = plg_sub.add_parser("validate", help="Validate a plugin directory against the OnlyWhen plugin contract")
+    plg_val.add_argument("path", help="Path to plugin directory")
+    plg_val.add_argument("--strict", action="store_true", help="Enable release-grade validation checks")
+    plg_pub = plg_sub.add_parser("publish-info", help="Generate a marketplace.json PR entry with sha256 checksum")
+    plg_pub.add_argument("path", help="Path to plugin directory")
+    plg_pub.add_argument("--repo", default="", help="GitHub repository URL")
+    plg_pub.add_argument("--tag", default="", help="Release git tag (e.g. v0.1.0)")
 
     # doctor
     p_doc = sub.add_parser("doctor", help="Inspect config, DB, plugins, health, and live connectivity")
@@ -161,15 +174,88 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _try_dispatch_dynamic_plugin_cli(argv_list: list[str]) -> int | None:
+    """Handle ``owhen [--home DIR] [--config FILE] plugin <plugin_id> <subcmd> ...`` dynamically."""
+    reserved = {"list", "install", "uninstall", "init", "validate", "publish-info", "-h", "--help"}
+    home_arg: str | None = None
+    cfg_arg: str | None = None
+    idx = 0
+    while idx < len(argv_list):
+        tok = argv_list[idx]
+        if tok == "--home" and idx + 1 < len(argv_list):
+            home_arg = argv_list[idx + 1]
+            idx += 2
+            continue
+        if tok == "--config" and idx + 1 < len(argv_list):
+            cfg_arg = argv_list[idx + 1]
+            idx += 2
+            continue
+        if tok == "plugin" and idx + 1 < len(argv_list):
+            pid = argv_list[idx + 1]
+            if pid in reserved or pid.startswith("-"):
+                return None
+            rest = argv_list[idx + 2 :]
+            cfg = load_config(cfg_arg, home=home_arg)
+            from tomcat.core.store import Store
+            from tomcat.mail.action_server import discover_running_server
+            from tomcat.plugins import (
+                OPTIONAL_CHANNEL_PLUGINS,
+                PRIVATE_SCHEDULER_PLUGINS,
+                discover_plugins,
+                get_installed_plugin_ids,
+            )
+
+            store = Store(cfg.paths.db_path)
+            installed = get_installed_plugin_ids(store)
+            if (pid in OPTIONAL_CHANNEL_PLUGINS or pid in PRIVATE_SCHEDULER_PLUGINS) and pid not in installed:
+                _dump({"ok": False, "error": f"插件「{pid}」尚未安装，请先运行 owhen plugin install {pid}"})
+                return 1
+            plug = next(
+                (p for p in discover_plugins(plugins_dir=cfg.paths.plugins_dir) if getattr(p, "name", "") == pid),
+                None,
+            )
+            if plug is None:
+                _dump({"ok": False, "error": f"未找到已安装插件：{pid}"})
+                return 1
+            reg_fn = getattr(plug, "register_cli", None)
+            if not callable(reg_fn):
+                _dump({"ok": False, "error": f"插件「{pid}」未提供 CLI 子命令"})
+                return 1
+            pp = argparse.ArgumentParser(prog=f"owhen plugin {pid}")
+            psub = pp.add_subparsers(dest="plugin_action", required=True)
+            reg_fn(psub)
+            pargs = pp.parse_args(rest)
+            handler = getattr(pargs, "plugin_handler", None)
+            if not callable(handler):
+                _dump({"ok": False, "error": f"插件「{pid}」子命令未绑定处理器"})
+                return 1
+            ctx = {
+                "config": cfg,
+                "home": cfg.paths.home,
+                "store": store,
+                "server": discover_running_server(cfg.paths.home),
+            }
+            return int(handler(pargs, ctx) or 0)
+        break
+    return None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    dyn_rc = _try_dispatch_dynamic_plugin_cli(raw_argv)
+    if dyn_rc is not None:
+        return dyn_rc
+
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
     if args.cmd == "demo":
         run_demo(port=args.port, open_browser=not args.no_browser)
         return 0
 
     if args.cmd == "init":
-        home = Path(args.home) if args.home else Path.cwd()
+        from tomcat.config import resolve_home
+
+        home = resolve_home(args.home)
         res = run_onboarding(home, non_interactive=args.non_interactive, force=args.force)
         if args.non_interactive:
             _dump(res)
@@ -559,57 +645,89 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.cmd == "plugin":
-        import shutil
-        import subprocess
+        from tomcat.plugins import (
+            OPTIONAL_CHANNEL_PLUGINS,
+            PRIVATE_SCHEDULER_PLUGINS,
+            discover_plugins,
+            get_installed_plugin_ids,
+        )
+        from tomcat.plugins.catalog import install_marketplace_plugin, uninstall_marketplace_plugin
+        from tomcat.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
 
         if args.plugin_cmd == "list":
+            installed_ids = get_installed_plugin_ids(orch.store)
             items = [
                 {
                     "name": "email",
                     "directions": ["INPUT", "OUTPUT"],
                     "tier": "OFFICIAL",
+                    "installed": True,
+                    "uninstallable": False,
                     "input_enabled": bool(cfg.mail.imap_host and cfg.mail.imap_user),
                     "output_enabled": orch.switchboard.is_enabled("email"),
                 },
-                {
-                    "name": "wechat",
-                    "directions": ["INPUT", "OUTPUT"],
-                    "tier": "3RD-PARTY",
-                    "input_enabled": bool(cfg.plugins.get("wechat", {}).get("enabled", False)),
-                    "output_enabled": orch.switchboard.is_enabled("weixin"),
-                },
             ]
-            # Also include any installed third-party entry-point plugins
-            builtin_private = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert", "wechat"}
-            for p in orch.plugins:
-                if p.name not in builtin_private:
-                    items.append(
-                        {
-                            "name": p.name,
-                            "directions": ["INPUT"],
-                            "tier": "3RD-PARTY",
-                            "input_enabled": p.is_enabled(cfg.plugins.get(p.name, {})),
-                            "output_enabled": False,
-                        }
-                    )
+            for p in discover_plugins(plugins_dir=cfg.paths.plugins_dir):
+                if (p.name in OPTIONAL_CHANNEL_PLUGINS or p.name in PRIVATE_SCHEDULER_PLUGINS) and p.name not in installed_ids:
+                    continue
+                items.append(
+                    {
+                        "name": p.name,
+                        "label": getattr(p, "label", p.name),
+                        "directions": list(getattr(p, "directions", ("INPUT",))),
+                        "tier": getattr(p, "tier", "COMMUNITY"),
+                        "installed": True,
+                        "uninstallable": True,
+                        "input_enabled": p.is_enabled(cfg.plugins.get(p.name, {})),
+                    }
+                )
             _dump({"ok": True, "plugins": items})
             return 0
         if args.plugin_cmd == "install":
-            uv_bin = shutil.which("uv")
-            cmd = (
-                [uv_bin, "pip", "install", "--python", sys.executable, args.package]
-                if uv_bin
-                else [sys.executable, "-m", "pip", "install", args.package]
+            target = str(args.target or "").strip()
+            is_pkg_or_path = (
+                target.startswith(("github:", "https://", "http://", "./", "../", "/", "~"))
+                or Path(target).expanduser().is_dir()
             )
-            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
-            _dump(
-                {
-                    "ok": proc.returncode == 0,
-                    "package": args.package,
-                    "output": (proc.stdout or proc.stderr).strip()[-600:],
-                }
+            code, resp = install_marketplace_plugin(
+                "" if is_pkg_or_path else target,
+                package=target if is_pkg_or_path else "",
+                store=orch.store,
+                plugins_dir=cfg.paths.plugins_dir,
             )
-            return 0 if proc.returncode == 0 else 1
+            _dump(resp)
+            return 0 if code == 200 else 1
+        if args.plugin_cmd == "uninstall":
+            pid = str(args.plugin_id or "").strip()
+            plug = next(
+                (p for p in discover_plugins(plugins_dir=cfg.paths.plugins_dir) if getattr(p, "name", "") == pid),
+                None,
+            )
+            code, resp = uninstall_marketplace_plugin(
+                pid, store=orch.store, plugins_dir=cfg.paths.plugins_dir, plugin_instance=plug
+            )
+            _dump(resp)
+            return 0 if code == 200 else 1
+        if args.plugin_cmd == "init":
+            try:
+                created = scaffold_plugin(args.plugin_id, Path(args.dir), display_name=args.name)
+                _dump({"ok": True, "path": str(created), "id": created.name})
+                return 0
+            except Exception as exc:
+                _dump({"ok": False, "error": str(exc)})
+                return 1
+        if args.plugin_cmd == "validate":
+            ok, errors, manifest = validate_plugin_dir(Path(args.path), strict=bool(args.strict))
+            _dump({"ok": ok, "id": manifest.get("id", ""), "errors": errors})
+            return 0 if ok else 1
+        if args.plugin_cmd == "publish-info":
+            try:
+                info = build_publish_info(Path(args.path), repo=args.repo, tag=args.tag)
+                _dump({"ok": True, "entry": info})
+                return 0
+            except Exception as exc:
+                _dump({"ok": False, "error": str(exc)})
+                return 1
 
     if args.cmd == "doctor":
         out = run_doctor(

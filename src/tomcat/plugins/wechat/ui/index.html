@@ -63,10 +63,7 @@
       font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    .page {
-      max-width: 680px;
-      padding: 26px 32px 44px;
-    }
+    .page { max-width: 680px; padding: 26px 32px 44px; }
     .page-head {
       display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
       margin-bottom: 22px;
@@ -101,11 +98,11 @@
     }
 
     .panel-box {
-      display: none; margin: 12px 0 4px; padding: 13px 14px; border-radius: 9px;
+      display: none; margin: 12px 0 4px; padding: 14px 16px; border-radius: 9px;
       background: var(--surface-muted); border: 1px solid var(--border-strong);
     }
     .panel-box.open { display: block; }
-    .panel-hint { font-size: 12px; color: var(--ink-2); margin-bottom: 9px; }
+    .panel-hint { font-size: 12.5px; color: var(--ink-2); margin-bottom: 9px; }
     .cmd-box {
       background: var(--bg); color: var(--ink);
       border: 1px solid var(--border-strong); border-radius: 7px;
@@ -116,22 +113,7 @@
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       margin-top: 10px;
     }
-    .link-btn {
-      border: 0; background: transparent; color: var(--muted); font-size: 11.5px;
-      cursor: pointer; padding: 2px 0; text-decoration: underline;
-    }
-    .link-btn:hover { color: var(--ink); }
 
-    .skill-preview {
-      display: none; margin-top: 10px; max-height: 220px; overflow-y: auto;
-      background: var(--bg); color: var(--ink-2);
-      border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px;
-      font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
-      white-space: pre-wrap; user-select: text;
-    }
-    .skill-preview.open { display: block; }
-
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .in {
       width: 100%; background: var(--bg); color: var(--ink);
       border: 1px solid var(--border-strong); border-radius: 6px;
@@ -141,14 +123,14 @@
 
     .btn {
       border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink-2);
-      padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 500;
+      padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500;
       cursor: pointer; white-space: nowrap; transition: background 0.12s, color 0.12s;
     }
-    .btn:hover { background: var(--surface-muted); color: var(--ink); }
+    .btn:hover:not(:disabled) { background: var(--surface-muted); color: var(--ink); }
+    .btn:disabled { opacity: 0.55; cursor: wait; }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn.primary:hover { opacity: 0.9; }
+    .btn.primary:hover:not(:disabled) { opacity: 0.9; }
     .btn.danger { color: var(--red); border-color: transparent; background: var(--red-soft); }
-    .btn.danger:hover { opacity: 0.85; }
     .btn.sm { padding: 3px 9px; font-size: 11.5px; }
 
     .sw { position: relative; display: inline-block; width: 34px; height: 19px; flex-shrink: 0; }
@@ -164,15 +146,20 @@
     }
     .sw input:checked + .sw-track { background: var(--green); }
     .sw input:checked + .sw-track::before { transform: translateX(15px); }
+    .sw input:disabled + .sw-track { opacity: 0.5; cursor: wait; }
 
     .row { display: flex; gap: 8px; align-items: center; }
-    .empty { font-size: 12px; color: var(--muted); padding: 14px 0; border-bottom: 1px solid var(--border); }
-    .probe { margin-top: 8px; font-size: 11.5px; color: var(--muted); white-space: pre-wrap; }
-    .probe.ok { color: var(--green); }
-    .probe.err { color: var(--red); }
-
-    details { margin-top: 22px; }
-    summary { font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+    .empty-card {
+      margin-top: 12px; padding: 16px; border-radius: 10px;
+      background: var(--surface-muted); border: 1px solid var(--border);
+    }
+    .empty-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .empty-desc { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .foot-bar {
+      margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .foot-hint { font-size: 12px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -188,8 +175,7 @@
       </label>
     </div>
 
-    <!-- Active Companion Focus (owned strictly by WeChat plugin) -->
-    <div class="kv-row" id="focus-row" style="border-top:1px solid var(--border);">
+    <div class="kv-row" id="focus-row" style="border-top:1px solid var(--border);display:none;">
       <div class="kv-left">
         <div class="kv-name">当前跟进会话</div>
         <div class="kv-desc" id="focus-desc">实时模式下，你在哪个聊天里发消息，就会自动跟进该会话</div>
@@ -200,20 +186,20 @@
       </div>
     </div>
 
-    <!-- Accounts & AI-Native Add Account -->
     <div class="sec">
       <div class="sec-head">
         <span class="sec-title">已接入微信账号</span>
-        <button class="btn sm primary" id="btn-add-acct" type="button">+ 添加账号</button>
+        <button class="btn sm primary" id="btn-add-acct" type="button" style="display:none;">+ 添加账号</button>
       </div>
 
-      <!-- One-sentence AI Skill prompt panel (opened by "+ 添加账号") -->
+      <!-- One-sentence AI Skill prompt panel (auto-shown when 0 accounts, toggled when >= 1) -->
       <div class="panel-box" id="add-skill-panel">
-        <div class="panel-hint">复制下面这句话发给你的 AI 助手，自动完成接入：</div>
+        <div class="panel-hint">复制下面这句话发给你的 AI 助手，完成后账号会自动出现在这里：</div>
         <div class="cmd-box" id="prompt-line"></div>
-        <div class="panel-foot" style="justify-content:flex-end;">
-          <div class="row">
-            <button class="btn sm" id="btn-close-add" type="button">收起</button>
+        <div class="panel-foot">
+          <button class="btn sm" id="btn-recheck" type="button" style="display:none;">重新检测</button>
+          <div class="row" style="margin-left:auto;">
+            <button class="btn sm" id="btn-close-add" type="button" style="display:none;">收起</button>
             <button class="btn sm primary" id="btn-copy-prompt" type="button">复制给 AI 助手</button>
           </div>
         </div>
@@ -221,27 +207,29 @@
 
       <div id="accounts"></div>
 
-      <!-- Lightweight rename/device editor ONLY for already-connected accounts -->
+      <!-- Single-field rename panel ONLY for already-connected accounts -->
       <div class="panel-box" id="acct-editor">
-        <div class="panel-hint" id="ed-title">编辑账号显示信息</div>
+        <div class="panel-hint" id="ed-title">重命名账号</div>
         <input type="hidden" id="ed-id">
-        <div class="grid2">
-          <input class="in" id="ed-label" placeholder="名称（如 工作号）">
-          <input class="in" id="ed-device" placeholder="设备（如 mac）">
-        </div>
+        <input class="in" id="ed-label" placeholder="输入显示名称（如 工作号、个人号）">
         <div class="row" style="justify-content:flex-end;margin-top:8px;">
           <button class="btn sm" id="btn-ed-cancel" type="button">取消</button>
           <button class="btn sm primary" id="btn-ed-save" type="button">保存</button>
         </div>
       </div>
     </div>
+
+    <div class="foot-bar">
+      <span class="foot-hint">卸载后，OnlyWhen 将不再显示微信相关界面</span>
+      <button class="btn sm danger" id="btn-uninstall-wechat" type="button">卸载微信插件</button>
+    </div>
   </div>
 
   <script>
     let accountsCache = [];
     let setupPromptText = "";
+    let pollTimer = null;
 
-    // Suppress default WebView context menu on non-text areas
     document.addEventListener("contextmenu", (e) => {
       const t = e.target;
       if (t && t.closest && t.closest("input, textarea, [contenteditable='true']")) return;
@@ -274,17 +262,18 @@
     function openRenameEditor(acct) {
       document.getElementById("add-skill-panel").classList.remove("open");
       document.getElementById("ed-id").value = acct.id || "";
-      document.getElementById("ed-title").textContent = `编辑账号（${acct.id}）`;
+      document.getElementById("ed-title").textContent = `重命名「${acct.label || acct.id}」`;
       document.getElementById("ed-label").value = acct.label || "";
-      document.getElementById("ed-device").value = acct.device || "";
       document.getElementById("acct-editor").classList.add("open");
       document.getElementById("ed-label").focus();
     }
 
     function renderFocus(focus, petMode) {
+      const row = document.getElementById("focus-row");
       const pill = document.getElementById("focus-pill");
       const btn = document.getElementById("btn-clear-focus");
       const desc = document.getElementById("focus-desc");
+      row.style.display = accountsCache.length ? "flex" : "none";
       const fc = focus && focus.focus_chat ? focus.focus_chat : "";
       const fa = focus && focus.focus_account ? focus.focus_account : "";
       if (fc) {
@@ -297,57 +286,97 @@
       } else {
         pill.style.display = "none";
         btn.style.display = "none";
-        desc.textContent = "未锁定会话；你在某个微信聊天发消息后会自动跟进，其他群聊保持安静";
+        desc.textContent = "你在某个微信聊天发消息后会自动跟进，其他群聊保持安静";
       }
     }
 
     function renderAccounts() {
       const el = document.getElementById("accounts");
       const swWrap = document.getElementById("sw-input-wrap");
-      if (swWrap) swWrap.style.display = accountsCache.length ? "inline-block" : "none";
-      if (!accountsCache.length) {
-        el.innerHTML = `<div class="empty">暂未接入微信账号</div>`;
+      const addBtn = document.getElementById("btn-add-acct");
+      const panel = document.getElementById("add-skill-panel");
+      const closeBtn = document.getElementById("btn-close-add");
+      const hasAccts = accountsCache.length > 0;
+
+      if (swWrap) swWrap.style.display = hasAccts ? "inline-block" : "none";
+      if (addBtn) addBtn.style.display = hasAccts ? "inline-block" : "none";
+      if (closeBtn) closeBtn.style.display = hasAccts ? "inline-block" : "none";
+
+      if (!hasAccts) {
+        // Zero-click empty state: show the one-sentence AI instruction panel immediately
+        panel.classList.add("open");
+        el.innerHTML = "";
         return;
       }
+
       el.innerHTML = accountsCache.map(a => {
         const cls = a.status === "online" ? "online" : a.status === "idle" ? "idle" : "";
-        const meta = [a.device || "未指定设备", a.last_seen_text || a.status || ""].filter(Boolean).join(" · ");
+        const enabled = a.enabled !== false;
+        const meta = [a.device || "", a.last_seen_text || (enabled ? "已连接" : "已暂停")].filter(Boolean).join(" · ");
         return `<div class="kv-row">
           <div class="kv-left">
             <div class="kv-name">
-              <span class="dot ${cls}"></span>
+              <span class="dot ${enabled ? cls : ""}"></span>
               <span>${esc(a.label || a.id)}</span>
             </div>
             <div class="kv-desc">${esc(meta)}</div>
           </div>
           <div class="kv-right">
-            <button class="btn sm" data-edit="${esc(a.id)}" type="button">编辑</button>
-            <button class="btn sm danger" data-del="${esc(a.id)}" type="button">删除</button>
+            <label class="sw" title="开启或暂停该账号">
+              <input type="checkbox" data-toggle="${esc(a.id)}" ${enabled ? "checked" : ""}>
+              <span class="sw-track"></span>
+            </label>
+            <button class="btn sm" data-rename="${esc(a.id)}" type="button">重命名</button>
+            <button class="btn sm danger" data-del="${esc(a.id)}" type="button">移除</button>
           </div>
         </div>`;
       }).join("");
-      el.querySelectorAll("[data-edit]").forEach(b =>
+
+      el.querySelectorAll("[data-toggle]").forEach(inp =>
+        inp.addEventListener("change", async (ev) => {
+          const id = inp.dataset.toggle;
+          const item = accountsCache.find(x => x.id === id);
+          const nextEn = ev.target.checked;
+          inp.disabled = true;
+          try {
+            await fetch("/api/plugins/wechat/accounts/save", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id, label: item ? item.label : id, enabled: nextEn })
+            });
+            notifyHost(nextEn ? "已启用该微信账号" : "已暂停该微信账号", true);
+            await load();
+          } catch {
+            ev.target.checked = !nextEn;
+          } finally {
+            inp.disabled = false;
+          }
+        })
+      );
+
+      el.querySelectorAll("[data-rename]").forEach(b =>
         b.addEventListener("click", () => {
-          const item = accountsCache.find(x => x.id === b.dataset.edit);
+          const item = accountsCache.find(x => x.id === b.dataset.rename);
           if (item) openRenameEditor(item);
         })
       );
+
       el.querySelectorAll("[data-del]").forEach(b =>
         b.addEventListener("click", async () => {
           const id = b.dataset.del;
           b.disabled = true;
-          b.textContent = "删除中…";
+          b.textContent = "移除中…";
           try {
             await fetch("/api/plugins/wechat/accounts/delete", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ id })
             });
-            notifyHost("已删除账号", true);
+            notifyHost("已移除账号", true);
             await load();
           } catch {
             b.disabled = false;
-            b.textContent = "删除";
+            b.textContent = "移除";
           }
         })
       );
@@ -359,12 +388,33 @@
       setupPromptText = data.setup_prompt || "";
       document.getElementById("prompt-line").textContent = setupPromptText;
       document.getElementById("sw-input").checked = Boolean(data.input_enabled);
+      const prevCount = accountsCache.length;
       accountsCache = data.accounts || [];
-      renderFocus(data.focus || {}, data.pet_mode || "silent");
+      if (prevCount === 0 && accountsCache.length > 0) {
+        document.getElementById("add-skill-panel").classList.remove("open");
+      }
       renderAccounts();
+      renderFocus(data.focus || {}, data.pet_mode || "silent");
     }
 
-    // "+ 添加账号" toggles the one-sentence AI Skill prompt panel
+    function startWaitPoll() {
+      if (pollTimer) clearInterval(pollTimer);
+      let ticks = 0;
+      pollTimer = setInterval(async () => {
+        ticks += 1;
+        if (ticks > 30) { clearInterval(pollTimer); pollTimer = null; return; }
+        const before = accountsCache.length;
+        try {
+          await load();
+          if (accountsCache.length > before) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            notifyHost("检测到新接入的微信账号", true);
+          }
+        } catch {}
+      }, 4000);
+    }
+
     document.getElementById("btn-add-acct").addEventListener("click", () => {
       document.getElementById("acct-editor").classList.remove("open");
       document.getElementById("add-skill-panel").classList.toggle("open");
@@ -372,35 +422,65 @@
     document.getElementById("btn-close-add").addEventListener("click", () => {
       document.getElementById("add-skill-panel").classList.remove("open");
     });
-    document.getElementById("btn-copy-prompt").addEventListener("click", () => {
+    document.getElementById("btn-copy-prompt").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
       if (setupPromptText) {
-        navigator.clipboard.writeText(setupPromptText);
+        try { await navigator.clipboard.writeText(setupPromptText); } catch {}
+        btn.textContent = "已复制";
+        document.getElementById("btn-recheck").style.display = "inline-block";
         notifyHost("已复制，发给你的 AI 助手即可");
+        startWaitPoll();
+        setTimeout(() => { btn.textContent = "复制给 AI 助手"; }, 1800);
+      }
+    });
+    document.getElementById("btn-recheck").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "检测中…";
+      try {
+        const before = accountsCache.length;
+        await load();
+        notifyHost(accountsCache.length > before ? "已检测到新接入的微信账号" : "暂未检测到新账号，请在 AI 助手中完成接入", accountsCache.length > before);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "重新检测";
       }
     });
 
     document.getElementById("sw-input").addEventListener("change", async (ev) => {
-      const enabled = ev.target.checked;
-      notifyHost(enabled ? "已开启微信监听" : "已暂停微信监听", true);
+      const inp = ev.target;
+      const enabled = inp.checked;
+      inp.disabled = true;
       try {
         await fetch("/api/inputs/toggle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: "wechat", enabled })
         });
+        notifyHost(enabled ? "已开启微信监听" : "已暂停微信监听", true);
       } catch {
-        ev.target.checked = !enabled;
+        inp.checked = !enabled;
+      } finally {
+        inp.disabled = false;
       }
     });
 
-    document.getElementById("btn-clear-focus").addEventListener("click", async () => {
-      renderFocus({}, "silent");
-      notifyHost("已取消跟进当前会话");
-      await fetch("/api/pet/focus", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat: "", paused: false })
-      });
+    document.getElementById("btn-clear-focus").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "取消中…";
+      try {
+        await fetch("/api/pet/focus", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat: "", paused: false })
+        });
+        renderFocus({}, "silent");
+        notifyHost("已取消跟进当前会话");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "取消跟进";
+      }
     });
 
     document.getElementById("btn-ed-cancel").addEventListener("click", () => {
@@ -410,7 +490,6 @@
       const btn = ev.currentTarget;
       const id = document.getElementById("ed-id").value.trim();
       const label = document.getElementById("ed-label").value.trim() || id;
-      const device = document.getElementById("ed-device").value.trim();
       if (!id) return;
       btn.disabled = true;
       btn.textContent = "保存中…";
@@ -418,14 +497,34 @@
         await fetch("/api/plugins/wechat/accounts/save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, label, device })
+          body: JSON.stringify({ id, label })
         });
         document.getElementById("acct-editor").classList.remove("open");
-        notifyHost("已保存修改", true);
+        notifyHost("已重命名账号", true);
         await load();
       } finally {
         btn.disabled = false;
         btn.textContent = "保存";
+      }
+    });
+
+    document.getElementById("btn-uninstall-wechat").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "卸载中…";
+      try {
+        const res = await fetch("/api/plugins/marketplace/uninstall", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: "wechat" })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "卸载失败");
+        notifyHost("已卸载微信插件", true);
+      } catch (e) {
+        notifyHost(e.message || "卸载失败");
+        btn.disabled = false;
+        btn.textContent = "卸载微信插件";
       }
     });
 

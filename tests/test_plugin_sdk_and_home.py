@@ -1,0 +1,92 @@
+"""Tests for unified ~/.onlywhen home, plugin isolation/uninstall, dynamic plugin CLI, and SDK."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from tomcat.cli import main as cli_main
+from tomcat.config import load_config, resolve_home
+from tomcat.core.store import Store
+from tomcat.plugins.catalog import install_marketplace_plugin, list_marketplace, uninstall_marketplace_plugin
+from tomcat.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
+
+
+def test_resolve_home_defaults_to_dot_onlywhen(monkeypatch) -> None:
+    monkeypatch.delenv("ONLYWHEN_HOME", raising=False)
+    monkeypatch.delenv("TOMCAT_HOME", raising=False)
+    assert resolve_home() == (Path.home() / ".onlywhen").resolve()
+
+
+def test_modern_db_path_uses_userdata(tmp_path: Path) -> None:
+    cfg = load_config(home=tmp_path)
+    assert cfg.paths.db_path == tmp_path / "userdata" / "onlywhen.sqlite3"
+    assert cfg.paths.plugins_dir == tmp_path / "plugins"
+    assert cfg.paths.runtime_file == tmp_path / "runtime.json"
+
+
+def test_wechat_uninstalled_by_default_and_full_lifecycle(tmp_path: Path, capsys) -> None:
+    cfg = load_config(home=tmp_path)
+    store = Store(cfg.paths.db_path)
+
+    # 1. Default Day-0: wechat is NOT installed
+    mkt = list_marketplace(installed_ids=set(), enabled_ids=set())
+    wx = next(x for x in mkt if x["id"] == "wechat")
+    assert wx["installed"] is False
+    assert wx["uninstallable"] is True
+
+    # Dynamic CLI rejects uninstalled plugin
+    rc = cli_main(["--home", str(tmp_path), "plugin", "wechat", "doctor"])
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is False
+
+    # 2. Install wechat -> dynamic CLI works (doctor / register / verify)
+    rc = cli_main(["--home", str(tmp_path), "plugin", "install", "wechat"])
+    assert rc == 0
+    capsys.readouterr()
+
+    rc = cli_main(["--home", str(tmp_path), "plugin", "wechat", "register", "--id", "work", "--label", "工作号"])
+    assert rc == 0
+    capsys.readouterr()
+
+    rc = cli_main(["--home", str(tmp_path), "plugin", "wechat", "verify", "--account", "work"])
+    assert rc == 0
+    ver = json.loads(capsys.readouterr().out)
+    assert ver["ok"] is True
+    assert ver["account"]["label"] == "工作号"
+
+    # 3. Uninstall wechat -> CLI disappears again
+    rc = cli_main(["--home", str(tmp_path), "plugin", "uninstall", "wechat"])
+    assert rc == 0
+    capsys.readouterr()
+
+    rc = cli_main(["--home", str(tmp_path), "plugin", "wechat", "doctor"])
+    assert rc == 1
+    assert store.get("installed_plugins") == []
+
+
+def test_plugin_sdk_scaffold_validate_install_publish_uninstall(tmp_path: Path) -> None:
+    work = tmp_path / "dev"
+    work.mkdir()
+    created = scaffold_plugin("Feishu Bot", work, display_name="飞书")
+    assert created.name == "feishu-bot"
+
+    ok, errors, manifest = validate_plugin_dir(created, strict=True)
+    assert ok, errors
+    assert manifest["id"] == "feishu-bot"
+
+    pub = build_publish_info(created, repo="https://github.com/demo/onlywhen-plugin-feishu", tag="v0.1.0")
+    assert pub["id"] == "feishu-bot"
+    assert len(pub["source"]["sha256"]) == 64
+
+    home = tmp_path / "home"
+    cfg = load_config(home=home)
+    store = Store(cfg.paths.db_path)
+    code, resp = install_marketplace_plugin("", package=str(created), store=store, plugins_dir=cfg.paths.plugins_dir)
+    assert code == 200 and resp["ok"]
+    assert (cfg.paths.plugins_dir / "feishu-bot" / "plugin.json").is_file()
+
+    code, resp = uninstall_marketplace_plugin("feishu-bot", store=store, plugins_dir=cfg.paths.plugins_dir)
+    assert code == 200 and resp["ok"]
+    assert not (cfg.paths.plugins_dir / "feishu-bot").exists()

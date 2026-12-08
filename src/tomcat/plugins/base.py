@@ -76,4 +76,5 @@ def plugin_metadata(
         "ui_url": f"/plugins/{name}/ui/" if ui_dir is not None else "",
         "accounts": accounts,
         "enabled": enabled,
+        "uninstallable": name != "email",
     }

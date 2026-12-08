@@ -70,9 +70,15 @@ async function clickWithAudit(page, locator, label, opts = {}) {
   let stuckDisabled = false;
   if (!allowRemoved) {
     const checkTarget = inputLocator || locator;
-    const exists = (await checkTarget.count().catch(() => 0)) > 0;
-    if (exists && !opts.expectDisabledAfter) {
+    for (let i = 0; i < 12; i++) {
+      const exists = (await checkTarget.count().catch(() => 0)) > 0;
+      if (!exists || opts.expectDisabledAfter) {
+        stuckDisabled = false;
+        break;
+      }
       stuckDisabled = await checkTarget.isDisabled({ timeout: 200 }).catch(() => false);
+      if (!stuckDisabled) break;
+      await sleep(200);
     }
   }
 
@@ -171,22 +177,32 @@ async function runFreshPersona(browser) {
   assert((await page.locator("#em-sw-out").count()) === 1, "Target master switch should appear after adding first target");
   console.log("  ✓ Email pre-check, domain auto-detect, and add target loading verified");
 
-  // 4. WeChat plugin UI (0 accounts -> switch hidden, no developer forms) & Marketplace (no search noise for 2 plugins)
-  await page.click('[data-ch-id="wechat"]');
-  const wxFrame = page.frameLocator("iframe.md-plugin-frame");
-  await wxFrame.locator("#btn-add-acct").waitFor({ state: "visible", timeout: 5000 });
-  assert(!(await wxFrame.locator("#sw-input-wrap").isVisible()), "WeChat master switch must be hidden when 0 accounts");
-  assert((await wxFrame.locator("#ingest-url").count()) === 0, "Ingest URL box must be removed");
-  await wxFrame.locator("#btn-add-acct").click();
-  await wxFrame.locator("#add-skill-panel.open").waitFor({ state: "visible", timeout: 3000 });
-  await wxFrame.locator("#btn-close-add").click();
-  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-04-wechat.png") });
-
+  // 4. Strict plugin isolation: Day-0 fresh user has NO WeChat installed by default; install -> inspect -> uninstall cleanly
+  assert((await page.locator('[data-ch-id="wechat"]').count()) === 0, "WeChat must be uninstalled by default for fresh users");
   await page.click("#btn-open-marketplace");
   await page.waitForSelector("#ch-detail .mkt-grid");
   assert((await page.locator("#mkt-search-in").count()) === 0, "Search bar should be hidden when <= 4 plugins");
   await page.screenshot({ path: path.join(SHOT_DIR, "fresh-05-marketplace.png") });
-  console.log("  ✓ WeChat 0-account pre-check & uncluttered Marketplace verified");
+  await clickWithAudit(page, page.locator('[data-mkt-install="wechat"]'), "Fresh: 安装微信插件", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForSelector('[data-ch-id="wechat"]', { timeout: 5000 });
+  await page.click('[data-ch-id="wechat"]');
+  const wxFrame = page.frameLocator("iframe.md-plugin-frame");
+  await wxFrame.locator("#add-skill-panel.open").waitFor({ state: "visible", timeout: 5000 });
+  assert(!(await wxFrame.locator("#sw-input-wrap").isVisible()), "WeChat master switch must be hidden when 0 accounts");
+  assert((await wxFrame.locator("#ingest-url").count()) === 0, "Ingest URL box must be removed");
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-04-wechat.png") });
+  // Uninstall from marketplace and verify zero residue in sidebar
+  await page.click("#btn-open-marketplace");
+  await page.waitForSelector('[data-mkt-uninstall="wechat"]');
+  await clickWithAudit(page, page.locator('[data-mkt-uninstall="wechat"]'), "Fresh: 卸载微信插件", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForFunction(() => !document.querySelector('[data-ch-id="wechat"]'), { timeout: 5000 });
+  console.log("  ✓ Day-0 default-uninstalled WeChat, install -> zero-click AI prompt -> uninstall lifecycle verified");
 
   // 5. Engines -> Engine Directory (no raw pip/npm install commands, refresh loading state)
   await page.click('[data-tab="brain"]');
@@ -324,15 +340,16 @@ async function runVeteranPersona(browser) {
   await page.waitForSelector("#em-preview-frame[src]");
   console.log("  ✓ Email toggle, 504 rollback, delete loading & preview verified");
 
-  // 4. WeChat veteran account edit flow inside iframe
+  // 4. WeChat veteran account rename-only flow inside iframe (no device input!)
   await page.click('[data-ch-id="wechat"]');
   const wxFrame = page.frameLocator("iframe.md-plugin-frame");
   await wxFrame.locator("#sw-input-wrap").waitFor({ state: "visible", timeout: 5000 });
-  await wxFrame.locator('[data-edit="wx_work_demo"]').click();
+  assert((await wxFrame.locator("#ed-device").count()) === 0, "WeChat rename editor must not have a device input");
+  await wxFrame.locator('[data-rename="wx_work_demo"]').click();
   await wxFrame.locator("#ed-label").fill("工作微信");
   await wxFrame.locator("#btn-ed-save").click();
   await wxFrame.locator("#acct-editor").waitFor({ state: "hidden", timeout: 5000 });
-  console.log("  ✓ WeChat veteran switch visibility & account edit verified");
+  console.log("  ✓ WeChat veteran switch visibility & rename-only account flow verified");
 
   // 5. Settings: General (Dark Mode!) + Desktop Pet + Connections (verify toast cleared on tab switch!)
   await page.click("#btn-settings");

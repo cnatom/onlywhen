@@ -22,11 +22,16 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    # 2. Seed SQLite store with signals, loops, multi-inbox email, WeChat account, pet chat, and ready relay
-    state_dir = home / ".state"
-    state_dir.mkdir(parents=True, exist_ok=True)
-    store = Store(state_dir / "tomcat.sqlite3")
+    # 2. Seed SQLite store using unified config path (<home>/userdata/onlywhen.sqlite3)
+    from tomcat.config import load_config
+
+    cfg = load_config(home=home)
+    cfg.paths.db_path.parent.mkdir(parents=True, exist_ok=True)
+    store = Store(cfg.paths.db_path)
     now = time.time()
+
+    # Veteran user has explicitly installed the optional WeChat plugin
+    store.put("installed_plugins", ["wechat"])
 
     store.put(
         "email_inboxes",

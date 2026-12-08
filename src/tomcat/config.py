@@ -20,9 +20,26 @@ def parse_tz(offset_hours: float = 8.0) -> dt.timezone:
     return dt.timezone(dt.timedelta(hours=offset_hours))
 
 
+DEFAULT_ONLYWHEN_HOME = Path.home() / ".onlywhen"
+
+
+def resolve_home(home: str | Path | None = None) -> Path:
+    """Resolve the unified OnlyWhen home directory (T3 Code convention).
+
+    Priority: explicit ``--home`` > ``ONLYWHEN_HOME`` > ``TOMCAT_HOME`` > ``~/.onlywhen``.
+    """
+    raw = home or os.environ.get("ONLYWHEN_HOME") or os.environ.get("TOMCAT_HOME")
+    if raw:
+        return Path(raw).expanduser().resolve()
+    return (Path.home() / ".onlywhen").resolve()
+
+
 @dataclass(frozen=True)
 class PathsConfig:
     home: Path
+    userdata_dir: Path
+    plugins_dir: Path
+    runtime_file: Path
     state_dir: Path
     db_path: Path
     memory_dir: Path
@@ -32,13 +49,24 @@ class PathsConfig:
     @classmethod
     def from_home(cls, home: Path, overrides: dict[str, Any] | None = None) -> PathsConfig:
         ov = overrides or {}
+        userdata_dir = Path(ov.get("userdata_dir") or (home / "userdata")).expanduser()
+        plugins_dir = Path(ov.get("plugins_dir") or (home / "plugins")).expanduser()
+        runtime_file = Path(ov.get("runtime_file") or (home / "runtime.json")).expanduser()
         state_dir = Path(ov.get("state_dir") or (home / ".state")).expanduser()
-        db_path = Path(ov.get("db_path") or (state_dir / "tomcat.sqlite3")).expanduser()
+        if ov.get("db_path"):
+            db_path = Path(ov["db_path"]).expanduser()
+        else:
+            modern_db = userdata_dir / "onlywhen.sqlite3"
+            legacy_db = state_dir / "tomcat.sqlite3"
+            db_path = legacy_db if (not modern_db.exists() and legacy_db.is_file()) else modern_db
         memory_dir = Path(ov.get("memory_dir") or (home / "memories")).expanduser()
         log_dir = Path(ov.get("log_dir") or (home / "logs")).expanduser()
-        log_file = Path(ov.get("log_file") or (log_dir / "tomcat.log")).expanduser()
+        log_file = Path(ov.get("log_file") or (log_dir / "onlywhen.log")).expanduser()
         return cls(
             home=home,
+            userdata_dir=userdata_dir,
+            plugins_dir=plugins_dir,
+            runtime_file=runtime_file,
             state_dir=state_dir,
             db_path=db_path,
             memory_dir=memory_dir,
@@ -265,20 +293,19 @@ def _filter_fields(dc_cls: type, data: dict[str, Any]) -> dict[str, Any]:
 
 def load_config(config_path: str | Path | None = None, *, home: str | Path | None = None) -> Config:
     """Load Config from a TOML file (optional) and environment variables."""
-    resolved_home = Path(
-        home or os.environ.get("ONLYWHEN_HOME") or os.environ.get("TOMCAT_HOME") or Path.cwd()
-    ).expanduser().resolve()
+    resolved_home = resolve_home(home)
 
     _load_dotenv(resolved_home / ".env")
 
     env_cfg = os.environ.get("ONLYWHEN_CONFIG") or os.environ.get("TOMCAT_CONFIG")
-    cfg_file = (
-        Path(config_path).expanduser()
-        if config_path
-        else Path(env_cfg).expanduser()
-        if env_cfg
-        else resolved_home / "config" / "config.toml"
-    )
+    if config_path:
+        cfg_file = Path(config_path).expanduser()
+    elif env_cfg:
+        cfg_file = Path(env_cfg).expanduser()
+    else:
+        modern_cfg = resolved_home / "config.toml"
+        legacy_cfg = resolved_home / "config" / "config.toml"
+        cfg_file = legacy_cfg if (not modern_cfg.is_file() and legacy_cfg.is_file()) else modern_cfg
 
     raw: dict[str, Any] = {}
     if cfg_file.is_file():

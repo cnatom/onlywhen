@@ -163,7 +163,7 @@ def test_plugin_cli_list_and_marketplace_registry(tmp_path: Path, capsys) -> Non
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] is True
     names = {p["name"] for p in out["plugins"]}
-    assert names == {"email", "wechat"}
+    assert names == {"email"}
     for item in out["plugins"]:
         assert item["directions"] == ["INPUT", "OUTPUT"]
 

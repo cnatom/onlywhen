@@ -1203,8 +1203,12 @@ async function renderMarketplace(detail: HTMLElement) {
           <div class="kv-right">
             ${
               p.installed
-                ? `<button class="btn primary" id="mkt-btn-open-installed" type="button">打开配置</button>`
-                : `<button class="btn primary" id="mkt-btn-do-install" type="button">一键安装</button>`
+                ? `${
+                    p.uninstallable !== false
+                      ? `<button class="btn danger" id="mkt-btn-do-uninstall" type="button">卸载</button>`
+                      : ""
+                  }<button class="btn primary" id="mkt-btn-open-installed" type="button">打开配置</button>`
+                : `<button class="btn primary" id="mkt-btn-do-install" type="button">安装</button>`
             }
           </div>
         </div>
@@ -1239,7 +1243,11 @@ async function renderMarketplace(detail: HTMLElement) {
       selectedMarketPluginId = "";
       if (cachedOutsData) renderChannelsView(cachedOutsData);
     });
-    document.getElementById("mkt-btn-do-install")?.addEventListener("click", async () => {
+    document.getElementById("mkt-btn-do-install")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      const orig = btn.textContent || "安装";
+      btn.disabled = true;
+      btn.textContent = "安装中…";
       try {
         const res = await api("/api/plugins/marketplace/install", { id: p.id });
         p.installed = true;
@@ -1251,6 +1259,27 @@ async function renderMarketplace(detail: HTMLElement) {
         if (cachedOutsData) renderChannelsView(cachedOutsData);
       } catch (e: any) {
         toast(e.message);
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+    document.getElementById("mkt-btn-do-uninstall")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      const orig = btn.textContent || "卸载";
+      btn.disabled = true;
+      btn.textContent = "卸载中…";
+      try {
+        const res = await api("/api/plugins/marketplace/uninstall", { id: p.id });
+        p.installed = false;
+        toast(res.message || `已卸载「${p.name}」`);
+        marketplaceCache = null;
+        if (activeChannelId === p.id) activeChannelId = "email";
+        await loadAll();
+        renderMarketplace(detail);
+      } catch (e: any) {
+        toast(e.message);
+        btn.disabled = false;
+        btn.textContent = orig;
       }
     });
     return;
@@ -1284,7 +1313,14 @@ async function renderMarketplace(detail: HTMLElement) {
             </div>
             ${
               p.installed
-                ? `<span class="tag ok">已安装</span>`
+                ? `<div style="display:flex;align-items:center;gap:6px;">
+                    <span class="tag ok">已安装</span>
+                    ${
+                      p.uninstallable !== false
+                        ? `<button class="btn sm danger" data-mkt-uninstall="${esc(p.id)}" type="button">卸载</button>`
+                        : ""
+                    }
+                  </div>`
                 : `<button class="btn sm primary" data-mkt-install="${esc(p.id)}" type="button">安装</button>`
             }
           </div>
@@ -1318,10 +1354,14 @@ async function renderMarketplace(detail: HTMLElement) {
       <div class="mkt-grid">${cardsHtml}</div>
 
       <details style="margin-top:24px;">
-        <summary style="font-size:12px;color:var(--muted);cursor:pointer;user-select:none;">安装自定义插件</summary>
+        <summary style="font-size:12px;color:var(--muted);cursor:pointer;user-select:none;">从 GitHub 或本地安装 / 创建自定义插件</summary>
         <div style="display:flex;gap:8px;margin-top:10px;">
-          <input class="field-in" id="mkt-custom-pkg" placeholder="输入插件包名或 Git 仓库地址">
+          <input class="field-in" id="mkt-custom-pkg" placeholder="粘贴 github:owner/repo 或本地插件目录路径">
           <button class="btn" id="mkt-btn-custom-install" type="button">安装</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+          <span style="font-size:12px;color:var(--muted);">想按统一规范开发自己的通道插件？交给 AI 助手按官方契约生成。</span>
+          <button class="btn sm" id="mkt-btn-create-plugin" type="button">复制创建指令</button>
         </div>
       </details>
     </div>
@@ -1339,11 +1379,39 @@ async function renderMarketplace(detail: HTMLElement) {
   );
   detail.querySelectorAll<HTMLElement>("[data-mkt-open]").forEach((card) =>
     card.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("[data-mkt-install]")) return;
+      if ((e.target as HTMLElement).closest("[data-mkt-install], [data-mkt-uninstall]")) return;
       selectedMarketPluginId = card.dataset.mktOpen || "";
       renderMarketplace(detail);
     })
   );
+  detail.querySelectorAll<HTMLButtonElement>("[data-mkt-uninstall]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const pid = btn.dataset.mktUninstall || "";
+      btn.textContent = "卸载中…";
+      btn.disabled = true;
+      try {
+        const res = await api("/api/plugins/marketplace/uninstall", { id: pid });
+        toast(res.message || "已卸载插件");
+        marketplaceCache = null;
+        if (activeChannelId === pid) activeChannelId = "email";
+        await loadAll();
+        renderMarketplace(detail);
+      } catch (e: any) {
+        toast(e.message);
+        btn.textContent = "卸载";
+        btn.disabled = false;
+      }
+    })
+  );
+  document.getElementById("mkt-btn-create-plugin")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const prompt = "请阅读 https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/plugin-creator/SKILL.md ，帮我按 OnlyWhen 插件规范创建一个新插件。";
+    await copyText(prompt);
+    const orig = btn.textContent || "复制创建指令";
+    btn.textContent = "已复制";
+    toast("已复制插件创建指令，粘贴给你的 AI 助手即可");
+    setTimeout(() => { btn.textContent = orig; }, 1800);
+  });
   detail.querySelectorAll<HTMLButtonElement>("[data-mkt-install]").forEach((btn) =>
     btn.addEventListener("click", async () => {
       const pid = btn.dataset.mktInstall || "";

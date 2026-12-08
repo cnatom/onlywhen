@@ -23,7 +23,6 @@ from tomcat.agent.prompts import (
     build_digest_prompt,
     build_nap_prompt,
     build_proactive_prompt,
-    build_wechat_patrol_prompt,
 )
 from tomcat.agent.runner import ModelRunner
 from tomcat.config import Config
@@ -169,8 +168,15 @@ class Judge:
             return build_nap_prompt(p)
         if "cert" in kinds:
             return build_cert_prompt(p)
-        if "wechat" in kinds:
-            return build_wechat_patrol_prompt(p)
+        from tomcat.plugins import discover_plugins
+
+        for plug in discover_plugins(plugins_dir=self.config.paths.plugins_dir):
+            if plug.name in kinds:
+                hint_fn = getattr(plug, "judge_prompt_hint", None)
+                if callable(hint_fn):
+                    hint = hint_fn(p)
+                    if hint:
+                        return str(hint)
         return build_proactive_prompt(p)
 
     def _system_prompt(self, events: list[dict[str, Any]]) -> str:

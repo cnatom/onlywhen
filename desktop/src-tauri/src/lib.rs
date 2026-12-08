@@ -96,7 +96,7 @@ fn spawn_embedded_engine(app: &tauri::App) -> Option<Child> {
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
-        .or_else(|| app.path().app_data_dir().ok())?;
+        .or_else(|| app.path().home_dir().ok().map(|h| h.join(".onlywhen")))?;
     let _ = std::fs::create_dir_all(&home_dir);
 
     let mut cmd = Command::new(&bin);

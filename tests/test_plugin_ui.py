@@ -39,7 +39,7 @@ def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:
     assert data["local_skill_url"] == "/plugins/wechat/skill.md"
     skill_text = plug.get_skill_path().read_text(encoding="utf-8")
     assert "解码" in skill_text
-    assert "/api/events/ingest" in skill_text
+    assert "owhen plugin wechat ingest" in skill_text
     assert data["accounts"][0]["label"] == "工作号"
 
     # Account CRUD via plugin API

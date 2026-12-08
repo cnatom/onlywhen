@@ -6,7 +6,9 @@ import datetime as dt
 import html
 import json
 import logging
+import os
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -216,8 +218,37 @@ def make_handler(
             items.append(decision_id)
             store.put("purged_decisions", items[-500:])
 
-    def _find_plugin(plugin_id: str) -> Any | None:
-        for p in (plugins or ()):
+    def _plugins_dir() -> Path | None:
+        return (home / "plugins") if home is not None else None
+
+    def _all_plugins() -> list[Any]:
+        from tomcat.plugins.sdk import discover_user_plugins
+
+        items: list[Any] = list(plugins or ())
+        seen = {getattr(p, "name", "") for p in items}
+        for up in discover_user_plugins(_plugins_dir()):
+            name = getattr(up, "name", "")
+            if name and name not in seen:
+                items.append(up)
+                seen.add(name)
+        return items
+
+    def _installed_plugin_ids() -> set[str]:
+        from tomcat.plugins import get_installed_plugin_ids
+
+        return get_installed_plugin_ids(store)
+
+    def _is_plugin_installed(plugin_id: str) -> bool:
+        from tomcat.plugins import OPTIONAL_CHANNEL_PLUGINS, PRIVATE_SCHEDULER_PLUGINS
+
+        if plugin_id in OPTIONAL_CHANNEL_PLUGINS or plugin_id in PRIVATE_SCHEDULER_PLUGINS:
+            return plugin_id in _installed_plugin_ids()
+        return True
+
+    def _find_plugin(plugin_id: str, *, require_installed: bool = True) -> Any | None:
+        if require_installed and not _is_plugin_installed(plugin_id):
+            return None
+        for p in _all_plugins():
             if getattr(p, "name", "") == plugin_id:
                 return p
         return None
@@ -587,7 +618,6 @@ def make_handler(
 
     def _build_local_channels() -> dict[str, Any]:
         from tomcat.config import load_config
-        from tomcat.plugins.wechat import build_wechat_setup_prompt, list_wechat_accounts
 
         cfg_obj = load_config(home=home) if home else config
         mcfg = cfg_obj.mail if cfg_obj is not None else None
@@ -644,15 +674,9 @@ def make_handler(
             for x in targets
         ]
 
-        wx_cfg = cfg_obj.plugins.get("wechat", {}) if cfg_obj is not None else {}
-        wx_accounts = list_wechat_accounts(store, wx_cfg)
-        for a in wx_accounts:
-            if not a.get("device") and host_label:
-                a["device"] = host_label
-        wx_prompt = build_wechat_setup_prompt(ingest_url, accounts=wx_accounts)
         html_cfg = store.get("html_digest_config")
         html_max = int(html_cfg.get("max_items") or 200) if isinstance(html_cfg, dict) else 200
-        return {
+        result: dict[str, Any] = {
             "email": {
                 "config_mode": "form",
                 "configured": bool(inboxes or targets),
@@ -669,14 +693,19 @@ def make_handler(
                 "max_items": html_max,
                 "preview_url": "/api/outputs/html/preview",
             },
-            "wechat": {
-                "config_mode": "prompt",
-                "ingest_url": ingest_url,
-                "configured": bool(wx_cfg.get("enabled", False) or wx_accounts),
-                "accounts": wx_accounts,
-                "setup_prompt": wx_prompt,
-            },
         }
+        for p in _all_plugins():
+            pname = getattr(p, "name", "")
+            if not pname or not _is_plugin_installed(pname):
+                continue
+            summary_fn = getattr(p, "get_channel_summary", None)
+            if callable(summary_fn):
+                p_cfg = cfg_obj.plugins.get(pname, {}) if cfg_obj is not None else {}
+                try:
+                    result[pname] = summary_fn(store, p_cfg, ingest_url=ingest_url, host_label=host_label)
+                except Exception:
+                    continue
+        return result
 
     class ActionHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -798,12 +827,8 @@ def make_handler(
                     return
                 from tomcat.plugins.catalog import list_marketplace
 
-                raw_inst = store.get("installed_plugins")
-                inst_set = {str(x) for x in raw_inst} if isinstance(raw_inst, list) else set()
-                inst_set.update({"email", "wechat"})
-                for p in (plugins or ()):
-                    if getattr(p, "name", "") not in {"rss_digest", "github_inbox", "github_trending", "wangda", "cert"}:
-                        inst_set.add(p.name)
+                inst_set = _installed_plugin_ids()
+                inst_set.add("email")
                 in_ov = store.get("input_switches")
                 in_map = in_ov if isinstance(in_ov, dict) else {}
                 en_set = {k for k, v in in_map.items() if v}
@@ -989,12 +1014,10 @@ def make_handler(
                         "enabled": bool(in_map["email"]) if "email" in in_map else email_in_default,
                     },
                 ]
-                private_builtins = {"rss_digest", "github_inbox", "github_trending", "wangda", "cert"}
-                raw_inst = store.get("installed_plugins")
-                installed_extra = {str(x) for x in raw_inst} if isinstance(raw_inst, list) else set()
+                installed_extra = _installed_plugin_ids()
                 seen_names = {"email"}
-                for p in (plugins or ()):
-                    if p.name in private_builtins and p.name not in installed_extra:
+                for p in _all_plugins():
+                    if not _is_plugin_installed(p.name):
                         continue
                     seen_names.add(p.name)
                     p_cfg = config.plugins.get(p.name, {}) if config is not None else {}
@@ -1122,7 +1145,6 @@ def make_handler(
             if path == "/api/channels/config":
                 if not self._require_local():
                     return
-                from tomcat.plugins.wechat import build_wechat_setup_prompt
                 from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
 
                 pairing = get_pairing(store)
@@ -1135,43 +1157,39 @@ def make_handler(
                     if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
                         rbody = rpc_resp.get("body")
                         if isinstance(rbody, dict) and rbody.get("ok"):
-                            remote_ch = {"email": rbody.get("email"), "wechat": rbody.get("wechat")}
+                            remote_ch = {k: v for k, v in rbody.items() if k not in ("ok", "mail_presets", "link")}
                     if remote_ch is None:
                         remote_snap = store.get("remote_overview")
                         remote_ch = remote_snap.get("channels") if isinstance(remote_snap, dict) else None
                 eff_email = (remote_ch.get("email") if isinstance(remote_ch, dict) and remote_ch.get("email") else local_ch["email"])
-                eff_wx = dict(remote_ch.get("wechat") if isinstance(remote_ch, dict) and remote_ch.get("wechat") else local_ch["wechat"])
-                # Always keep local ingest URL on Companion so local Mac agents can push directly
-                eff_wx["ingest_url"] = local_ch["wechat"]["ingest_url"]
-                eff_wx["setup_prompt"] = build_wechat_setup_prompt(
-                    eff_wx["ingest_url"], accounts=eff_wx.get("accounts") or []
-                )
-                self._send_json(
-                    200,
-                    {
-                        "ok": True,
-                        "mail_presets": MAIL_PRESETS,
-                        "email": eff_email,
-                        "html_digest": local_ch.get("html_digest") or {"max_items": 200, "preview_url": "/api/outputs/html/preview"},
-                        "wechat": eff_wx,
-                        "link": {
-                            "paired": bool(pairing),
-                            "role": pairing.get("role") if pairing else "",
-                            "relay_url": pairing.get("relay_url") if pairing else "",
-                            "direct_url": pairing.get("direct_url") if pairing else "",
-                            "room_id": pairing.get("room_id") if pairing else "",
-                            "lan_url": __import__("tomcat.relay", fromlist=["detect_lan_url"]).detect_lan_url(
-                                config.mail.action_port if config else 18790
-                            ),
-                            "remote_skill_url": "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md",
-                        },
+                resp_payload: dict[str, Any] = {
+                    "ok": True,
+                    "mail_presets": MAIL_PRESETS,
+                    "email": eff_email,
+                    "html_digest": local_ch.get("html_digest") or {"max_items": 200, "preview_url": "/api/outputs/html/preview"},
+                    "link": {
+                        "paired": bool(pairing),
+                        "role": pairing.get("role") if pairing else "",
+                        "relay_url": pairing.get("relay_url") if pairing else "",
+                        "direct_url": pairing.get("direct_url") if pairing else "",
+                        "room_id": pairing.get("room_id") if pairing else "",
+                        "lan_url": __import__("tomcat.relay", fromlist=["detect_lan_url"]).detect_lan_url(
+                            config.mail.action_port if config else 18790
+                        ),
+                        "remote_skill_url": "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md",
                     },
-                )
+                }
+                for pname, pval in local_ch.items():
+                    if pname in ("email", "html_digest"):
+                        continue
+                    rval = remote_ch.get(pname) if isinstance(remote_ch, dict) else None
+                    resp_payload[pname] = dict(rval) if isinstance(rval, dict) else pval
+                self._send_json(200, resp_payload)
                 return
             if path == "/api/setup/presets":
                 if not self._require_local():
                     return
-                configured = bool(home and (home / "config" / "config.toml").is_file())
+                configured = bool(home and ((home / "config.toml").is_file() or (home / "config" / "config.toml").is_file()))
                 self._send_json(
                     200,
                     {
@@ -1330,7 +1348,19 @@ def make_handler(
 
                     pid = str(body.get("id") or "").strip()
                     pkg = str(body.get("package") or "").strip()
-                    code, resp = install_marketplace_plugin(pid, package=pkg, store=store)
+                    code, resp = install_marketplace_plugin(
+                        pid, package=pkg, store=store, plugins_dir=_plugins_dir()
+                    )
+                    self._send_json(code, resp)
+                    return
+                if path == "/api/plugins/marketplace/uninstall":
+                    from tomcat.plugins.catalog import uninstall_marketplace_plugin
+
+                    pid = str(body.get("id") or "").strip()
+                    plug = _find_plugin(pid, require_installed=False)
+                    code, resp = uninstall_marketplace_plugin(
+                        pid, store=store, plugins_dir=_plugins_dir(), plugin_instance=plug
+                    )
                     self._send_json(code, resp)
                     return
                 if path.startswith("/api/plugins/"):
@@ -1589,16 +1619,13 @@ def make_handler(
                         "active_chat": str(body.get("active_chat") or "").strip(),
                         "urgent": bool(body.get("urgent")),
                     }
-                    if source == "wechat":
-                        from tomcat.plugins.wechat import record_wechat_account_seen
-
-                        record_wechat_account_seen(
-                            store,
-                            account_id=account or "default",
-                            label=account_label,
-                            device=device,
-                            now=now_ts,
-                        )
+                    src_plug = _find_plugin(source)
+                    on_ingest = getattr(src_plug, "on_event_ingest", None) if src_plug is not None else None
+                    if callable(on_ingest):
+                        try:
+                            on_ingest(payload, store=store, now=now_ts)
+                        except Exception:
+                            pass
 
                     pairing = get_pairing(store)
                     if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
@@ -2570,6 +2597,49 @@ def make_handler(
 
 class _ReusableHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
+    _runtime_file: Path | None = None
+
+    def server_close(self) -> None:
+        rf = getattr(self, "_runtime_file", None)
+        if rf is not None:
+            try:
+                if rf.is_file():
+                    data = json.loads(rf.read_text(encoding="utf-8"))
+                    if data.get("pid") == os.getpid():
+                        rf.unlink(missing_ok=True)
+            except Exception:
+                pass
+        super().server_close()
+
+
+def discover_running_server(home: Path | None = None) -> dict[str, Any] | None:
+    """Discover a live OnlyWhen action-server from ``<home>/runtime.json`` (or fallback 18790 for default home)."""
+    from tomcat.config import DEFAULT_ONLYWHEN_HOME, resolve_home
+
+    h = resolve_home(home)
+    candidates: list[dict[str, Any]] = []
+    rf = h / "runtime.json"
+    if rf.is_file():
+        try:
+            data = json.loads(rf.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("base_url"):
+                candidates.append(data)
+        except Exception:
+            pass
+    if h == DEFAULT_ONLYWHEN_HOME.resolve():
+        candidates.append({"base_url": "http://127.0.0.1:18790", "port": 18790, "host": "127.0.0.1"})
+    for cand in candidates:
+        base = str(cand.get("base_url") or "").rstrip("/")
+        if not base:
+            continue
+        try:
+            req = urllib.request.Request(f"{base}/health", method="GET")
+            with urllib.request.urlopen(req, timeout=1.5) as resp:
+                if resp.status == 200:
+                    return {**cand, "base_url": base}
+        except Exception:
+            continue
+    return None
 
 
 def serve_actions(
@@ -2605,4 +2675,28 @@ def serve_actions(
         config=config,
         logger=logger,
     )
-    return _ReusableHTTPServer((host, port), handler)
+    srv = _ReusableHTTPServer((host, port), handler)
+    if home is not None:
+        try:
+            actual_port = int(srv.server_address[1])
+            rf = Path(home) / "runtime.json"
+            rf.parent.mkdir(parents=True, exist_ok=True)
+            rf.write_text(
+                json.dumps(
+                    {
+                        "pid": os.getpid(),
+                        "host": host,
+                        "port": actual_port,
+                        "base_url": f"http://127.0.0.1:{actual_port}",
+                        "home": str(Path(home).resolve()),
+                        "started_at": int(time.time()),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            srv._runtime_file = rf
+        except Exception:
+            pass
+    return srv

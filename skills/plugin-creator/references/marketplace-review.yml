@@ -1,0 +1,36 @@
+# Reference GitHub Actions workflow for the independent cnatom/onlywhen-plugins registry repo.
+name: Plugin Marketplace Gate
+
+on:
+  pull_request:
+    paths:
+      - "marketplace.json"
+      - "plugins/**"
+
+jobs:
+  validate-plugins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install OnlyWhen validator
+        run: pip install git+https://github.com/cnatom/onlywhen.git
+      - name: Validate marketplace.json & plugin packages
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, sys
+          from pathlib import Path
+
+          data = json.loads(Path("marketplace.json").read_text(encoding="utf-8"))
+          assert isinstance(data.get("plugins"), list), "marketplace.json missing plugins[]"
+          for entry in data["plugins"]:
+              pid = entry["id"]
+              local_dir = Path("plugins") / pid
+              if local_dir.is_dir():
+                  rc = subprocess.call(["owhen", "plugin", "validate", str(local_dir), "--strict"])
+                  if rc != 0:
+                      sys.exit(rc)
+          print("All marketplace plugins passed strict validation.")
+          PY

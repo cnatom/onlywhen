@@ -48,6 +48,7 @@ def upsert_wechat_account(
     account_id: str,
     label: str = "",
     device: str = "",
+    enabled: bool | None = None,
 ) -> dict[str, Any]:
     """Create or update a WeChat account entry and un-hide it if previously deleted."""
     aid = account_id.strip()
@@ -60,6 +61,7 @@ def upsert_wechat_account(
         "id": aid,
         "label": label.strip() or prev.get("label") or aid,
         "device": device.strip() or prev.get("device") or "",
+        "enabled": prev.get("enabled", True) if enabled is None else bool(enabled),
         "last_seen": float(prev.get("last_seen") or 0.0),
         "count": int(prev.get("count") or 0),
     }
@@ -272,9 +274,16 @@ class WeChatPlugin:
             aid = str(body.get("id") or "").strip()
             label = str(body.get("label") or "").strip()
             device = str(body.get("device") or "").strip()
+            enabled = body.get("enabled")
             if not aid:
-                return 400, {"ok": False, "error": "请填写账号标识（如 work / personal）"}
-            entry = upsert_wechat_account(ctx["store"], account_id=aid, label=label, device=device)
+                return 400, {"ok": False, "error": "缺少账号标识"}
+            entry = upsert_wechat_account(
+                ctx["store"],
+                account_id=aid,
+                label=label,
+                device=device,
+                enabled=None if enabled is None else bool(enabled),
+            )
             relay_fn = ctx.get("relay_control")
             if callable(relay_fn):
                 relay_fn("wechat_account_save", {"id": aid, "label": entry["label"], "device": entry["device"]})
@@ -369,3 +378,179 @@ class WeChatPlugin:
 
     def render(self, events: list[dict[str, Any]]) -> tuple[str, str] | None:
         return None  # Routed through Judge
+
+    def on_event_ingest(self, payload: dict[str, Any], *, store: Store, now: float) -> None:
+        record_wechat_account_seen(
+            store,
+            account_id=str(payload.get("account") or "default"),
+            label=str(payload.get("account_label") or ""),
+            device=str(payload.get("device") or ""),
+            now=now,
+        )
+
+    def judge_prompt_hint(self, persona: Any) -> str:
+        from tomcat.agent.prompts import build_wechat_patrol_prompt
+
+        return build_wechat_patrol_prompt(persona)
+
+    def get_channel_summary(
+        self,
+        store: Store,
+        plugin_cfg: dict[str, Any],
+        *,
+        ingest_url: str = "",
+        host_label: str = "",
+    ) -> dict[str, Any]:
+        accounts = list_wechat_accounts(store, plugin_cfg)
+        for a in accounts:
+            if not a.get("device") and host_label:
+                a["device"] = host_label
+        return {
+            "config_mode": "prompt",
+            "ingest_url": ingest_url,
+            "configured": bool(plugin_cfg.get("enabled", False) or accounts),
+            "accounts": accounts,
+            "setup_prompt": build_wechat_setup_prompt(ingest_url, accounts=accounts),
+        }
+
+    def register_cli(self, subparsers: Any) -> None:
+        p_doc = subparsers.add_parser("doctor", help="Inspect OS, WeChat data dirs, decoders, and registered accounts")
+        p_doc.set_defaults(plugin_handler=self._cli_doctor)
+
+        p_reg = subparsers.add_parser("register", help="Register or rename a WeChat account directly in OnlyWhen")
+        p_reg.add_argument("--id", required=True, help="Account ID (e.g. work, personal)")
+        p_reg.add_argument("--label", default="", help="Display name (e.g. 工作号)")
+        p_reg.add_argument("--device", default="", help="Device label (auto-detected if omitted)")
+        p_reg.set_defaults(plugin_handler=self._cli_register)
+
+        p_ing = subparsers.add_parser("ingest", help="Push a decoded incremental WeChat message into OnlyWhen")
+        p_ing.add_argument("--account", required=True, help="Account ID")
+        p_ing.add_argument("--label", default="", help="Account display name")
+        p_ing.add_argument("--device", default="", help="Device label")
+        p_ing.add_argument("--chat", required=True, help="Chat or group name")
+        p_ing.add_argument("--sender", required=True, help="Sender display name")
+        p_ing.add_argument("--text", required=True, help="Decoded UTF-8 message text")
+        p_ing.add_argument("--self", dest="is_self", action="store_true", help="Message sent by current user")
+        p_ing.set_defaults(plugin_handler=self._cli_ingest)
+
+        p_ver = subparsers.add_parser("verify", help="Verify an account is registered and reachable without fake signals")
+        p_ver.add_argument("--account", required=True, help="Account ID to verify")
+        p_ver.set_defaults(plugin_handler=self._cli_verify)
+
+    def _cli_doctor(self, args: Any, ctx: dict[str, Any]) -> int:
+        import json as _json
+        import platform as _plat
+
+        del args
+        sys_name = _plat.system().lower()
+        wechat_dirs: list[str] = []
+        if sys_name == "darwin":
+            cands = [
+                Path.home() / "Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support/com.tencent.xinWeChat",
+                Path.home() / "Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files",
+            ]
+        elif sys_name == "windows":
+            cands = [Path.home() / "Documents/WeChat Files", Path.home() / "Documents/xwechat_files"]
+        else:
+            cands = []
+        for c in cands:
+            if c.exists():
+                wechat_dirs.append(str(c))
+        decoders = {name: bool(shutil.which(name)) for name in ("chatlog", "weflow", "wxdump")}
+        accounts = list_wechat_accounts(ctx["store"], ctx["config"].plugins.get("wechat", {}))
+        print(
+            _json.dumps(
+                {
+                    "ok": True,
+                    "os": sys_name,
+                    "host": _plat.node(),
+                    "server": ctx.get("server"),
+                    "wechat_dirs": wechat_dirs,
+                    "decoders": decoders,
+                    "accounts": accounts,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    def _cli_register(self, args: Any, ctx: dict[str, Any]) -> int:
+        import json as _json
+        import platform as _plat
+        import urllib.request as _ur
+
+        aid = str(args.id).strip()
+        label = str(args.label or aid).strip()
+        device = str(args.device or _plat.node() or _plat.system()).strip()
+        srv = ctx.get("server")
+        if isinstance(srv, dict) and srv.get("base_url"):
+            url = f"{srv['base_url'].rstrip('/')}/api/plugins/wechat/accounts/save"
+            req = _ur.Request(
+                url,
+                data=_json.dumps({"id": aid, "label": label, "device": device}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with _ur.urlopen(req, timeout=8) as resp:
+                data = _json.loads(resp.read().decode("utf-8"))
+            print(_json.dumps(data, ensure_ascii=False, indent=2))
+            return 0 if data.get("ok") else 1
+        entry = upsert_wechat_account(ctx["store"], account_id=aid, label=label, device=device)
+        print(_json.dumps({"ok": True, "account": entry, "offline": True}, ensure_ascii=False, indent=2))
+        return 0
+
+    def _cli_ingest(self, args: Any, ctx: dict[str, Any]) -> int:
+        import json as _json
+        import platform as _plat
+        import urllib.request as _ur
+
+        payload = {
+            "source": "wechat",
+            "account": str(args.account).strip(),
+            "account_label": str(args.label or "").strip(),
+            "device": str(args.device or _plat.node() or "").strip(),
+            "chat": str(args.chat).strip(),
+            "sender": str(args.sender).strip(),
+            "text": str(args.text).strip(),
+            "is_self": bool(args.is_self),
+        }
+        srv = ctx.get("server")
+        if isinstance(srv, dict) and srv.get("base_url"):
+            url = f"{srv['base_url'].rstrip('/')}/api/events/ingest"
+            req = _ur.Request(
+                url,
+                data=_json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with _ur.urlopen(req, timeout=8) as resp:
+                data = _json.loads(resp.read().decode("utf-8"))
+            print(_json.dumps(data, ensure_ascii=False, indent=2))
+            return 0 if data.get("ok") else 1
+        now_ts = time.time()
+        self.on_event_ingest(payload, store=ctx["store"], now=now_ts)
+        ctx["store"].enqueue(f"rt:wechat:{int(now_ts * 1000)}", "wechat", payload, now=now_ts)
+        print(_json.dumps({"ok": True, "offline": True}, ensure_ascii=False))
+        return 0
+
+    def _cli_verify(self, args: Any, ctx: dict[str, Any]) -> int:
+        import json as _json
+
+        aid = str(args.account).strip()
+        accounts = list_wechat_accounts(ctx["store"], ctx["config"].plugins.get("wechat", {}))
+        hit = next((a for a in accounts if a.get("id") == aid), None)
+        ok = hit is not None
+        print(
+            _json.dumps(
+                {
+                    "ok": ok,
+                    "account": hit,
+                    "server_running": bool(ctx.get("server")),
+                    "error": "" if ok else f"账号 {aid!r} 尚未注册",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0 if ok else 1
