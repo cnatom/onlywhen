@@ -472,9 +472,10 @@ async function runVeteranPersona(browser) {
   await page.waitForSelector("#ch-detail .mkt-grid");
   await auditLayoutGeometry(page, "Veteran: 插件市场");
 
-  // 4e. Engine tab FULL interactive & persistence audit (select model, reasoning, save custom model, refresh, switch engine, 504 rollback)
+  // 4e. Engine tab FULL interactive & persistence audit (no custom model input! select model, reasoning, reload, 504 rollback, upgrade, remote device-auth, refresh, switch, opencode config-auth)
   await page.click('[data-tab="brain"]');
   await page.waitForSelector('[data-pick-model="gpt-6.1-sol"]', { timeout: 5000 });
+  assert((await page.locator("#eng-in-model").count()) === 0, "Redundant custom model input must be removed!");
   await auditLayoutGeometry(page, "Veteran: 引擎详情 (Codex)");
 
   // Switch model to gpt-6.1-sol -> verify loading + active class + reload persistence!
@@ -506,13 +507,20 @@ async function runVeteranPersona(browser) {
   injectHarnessModelFault = false;
   allowHttpFault = false;
 
-  // Custom model save
-  await page.fill("#eng-in-model", "gpt-6.2-sol");
-  await clickWithAudit(page, page.locator("#eng-btn-save"), "Veteran: 保存自定义模型", {
+  // Upgrade engine button (sandbox deterministic upgrade)
+  await clickWithAudit(page, page.locator("#eng-btn-upgrade"), "Veteran: 升级 Codex 引擎", {
     expectWrite: true,
     allowRemoved: true,
   });
-  await page.waitForSelector('[data-pick-model="gpt-6.2-sol"].active', { timeout: 5000 });
+  await page.waitForSelector("#eng-btn-upgrade:not(:disabled)", { timeout: 6000 });
+
+  // Remote Device-Code OAuth login panel for Codex
+  await clickWithAudit(page, page.locator("#eng-btn-login"), "Veteran: 发起 Codex 远程登录", {
+    expectWrite: true,
+  });
+  await page.waitForSelector("#eng-device-auth-box", { state: "visible", timeout: 5000 });
+  assert((await page.textContent("#eng-auth-code")).includes("DEMO-8421"), "Device auth code not displayed!");
+  await page.click("#eng-btn-close-auth");
 
   // Refresh models button
   await clickWithAudit(page, page.locator("#eng-btn-refresh"), "Veteran: 引擎刷新模型", {
@@ -521,16 +529,19 @@ async function runVeteranPersona(browser) {
   });
   await page.waitForSelector("#eng-btn-refresh:not(:disabled)", { timeout: 6000 });
 
-  // Switch active engine to OpenCode and verify
+  // Switch active engine to OpenCode -> test config-auth toggle + switch active
   await page.click('[data-eng-id="opencode"]');
   await page.waitForSelector("#eng-btn-use", { timeout: 5000 });
   await auditLayoutGeometry(page, "Veteran: 引擎详情 (OpenCode)");
+  await clickWithAudit(page, page.locator("#eng-btn-cfg-auth"), "Veteran: 展开 OpenCode 账号配置");
+  await page.waitForSelector("#eng-api-auth-box", { state: "visible", timeout: 3000 });
+  await page.click("#eng-btn-cancel-api-auth");
   await clickWithAudit(page, page.locator("#eng-btn-use"), "Veteran: 切换当前引擎为 OpenCode", {
     expectWrite: true,
     allowRemoved: true,
   });
   await page.waitForSelector("#eng-detail .tag.ok", { timeout: 5000 });
-  console.log("  ✓ Engine full workflow (model, reasoning, reload persistence, 504 rollback, custom save, refresh, switch) verified");
+  console.log("  ✓ Engine full workflow (no custom input, model, reasoning, reload, 504 rollback, upgrade, device-auth, refresh, opencode auth, switch) verified");
 
   // 5. Settings: General (Dark Mode!) + Desktop Pet + Connections (verify toast cleared on tab switch!)
   await page.click("#btn-settings");

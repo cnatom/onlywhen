@@ -174,6 +174,7 @@ def _discover_opencode_models() -> dict[str, Any]:
 
     models: list[dict[str, Any]] = []
     seen: set[str] = set()
+    health_error = ""
     binary = shutil.which("opencode")
     if binary:
         try:
@@ -193,8 +194,12 @@ def _discover_opencode_models() -> dict[str, Any]:
                         continue
                     seen.add(mid)
                     models.append({"id": mid, "vision": infer_model_vision(mid)})
-        except Exception:
-            pass
+            else:
+                err_msg = (proc.stderr or proc.stdout or "").strip()
+                if err_msg:
+                    health_error = err_msg.splitlines()[0][:180]
+        except Exception as exc:
+            health_error = str(exc)[:180]
 
     if default_model and default_model not in seen:
         models.insert(0, {"id": default_model, "vision": infer_model_vision(default_model)})
@@ -203,6 +208,7 @@ def _discover_opencode_models() -> dict[str, Any]:
         "models": models,
         "default_model": default_model or (models[0]["id"] if models else ""),
         "default_reasoning": "",
+        "health_error": health_error,
     }
 
 
@@ -378,3 +384,191 @@ def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
         return 400, {"ok": False, "error": out or f"退出码 {proc.returncode}"}
     _MODEL_CACHE.pop(engine_name, None)
     return 200, {"ok": True, "output": out, "message": f"{meta.get('label', engine_name)} 安装成功"}
+
+
+def upgrade_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
+    """Upgrade or repair an installed CLI engine to @latest and clear cached models."""
+    import os
+
+    meta = CLI_ENGINE_META.get(engine_name)
+    if not meta or not meta.get("install_cmd"):
+        return 400, {"ok": False, "error": f"引擎 {engine_name} 暂不支持一键升级"}
+    if os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1":
+        _MODEL_CACHE.pop(engine_name, None)
+        return 200, {"ok": True, "output": "sandbox upgraded", "message": f"{meta.get('label', engine_name)} 已升级至最新版本"}
+
+    cmd = list(meta["install_cmd"])
+    if cmd[0] == "npm":
+        if not shutil.which("npm"):
+            return 400, {"ok": False, "error": "目标设备未检测到 npm，无法自动升级"}
+        # Append @latest to npm package spec
+        if len(cmd) >= 4 and not cmd[-1].endswith("@latest"):
+            cmd[-1] = f"{cmd[-1]}@latest"
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            **subprocess_hidden_kwargs(),
+        )
+    except Exception as exc:
+        return 500, {"ok": False, "error": str(exc)}
+    out = (proc.stdout or proc.stderr or "").strip()[-400:]
+    if proc.returncode != 0:
+        return 400, {"ok": False, "error": out or f"升级失败（退出码 {proc.returncode}）"}
+    _MODEL_CACHE.pop(engine_name, None)
+    return 200, {"ok": True, "output": out, "message": f"{meta.get('label', engine_name)} 已升级完成"}
+
+
+_AUTH_SESSIONS: dict[str, dict[str, Any]] = {}
+
+
+def start_engine_device_auth(engine_name: str) -> tuple[int, dict[str, Any]]:
+    """Start remote-friendly Device Code OAuth login (e.g. `codex login --device-auth`)."""
+    import os
+    import threading
+
+    if engine_name != "codex":
+        return 400, {"ok": False, "error": f"{engine_name} 暂不支持远程 Device-Code 登录"}
+
+    if os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1":
+        sess = {
+            "engine": engine_name,
+            "status": "pending",
+            "url": "https://auth.openai.com/codex/device",
+            "code": "DEMO-8421",
+            "message": "请在浏览器打开链接并输入上方验证码完成授权",
+            "started_at": time.time(),
+        }
+        _AUTH_SESSIONS[engine_name] = sess
+        return 200, {"ok": True, **sess}
+
+    binary = shutil.which("codex")
+    if not binary:
+        return 400, {"ok": False, "error": "目标设备未安装 Codex CLI，请先安装"}
+
+    # Terminate any stale auth process for this engine
+    prev = _AUTH_SESSIONS.get(engine_name)
+    if prev and prev.get("_proc") is not None:
+        try:
+            prev["_proc"].terminate()
+        except Exception:
+            pass
+
+    try:
+        proc = subprocess.Popen(
+            [binary, "login", "--device-auth"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            **subprocess_hidden_kwargs(),
+        )
+    except Exception as exc:
+        return 500, {"ok": False, "error": f"启动登录失败：{exc}"}
+
+    sess: dict[str, Any] = {
+        "engine": engine_name,
+        "status": "starting",
+        "url": "",
+        "code": "",
+        "message": "正在向 OpenAI 请求一次性登录验证码…",
+        "started_at": time.time(),
+        "_proc": proc,
+    }
+    _AUTH_SESSIONS[engine_name] = sess
+
+    ready_ev = threading.Event()
+    ansi_re = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+    url_re = re.compile(r"https://[^\s]+")
+    code_re = re.compile(r"\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b")
+
+    def _reader() -> None:
+        lines: list[str] = []
+        assert proc.stdout is not None
+        for raw_line in proc.stdout:
+            clean = ansi_re.sub("", raw_line).strip()
+            if clean:
+                lines.append(clean)
+            if not sess["url"]:
+                um = url_re.search(clean)
+                if um:
+                    sess["url"] = um.group(0).rstrip(".,)")
+            if not sess["code"]:
+                cm = code_re.search(clean)
+                if cm:
+                    sess["code"] = cm.group(1)
+            if sess["url"] and sess["code"]:
+                sess["status"] = "pending"
+                sess["message"] = "请在浏览器打开链接并输入上方验证码完成授权"
+                ready_ev.set()
+        rc = proc.wait()
+        if rc == 0:
+            _MODEL_CACHE.pop(engine_name, None)
+            sess["status"] = "done"
+            sess["message"] = "登录成功，已自动刷新模型列表"
+        else:
+            sess["status"] = "error"
+            sess["message"] = (lines[-1] if lines else f"登录进程退出（{rc}）")[:200]
+        ready_ev.set()
+
+    threading.Thread(target=_reader, daemon=True).start()
+    ready_ev.wait(timeout=8.0)
+
+    pub = {k: v for k, v in sess.items() if not k.startswith("_")}
+    if sess["status"] == "error":
+        return 400, {"ok": False, "error": sess["message"], **pub}
+    return 200, {"ok": True, **pub}
+
+
+def get_engine_device_auth_status(engine_name: str) -> dict[str, Any]:
+    sess = _AUTH_SESSIONS.get(engine_name)
+    if not sess:
+        return {"ok": True, "engine": engine_name, "status": "idle"}
+    return {"ok": True, **{k: v for k, v in sess.items() if not k.startswith("_")}}
+
+
+def configure_engine_credentials(
+    engine_name: str,
+    *,
+    provider: str = "",
+    api_key: str = "",
+    base_url: str = "",
+    model: str = "",
+) -> tuple[int, dict[str, Any]]:
+    """Write provider credentials cleanly for engines like OpenCode (CC-Switch style)."""
+    key = api_key.strip()
+    prov = (provider or "openai").strip().lower()
+    if engine_name != "opencode":
+        return 400, {"ok": False, "error": f"{engine_name} 暂不支持直接写入 API 凭证"}
+    if not key:
+        return 400, {"ok": False, "error": "请输入 API Key"}
+
+    cfg_path = Path.home() / ".config" / "opencode" / "opencode.json"
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict[str, Any] = {}
+    if cfg_path.is_file():
+        try:
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    providers = dict(data.get("provider") or {}) if isinstance(data.get("provider"), dict) else {}
+    p_entry = dict(providers.get(prov) or {}) if isinstance(providers.get(prov), dict) else {}
+    opts = dict(p_entry.get("options") or {}) if isinstance(p_entry.get("options"), dict) else {}
+    opts["apiKey"] = key
+    if base_url.strip():
+        opts["baseURL"] = base_url.strip()
+    p_entry["options"] = opts
+    providers[prov] = p_entry
+    data["provider"] = providers
+    if model.strip():
+        data["model"] = model.strip() if "/" in model.strip() else f"{prov}/{model.strip()}"
+    cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _MODEL_CACHE.pop(engine_name, None)
+    return 200, {"ok": True, "message": "已保存 OpenCode 凭证并刷新模型"}

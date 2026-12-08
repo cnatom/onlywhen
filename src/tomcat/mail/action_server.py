@@ -333,10 +333,24 @@ def make_handler(
             supports_vis = bool(matched.get("vision")) if isinstance(matched, dict) and "vision" in matched else infer_model_vision(cur_model)
             cur_reasoning = str(reason_map.get(name) or disc.get("default_reasoning") or ("low" if meta.get("supports_reasoning") else ""))
             visible_sidebar = bool(sidebar_map[name]) if name in sidebar_map else installed
+            health_err = str(disc.get("health_error") or "")
+            is_auth = bool(sb_item.get("authenticated", True)) if sb_item is not None else bool(h.get("authenticated"))
+            if not installed:
+                eng_state = "not_installed"
+            elif health_err:
+                eng_state = "broken"
+            elif not is_auth and not real_models:
+                eng_state = "needs_auth"
+            else:
+                eng_state = "ready"
 
             enriched.append(
                 {
                     **h,
+                    "installed": installed,
+                    "authenticated": is_auth,
+                    "state": eng_state,
+                    "health_error": health_err,
                     "label": meta.get("label") or h.get("label") or name,
                     "kind": "cli",
                     "tagline": meta.get("tagline", ""),
@@ -348,6 +362,9 @@ def make_handler(
                     "reasoning_levels": list(meta.get("reasoning_levels") or []),
                     "install_hint": meta.get("install_hint", ""),
                     "can_install": bool(meta.get("install_cmd")),
+                    "can_upgrade": bool(meta.get("install_cmd")),
+                    "supports_device_auth": name == "codex",
+                    "supports_api_config": name == "opencode",
                     "visible_in_sidebar": visible_sidebar,
                 }
             )
@@ -992,6 +1009,26 @@ def make_handler(
                 feed_dir = state_dir or (home / ".state" if home else Path.cwd() / ".state")
                 feed = HtmlFeedOutput(feed_dir, tz=tz)
                 self._send(200, render_feed_html(feed.load_items()).encode("utf-8"))
+                return
+            if path == "/api/harnesses/auth/status":
+                if not self._require_local():
+                    return
+                from urllib.parse import parse_qs as _pqs
+                from urllib.parse import urlparse as _up
+
+                from tomcat.harness.catalog import get_engine_device_auth_status
+                from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
+
+                eng_name = (_pqs(_up(self.path).query).get("name") or [""])[0].strip()
+                pairing = get_pairing(store)
+                if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                    rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "GET", self.path, timeout=8.0)
+                    if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
+                        rbody = rpc_resp.get("body")
+                        if isinstance(rbody, dict):
+                            self._send_json(200, rbody)
+                            return
+                self._send_json(200, get_engine_device_auth_status(eng_name))
                 return
             if path == "/api/harnesses":
                 if not self._require_local():
@@ -2069,13 +2106,17 @@ def make_handler(
                     "/api/harnesses/visibility",
                     "/api/harnesses/refresh",
                     "/api/harnesses/install",
+                    "/api/harnesses/upgrade",
+                    "/api/harnesses/auth/start",
+                    "/api/harnesses/auth/configure",
                 ):
                     from tomcat.config import load_config
                     from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
 
                     pairing = get_pairing(store)
                     if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
-                        rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "POST", path, body, timeout=20.0)
+                        rpc_timeout = 180.0 if path in ("/api/harnesses/install", "/api/harnesses/upgrade") else 20.0
+                        rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "POST", path, body, timeout=rpc_timeout)
                         if not isinstance(rpc_resp, dict):
                             self._send_json(504, {"ok": False, "error": "远程设备无响应或已离线，操作未生效"})
                             return
@@ -2145,6 +2186,37 @@ def make_handler(
                             vm = dict(store.get("harness_sidebar_visibility") or {})
                             vm[name] = True
                             store.put("harness_sidebar_visibility", vm)
+                            resp["harnesses_snapshot"] = _build_harnesses_payload(cfg_obj, refresh_models=True)
+                        self._send_json(code, resp)
+                        return
+                    if path == "/api/harnesses/upgrade":
+                        from tomcat.harness.catalog import upgrade_cli_engine
+
+                        name = str(body.get("name") or "").strip()
+                        code, resp = upgrade_cli_engine(name)
+                        if code == 200:
+                            resp["harnesses_snapshot"] = _build_harnesses_payload(cfg_obj, refresh_models=True)
+                        self._send_json(code, resp)
+                        return
+                    if path == "/api/harnesses/auth/start":
+                        from tomcat.harness.catalog import start_engine_device_auth
+
+                        name = str(body.get("name") or "").strip()
+                        code, resp = start_engine_device_auth(name)
+                        self._send_json(code, resp)
+                        return
+                    if path == "/api/harnesses/auth/configure":
+                        from tomcat.harness.catalog import configure_engine_credentials
+
+                        name = str(body.get("name") or "").strip()
+                        code, resp = configure_engine_credentials(
+                            name,
+                            provider=str(body.get("provider") or ""),
+                            api_key=str(body.get("api_key") or ""),
+                            base_url=str(body.get("base_url") or ""),
+                            model=str(body.get("model") or ""),
+                        )
+                        if code == 200:
                             resp["harnesses_snapshot"] = _build_harnesses_payload(cfg_obj, refresh_models=True)
                         self._send_json(code, resp)
                         return

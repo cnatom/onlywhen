@@ -2502,6 +2502,7 @@ function renderEngineDetail(harData: any) {
   const isAct = eng.name === harData.active;
   const models: any[] = eng.models || [];
   const rLevels: string[] = eng.reasoning_levels || [];
+  const engState: string = eng.state || (eng.installed ? "ready" : "not_installed");
 
   detail.innerHTML = `
     <div class="detail-page">
@@ -2514,19 +2515,93 @@ function renderEngineDetail(harData: any) {
           </div>
         </div>
         <div class="kv-right">
-          <button class="btn sm" id="eng-btn-refresh" data-e2e="engine.refresh" type="button">刷新模型</button>
           ${
-            !eng.installed && eng.can_install
+            eng.installed && eng.can_upgrade
+              ? `<button class="btn sm" id="eng-btn-upgrade" data-e2e="engine.upgrade" type="button">${engState === "broken" ? "修复 / 升级" : "升级"}</button>`
+              : ""
+          }
+          ${
+            engState === "ready"
+              ? `<button class="btn sm" id="eng-btn-refresh" data-e2e="engine.refresh" type="button">刷新模型</button>`
+              : ""
+          }
+          ${
+            eng.installed && eng.supports_device_auth
+              ? `<button class="btn sm ${engState === "needs_auth" ? "primary" : ""}" id="eng-btn-login" data-e2e="engine.login" type="button">${engState === "needs_auth" ? "登录账号" : "重新登录"}</button>`
+              : ""
+          }
+          ${
+            eng.installed && eng.supports_api_config && engState !== "broken"
+              ? `<button class="btn sm ${engState === "needs_auth" ? "primary" : ""}" id="eng-btn-cfg-auth" data-e2e="engine.config-auth" type="button">配置账号</button>`
+              : ""
+          }
+          ${
+            engState === "not_installed" && eng.can_install
               ? `<button class="btn sm primary" id="eng-btn-install" data-e2e="engine.install" type="button">安装</button>`
-              : isAct
+              : engState === "ready" && isAct
               ? `<span class="tag ok">当前使用中</span>`
-              : `<button class="btn sm primary" id="eng-btn-use" data-e2e="engine.use" type="button">设为当前引擎</button>`
+              : engState === "ready"
+              ? `<button class="btn sm primary" id="eng-btn-use" data-e2e="engine.use" type="button">设为当前引擎</button>`
+              : ""
           }
         </div>
       </div>
 
       ${
-        eng.supports_reasoning && rLevels.length
+        engState === "broken"
+          ? `<div class="kv-row" style="border-top:1px solid var(--border);">
+              <div class="kv-left">
+                <div class="kv-name" style="color:var(--red);">引擎运行异常</div>
+                <div class="kv-desc">${esc(eng.health_error || "目标设备上的可执行文件异常，请点击右上角「修复 / 升级」。")}</div>
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
+        engState === "needs_auth"
+          ? `<div class="kv-row" style="border-top:1px solid var(--border);">
+              <div class="kv-left">
+                <div class="kv-name">尚未登录或配置账号</div>
+                <div class="kv-desc">${
+                  eng.supports_device_auth
+                    ? "点击右上角「登录账号」，可直接在本机浏览器完成远端设备的官方授权并自动刷新模型。"
+                    : eng.supports_api_config
+                    ? "点击右上角「配置账号」，填写服务商与 API Key 后自动同步模型列表。"
+                    : "请先在目标设备完成登录认证。"
+                }</div>
+              </div>
+            </div>`
+          : ""
+      }
+
+      <!-- Remote Device-Code OAuth panel (Codex) -->
+      <div class="form-block" id="eng-device-auth-box" style="display:none;margin:12px 0;padding:14px 16px;border-radius:9px;background:var(--surface-muted);border:1px solid var(--border-strong);">
+        <div style="font-size:12.5px;color:var(--ink-2);margin-bottom:8px;" id="eng-auth-hint">请在浏览器打开下方链接并输入一次性验证码：</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <code id="eng-auth-code" style="font-size:16px;font-weight:600;letter-spacing:0.08em;padding:6px 12px;border-radius:7px;background:var(--bg);border:1px solid var(--border-strong);user-select:text;"></code>
+          <button class="btn sm primary" id="eng-btn-open-auth-url" type="button">复制验证码并打开登录</button>
+          <button class="btn sm" id="eng-btn-close-auth" type="button" style="margin-left:auto;">关闭</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);" id="eng-auth-status-txt">等待浏览器授权完成…</div>
+      </div>
+
+      <!-- CC-Switch style provider credential panel (OpenCode) -->
+      <div class="form-block" id="eng-api-auth-box" style="display:none;margin:12px 0;padding:14px 16px;border-radius:9px;background:var(--surface-muted);border:1px solid var(--border-strong);">
+        <div style="font-size:12.5px;font-weight:500;margin-bottom:10px;">配置 ${esc(eng.label)} 账号凭证</div>
+        <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px;">
+          <input class="field-in" id="eng-auth-provider" value="openai" placeholder="服务商（如 openai / deepseek）">
+          <input class="field-in" id="eng-auth-key" type="password" placeholder="API Key">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input class="field-in" id="eng-auth-baseurl" placeholder="Base URL（可选，官方默认可留空）">
+          <button class="btn sm" id="eng-btn-cancel-api-auth" type="button">取消</button>
+          <button class="btn sm primary" id="eng-btn-save-api-auth" type="button">保存并刷新</button>
+        </div>
+      </div>
+
+      ${
+        engState === "ready" && eng.supports_reasoning && rLevels.length
           ? `<div class="kv-row" style="border-top:1px solid var(--border);">
               <div class="kv-left">
                 <div class="kv-name">推理强度</div>
@@ -2546,38 +2621,32 @@ function renderEngineDetail(harData: any) {
           : ""
       }
 
-      <div class="detail-sec">
-        <div class="detail-sec-head">可用模型${models.length ? `（${models.length}）` : ""}</div>
-        ${
-          models.length
-            ? `<div class="model-opt-list">
-                ${models
-                  .map(
-                    (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" data-e2e="engine.select-model" type="button">
-                      <span class="model-opt-id">${esc(m.id)}</span>
-                      <span class="model-opt-mark" style="color:var(--accent);font-weight:600;font-size:13px;">${m.id === eng.model ? "✓" : ""}</span>
-                    </button>`
-                  )
-                  .join("")}
-              </div>`
-            : `<div class="kv-row">
-                <div class="kv-left">
-                  <div class="kv-desc">${
-                    eng.installed
-                      ? "未自动读到模型列表，可在下方手动填写模型名，或点击右上角「刷新模型」。"
-                      : `尚未安装 ${esc(eng.label)}，请先安装并完成登录后使用。`
-                  }</div>
-                </div>
-              </div>`
-        }
-        <div class="form-block" style="margin-top:12px;">
-          <div style="display:flex;gap:8px;align-items:center;">
-            <input class="field-in" id="eng-in-model" value="${esc(eng.model || "")}" placeholder="自定义模型 ID">
-            <button class="btn primary" id="eng-btn-save" data-e2e="engine.save-model" type="button" style="flex-shrink:0;">保存</button>
-          </div>
-          <div class="probe-out" id="eng-probe"></div>
-        </div>
-      </div>
+      ${
+        engState === "ready"
+          ? `<div class="detail-sec">
+              <div class="detail-sec-head">可用模型${models.length ? `（${models.length}）` : ""}</div>
+              ${
+                models.length
+                  ? `<div class="model-opt-list">
+                      ${models
+                        .map(
+                          (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" data-e2e="engine.select-model" type="button">
+                            <span class="model-opt-id">${esc(m.id)}</span>
+                            <span class="model-opt-mark" style="color:var(--accent);font-weight:600;font-size:13px;">${m.id === eng.model ? "✓" : ""}</span>
+                          </button>`
+                        )
+                        .join("")}
+                    </div>`
+                  : `<div class="kv-row">
+                      <div class="kv-left">
+                        <div class="kv-desc">暂未读到模型列表，请点击右上角「刷新模型」或「重新登录」。</div>
+                      </div>
+                    </div>`
+              }
+            </div>`
+          : ""
+      }
+      <div class="probe-out" id="eng-probe"></div>
     </div>
   `;
 
@@ -2653,6 +2722,110 @@ function renderEngineDetail(harData: any) {
     }
   });
 
+  document.getElementById("eng-btn-upgrade")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const orig = btn.textContent || "升级";
+    btn.disabled = true;
+    btn.textContent = "升级中…";
+    try {
+      const res = await api("/api/harnesses/upgrade", { name: eng.name });
+      toast(res.message || `${eng.label} 已升级完成`);
+      if (res.harnesses_snapshot) {
+        cachedHarnesses = res.harnesses_snapshot;
+        renderEnginesView(res.harnesses_snapshot);
+      } else {
+        await loadAll(true);
+      }
+    } catch (e: any) {
+      toast(e.message || "升级失败");
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("eng-btn-login")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const orig = btn.textContent || "登录账号";
+    btn.disabled = true;
+    btn.textContent = "获取验证码…";
+    try {
+      const res = await api("/api/harnesses/auth/start", { name: eng.name });
+      const box = document.getElementById("eng-device-auth-box")!;
+      const codeEl = document.getElementById("eng-auth-code")!;
+      const statusEl = document.getElementById("eng-auth-status-txt")!;
+      codeEl.textContent = res.code || "";
+      statusEl.textContent = res.message || "等待浏览器授权完成…";
+      box.style.display = "block";
+      const authUrl = res.url || "https://auth.openai.com/codex/device";
+      const openBtn = document.getElementById("eng-btn-open-auth-url") as HTMLButtonElement;
+      openBtn.onclick = async () => {
+        if (res.code) await copyText(res.code);
+        toast("已复制验证码，正在打开浏览器登录…");
+        window.open(authUrl, "_blank");
+      };
+      let pollId: number | null = null;
+      const closeBtn = document.getElementById("eng-btn-close-auth") as HTMLButtonElement;
+      closeBtn.onclick = () => {
+        if (pollId) clearInterval(pollId);
+        box.style.display = "none";
+      };
+      pollId = window.setInterval(async () => {
+        try {
+          const st = await api(`/api/harnesses/auth/status?name=${encodeURIComponent(eng.name)}`);
+          if (st.status === "done") {
+            if (pollId) clearInterval(pollId);
+            box.style.display = "none";
+            toast("登录成功，已自动刷新模型列表");
+            await loadAll(true);
+          } else if (st.status === "error") {
+            if (pollId) clearInterval(pollId);
+            statusEl.textContent = st.message || "登录失败";
+          }
+        } catch {}
+      }, 2500);
+    } catch (e: any) {
+      toast(e.message || "发起登录失败");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  document.getElementById("eng-btn-cfg-auth")?.addEventListener("click", () => {
+    const box = document.getElementById("eng-api-auth-box")!;
+    box.style.display = box.style.display === "block" ? "none" : "block";
+  });
+  document.getElementById("eng-btn-cancel-api-auth")?.addEventListener("click", () => {
+    const box = document.getElementById("eng-api-auth-box")!;
+    box.style.display = "none";
+  });
+  document.getElementById("eng-btn-save-api-auth")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const provider = (document.getElementById("eng-auth-provider") as HTMLInputElement).value.trim() || "openai";
+    const api_key = (document.getElementById("eng-auth-key") as HTMLInputElement).value.trim();
+    const base_url = (document.getElementById("eng-auth-baseurl") as HTMLInputElement).value.trim();
+    if (!api_key) {
+      toast("请输入 API Key");
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+    try {
+      const res = await api("/api/harnesses/auth/configure", { name: eng.name, provider, api_key, base_url });
+      toast(res.message || "已保存凭证并刷新模型");
+      if (res.harnesses_snapshot) {
+        cachedHarnesses = res.harnesses_snapshot;
+        renderEnginesView(res.harnesses_snapshot);
+      } else {
+        await loadAll(true);
+      }
+    } catch (e: any) {
+      toast(e.message || "保存凭证失败");
+      btn.disabled = false;
+      btn.textContent = "保存并刷新";
+    }
+  });
+
   document.getElementById("eng-btn-use")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement;
     const orig = btn.textContent || "设为当前引擎";
@@ -2669,29 +2842,6 @@ function renderEngineDetail(harData: any) {
       }
     } catch (e: any) {
       toast(e.message || "切换引擎失败");
-      btn.disabled = false;
-      btn.textContent = orig;
-    }
-  });
-
-  document.getElementById("eng-btn-save")?.addEventListener("click", async (ev) => {
-    const btn = ev.currentTarget as HTMLButtonElement;
-    const model = (document.getElementById("eng-in-model") as HTMLInputElement).value.trim();
-    if (!model) return;
-    const orig = btn.textContent || "保存";
-    btn.disabled = true;
-    btn.textContent = "保存中…";
-    try {
-      const res = await api("/api/harnesses/model", { name: eng.name, model });
-      toast("已保存模型");
-      if (res.harnesses_snapshot) {
-        cachedHarnesses = res.harnesses_snapshot;
-        renderEnginesView(res.harnesses_snapshot);
-      } else {
-        await loadAll(true);
-      }
-    } catch (e: any) {
-      toast(e.message || "保存模型失败");
       btn.disabled = false;
       btn.textContent = orig;
     }
