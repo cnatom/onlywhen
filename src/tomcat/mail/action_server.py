@@ -1705,7 +1705,10 @@ def make_handler(
                     on_ingest = getattr(src_plug, "on_event_ingest", None) if src_plug is not None else None
                     if callable(on_ingest):
                         try:
-                            on_ingest(payload, store=store, now=now_ts)
+                            allow_ingest = on_ingest(payload, store=store, now=now_ts)
+                            if allow_ingest is False:
+                                self._send_json(200, {"ok": True, "ignored": True, "reason": "account_disabled"})
+                                return
                         except Exception:
                             pass
 

@@ -51,7 +51,12 @@ Write concise, restrained, plain Chinese. Every label should read like a native 
 
 ## 4. Mandatory E2E & Agentic QA Co-Evolution
 Every feature change, UI redesign, or bug fix **must** keep the E2E suite in sync:
-- **Co-evolve `e2e/` with every change**: Whenever adding/removing/renaming a UI control, tab, channel, or API, update `e2e/test_e2e.mjs` (covers both Day-0 `fresh` and `veteran` personas) in the same commit.
-- **Dual-Persona Coverage**: Test both an empty Day-0 new user (`ONLYWHEN_E2E_PERSONA=fresh`, port `18899`) and a realistic veteran user with seeded signals, memory, multi-inbox email, WeChat accounts, and simulated remote latency (`ONLYWHEN_E2E_PERSONA=veteran`, port `18900`).
-- **Agentic Exploratory QA**: Run `node e2e/agentic_qa.mjs` (powered by multimodal `opencode-go/deepseek-v4.1-flash`) after major UI/workflow iterations to inspect real screenshots against this `AGENTS.md` standard and surface silent UX regressions, missing loading states, or state desyncs.
-- **Dynamic Interaction Probe (Anti-Dead-Button & Mandatory Loading Audit)**: Static screenshots alone cannot catch unresponsive buttons or missing loading states. Every E2E click on interactive controls must run through an Interaction Probe under simulated `POST /api/*` latency to assert: (1) no `DEAD_BUTTON` (every click causes a real request, DOM change, toast, or panel toggle), (2) no `MISSING_LOADING_STATE` (in-flight write requests must disable the control or show explicit syncing text within 150ms), and (3) no stuck disabled controls or unrefreshed UI after response. Feed both probe logs and light/dark screenshots to Agentic QA.
+- **Co-evolve `e2e/` with every change**: Whenever adding/removing/renaming a UI control, tab, channel, or API, update `e2e/test_e2e.mjs` in the same commit.
+- **6 Strict E2E Hard Gates**:
+  1. **Full Control Coverage Gate**: Scan visible `button` / `checkbox` controls in key views & plugin iframes; never add a toggle/button without covering it in E2E.
+  2. **State Persistence & Backend Effect Loop (Anti-Fake-Toggle)**: Every toggle/edit/delete/uninstall must verify real backend effect (e.g. paused WeChat account ignores `ingest` events) AND survive a full `page.reload()` without snapping back.
+  3. **Zero Silent Errors (Main + Iframes)**: Fail immediately on any uncaught `pageerror`, `console.error`, or unexpected HTTP `>= 400` response outside fault-injection windows.
+  4. **Slow-Network First Paint, 504 Rollback & Double-Click Safety**: Views must render cached data or explicit loading state immediately (never blank for 3s); 504 errors must roll back UI state and re-enable controls.
+  5. **Multi-Persona + Cross-Device Coverage**: Cover Day-0 `fresh` (`18899`), `veteran` (`18900`), and remote-host state mirroring.
+  6. **Dynamic Interaction Probe**: Under simulated `POST /api/*` latency, assert no `DEAD_BUTTON`, no `MISSING_LOADING_STATE`, and no `STUCK_DISABLED`.
+- **Agentic Exploratory QA**: Run `node e2e/agentic_qa.mjs` (powered by multimodal `opencode-go/deepseek-v4.1-flash`) after major UI/workflow iterations to inspect real screenshots + probe logs against this `AGENTS.md` standard.

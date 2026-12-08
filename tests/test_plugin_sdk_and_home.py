@@ -90,3 +90,34 @@ def test_plugin_sdk_scaffold_validate_install_publish_uninstall(tmp_path: Path) 
     code, resp = uninstall_marketplace_plugin("feishu-bot", store=store, plugins_dir=cfg.paths.plugins_dir)
     assert code == 200 and resp["ok"]
     assert not (cfg.paths.plugins_dir / "feishu-bot").exists()
+
+
+def test_wechat_account_pause_persists_and_blocks_ingest(tmp_path: Path) -> None:
+    from tomcat.plugins.wechat import (
+        WeChatPlugin,
+        is_wechat_account_enabled,
+        list_wechat_accounts,
+        record_wechat_account_seen,
+        upsert_wechat_account,
+    )
+
+    store = Store(tmp_path / "onlywhen.sqlite3")
+    upsert_wechat_account(store, account_id="work", label="工作号", device="mac", enabled=True)
+    assert list_wechat_accounts(store)[0]["enabled"] is True
+
+    # Pause account
+    upsert_wechat_account(store, account_id="work", label="工作号", enabled=False)
+    assert is_wechat_account_enabled(store, "work") is False
+    assert list_wechat_accounts(store)[0]["enabled"] is False
+
+    # Incoming seen update must NOT overwrite enabled=False
+    record_wechat_account_seen(store, account_id="work", label="工作号", device="mac")
+    assert list_wechat_accounts(store)[0]["enabled"] is False
+
+    # Plugin on_event_ingest must return False so action_server ignores the event
+    plug = WeChatPlugin()
+    assert plug.on_event_ingest({"account": "work", "text": "hello"}, store=store, now=1.0) is False
+
+    # Re-enable -> ingest accepted again
+    upsert_wechat_account(store, account_id="work", enabled=True)
+    assert plug.on_event_ingest({"account": "work", "text": "hello"}, store=store, now=2.0) is True

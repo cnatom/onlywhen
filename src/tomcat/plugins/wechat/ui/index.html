@@ -339,15 +339,20 @@
           const nextEn = ev.target.checked;
           inp.disabled = true;
           try {
-            await fetch("/api/plugins/wechat/accounts/save", {
+            const res = await fetch("/api/plugins/wechat/accounts/save", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ id, label: item ? item.label : id, enabled: nextEn })
             });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok === false) {
+              throw new Error(data.error || `请求失败 (${res.status})`);
+            }
             notifyHost(nextEn ? "已启用该微信账号" : "已暂停该微信账号", true);
             await load(true);
-          } catch {
+          } catch (err) {
             ev.target.checked = !nextEn;
+            notifyHost((err && err.message) || "操作失败，已恢复原状态");
           } finally {
             inp.disabled = false;
           }

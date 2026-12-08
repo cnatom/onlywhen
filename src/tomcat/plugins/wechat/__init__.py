@@ -89,6 +89,18 @@ def delete_wechat_account(store: Store, account_id: str) -> bool:
     return True
 
 
+def is_wechat_account_enabled(store: Store, account_id: str) -> bool:
+    """Return False if the given WeChat account is explicitly paused in store."""
+    aid = (account_id or "default").strip() or "default"
+    raw = store.get("wechat_accounts")
+    if not isinstance(raw, dict):
+        return True
+    info = raw.get(aid)
+    if not isinstance(info, dict):
+        return True
+    return info.get("enabled", True) is not False
+
+
 def record_wechat_account_seen(
     store: Store,
     *,
@@ -97,7 +109,7 @@ def record_wechat_account_seen(
     device: str = "",
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Record live activity for a WeChat account so the desktop UI shows its real status."""
+    """Record live activity for a WeChat account while preserving its enabled state."""
     ts = time.time() if now is None else now
     aid = (account_id or "default").strip() or "default"
     raw = store.get("wechat_accounts")
@@ -107,6 +119,7 @@ def record_wechat_account_seen(
         "id": aid,
         "label": label.strip() or prev.get("label") or ("个人号" if aid == "personal" else "工作号" if aid == "work" else aid),
         "device": device.strip() or prev.get("device") or "",
+        "enabled": prev.get("enabled", True) is not False,
         "last_seen": ts,
         "count": int(prev.get("count") or 0) + 1,
     }
@@ -163,10 +176,15 @@ def list_wechat_accounts(
         for aid, info in raw.items():
             if not isinstance(info, dict):
                 continue
-            cur = merged.get(aid, {"id": aid, "label": aid, "device": "", "db_path": "", "last_seen": 0.0, "count": 0})
+            cur = merged.get(
+                aid,
+                {"id": aid, "label": aid, "device": "", "db_path": "", "enabled": True, "last_seen": 0.0, "count": 0},
+            )
             cur["label"] = str(info.get("label") or cur["label"])
             if info.get("device"):
                 cur["device"] = str(info.get("device"))
+            if "enabled" in info:
+                cur["enabled"] = bool(info["enabled"])
             cur["last_seen"] = max(float(cur.get("last_seen") or 0.0), float(info.get("last_seen") or 0.0))
             cur["count"] = max(int(cur.get("count") or 0), int(info.get("count") or 0))
             merged[aid] = cur
@@ -198,6 +216,7 @@ def list_wechat_accounts(
                 "id": aid,
                 "label": info["label"],
                 "device": info.get("device") or "",
+                "enabled": info.get("enabled", True) is not False,
                 "status": status,
                 "last_seen_text": seen_text,
                 "last_seen": last_seen,
@@ -332,6 +351,8 @@ class WeChatPlugin:
     def collect(self, store: Store, now: dt.datetime, plugin_cfg: dict[str, Any]) -> int:
         total_added = 0
         for aid, db_path in self._iter_db_sources(plugin_cfg):
+            if not is_wechat_account_enabled(store, aid):
+                continue
             if not db_path.is_file():
                 continue
             cursor_key = "wechat_last_ts" if aid == "default" else f"wechat_last_ts:{aid}"
@@ -379,14 +400,18 @@ class WeChatPlugin:
     def render(self, events: list[dict[str, Any]]) -> tuple[str, str] | None:
         return None  # Routed through Judge
 
-    def on_event_ingest(self, payload: dict[str, Any], *, store: Store, now: float) -> None:
+    def on_event_ingest(self, payload: dict[str, Any], *, store: Store, now: float) -> bool:
+        aid = str(payload.get("account") or "default")
+        if not is_wechat_account_enabled(store, aid):
+            return False
         record_wechat_account_seen(
             store,
-            account_id=str(payload.get("account") or "default"),
+            account_id=aid,
             label=str(payload.get("account_label") or ""),
             device=str(payload.get("device") or ""),
             now=now,
         )
+        return True
 
     def judge_prompt_hint(self, persona: Any) -> str:
         from tomcat.agent.prompts import build_wechat_patrol_prompt

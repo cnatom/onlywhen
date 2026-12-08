@@ -238,12 +238,20 @@ async function runVeteranPersona(browser) {
   const page = await context.newPage();
   const pageErrors = [];
   const consoleErrors = [];
+  const unexpectedHttpErrors = [];
+  let allowHttpFault = false;
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   page.on("console", (m) => {
-    if (m.type() === "error" && !m.text().includes("504")) consoleErrors.push(m.text());
+    if (m.type() === "error" && !allowHttpFault && !m.text().includes("504")) consoleErrors.push(m.text());
+  });
+  page.on("response", (res) => {
+    if (!allowHttpFault && res.status() >= 400 && res.url().includes("/api/")) {
+      unexpectedHttpErrors.push(`${res.status()} ${res.url()}`);
+    }
   });
 
   let injectToggleFault = false;
+  let injectWechatSaveFault = false;
   await page.route("**/api/**", async (route) => {
     const req = route.request();
     if (req.url().includes("/stream") || req.method() !== "POST") {
@@ -256,6 +264,14 @@ async function runVeteranPersona(browser) {
         status: 504,
         contentType: "application/json",
         body: JSON.stringify({ ok: false, error: "远程设备无响应，请确认对方在线" }),
+      });
+      return;
+    }
+    if (injectWechatSaveFault && req.url().includes("/api/plugins/wechat/accounts/save")) {
+      await route.fulfill({
+        status: 504,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false, error: "模拟远端设备无响应 (504)" }),
       });
       return;
     }
@@ -321,11 +337,13 @@ async function runVeteranPersona(browser) {
   assert(await swInput.isChecked(), "Switch should be ON");
   assert((await dot.getAttribute("class")).includes("online"), "Dot must turn green");
 
+  allowHttpFault = true;
   injectToggleFault = true;
   await swLabel.click();
   await targetRow.locator(".sw-sync-tag").waitFor({ state: "hidden", timeout: 5000 });
   assert(await swInput.isChecked(), "Switch MUST roll back on 504!");
   injectToggleFault = false;
+  allowHttpFault = false;
 
   await clickWithAudit(page, targetRow.locator('[data-inbox-del="inbox:icloud_demo"]'), "Veteran: 删除个人收件箱", {
     expectWrite: true,
@@ -337,16 +355,70 @@ async function runVeteranPersona(browser) {
   await page.waitForSelector("#em-preview-frame[src]");
   console.log("  ✓ Email toggle, 504 rollback, delete loading & preview verified");
 
-  // 4. WeChat veteran account rename-only flow inside iframe (no device input!)
+  // 4. WeChat veteran full-control & persistence audit inside iframe (anti-fake-toggle + backend effect + reload + 504 rollback)
   await page.click('[data-ch-id="wechat"]');
-  const wxFrame = page.frameLocator("iframe.md-plugin-frame");
+  let wxFrame = page.frameLocator("iframe.md-plugin-frame");
   await wxFrame.locator("#sw-input-wrap").waitFor({ state: "visible", timeout: 5000 });
   assert((await wxFrame.locator("#ed-device").count()) === 0, "WeChat rename editor must not have a device input");
+
+  // 4a. Control Coverage Gate: verify every expected visible interactive control in WeChat plugin is accounted for
+  const wxControls = await wxFrame.locator("button:visible, input[type='checkbox']").evaluateAll((els) =>
+    els.map((el) => el.id || el.getAttribute("data-toggle") || el.getAttribute("data-rename") || el.getAttribute("data-del") || el.textContent?.trim())
+  );
+  assert(wxControls.includes("sw-input") && wxControls.includes("btn-add-acct") && wxControls.includes("wx_work_demo"), `Unexpected WeChat controls: ${JSON.stringify(wxControls)}`);
+
+  // 4b. Single-account pause toggle -> verify stays OFF -> verify backend ingest truly ignores -> verify survives full page.reload()!
+  const wxToggleInput = wxFrame.locator('input[data-toggle="wx_work_demo"]');
+  const wxToggleLabel = wxFrame.locator('label.sw:has(input[data-toggle="wx_work_demo"])');
+  assert(await wxToggleInput.isChecked(), "WeChat work account should start enabled");
+  await wxToggleLabel.click();
+  await sleep(1100);
+  assert(!(await wxToggleInput.isChecked()), "WeChat work account toggle snapped back to ON after pause!");
+
+  // Backend real effect check: ingest for paused account MUST be ignored
+  const ingestRes = await page.request.post(`${VETERAN_URL}/api/events/ingest`, {
+    data: {
+      source: "wechat",
+      account: "wx_work_demo",
+      chat: "测试群",
+      sender: "同事",
+      text: "请确认今天下午会议时间",
+    },
+  });
+  const ingestBody = await ingestRes.json();
+  assert(ingestBody.ok === true && ingestBody.ignored === true, `Paused WeChat account did NOT ignore ingest: ${JSON.stringify(ingestBody)}`);
+
+  // Full page reload persistence check (anti-snap-back!)
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click('[data-tab="switches"]');
+  await page.click('[data-ch-id="wechat"]');
+  wxFrame = page.frameLocator("iframe.md-plugin-frame");
+  await wxFrame.locator('input[data-toggle="wx_work_demo"]').waitFor({ state: "attached", timeout: 5000 });
+  assert(!(await wxFrame.locator('input[data-toggle="wx_work_demo"]').isChecked()), "WeChat pause state LOST after page.reload()!");
+
+  // 504 fault injection on WeChat toggle -> must roll back to OFF
+  allowHttpFault = true;
+  injectWechatSaveFault = true;
+  await wxFrame.locator('label.sw:has(input[data-toggle="wx_work_demo"])').click();
+  await sleep(1100);
+  assert(!(await wxFrame.locator('input[data-toggle="wx_work_demo"]').isChecked()), "WeChat toggle MUST roll back to OFF on 504!");
+  injectWechatSaveFault = false;
+  allowHttpFault = false;
+
+  // Re-enable work account and verify persistence
+  await wxFrame.locator('label.sw:has(input[data-toggle="wx_work_demo"])').click();
+  await sleep(1100);
+  assert(await wxFrame.locator('input[data-toggle="wx_work_demo"]').isChecked(), "WeChat toggle failed to re-enable!");
+
+  // 4c. Rename-only flow & persistence
   await wxFrame.locator('[data-rename="wx_work_demo"]').click();
   await wxFrame.locator("#ed-label").fill("工作微信");
   await wxFrame.locator("#btn-ed-save").click();
   await wxFrame.locator("#acct-editor").waitFor({ state: "hidden", timeout: 5000 });
-  console.log("  ✓ WeChat veteran switch visibility & rename-only account flow verified");
+  await sleep(900);
+  const wxBodyText = await wxFrame.locator("#accounts").textContent();
+  assert(wxBodyText && wxBodyText.includes("工作微信"), "Renamed WeChat account label did not persist!");
+  console.log("  ✓ WeChat full-control gate, pause persistence, backend ingest block, 504 rollback & rename verified");
 
   // 5. Settings: General (Dark Mode!) + Desktop Pet + Connections (verify toast cleared on tab switch!)
   await page.click("#btn-settings");
@@ -385,6 +457,7 @@ async function runVeteranPersona(browser) {
   await context.close();
   assert(pageErrors.length === 0, `Veteran page errors: ${pageErrors.join("; ")}`);
   assert(consoleErrors.length === 0, `Veteran console errors: ${consoleErrors.join("; ")}`);
+  assert(unexpectedHttpErrors.length === 0, `Veteran unexpected HTTP errors: ${unexpectedHttpErrors.join("; ")}`);
 }
 
 async function main() {
