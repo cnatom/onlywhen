@@ -2503,6 +2503,9 @@ function renderEngineDetail(harData: any) {
   const models: any[] = eng.models || [];
   const rLevels: string[] = eng.reasoning_levels || [];
   const engState: string = eng.state || (eng.installed ? "ready" : "not_installed");
+  const hasUpdate = Boolean(eng.update_available && eng.latest_version);
+  const subParts = [eng.version || eng.detail || eng.tagline || ""];
+  if (hasUpdate) subParts.push(`可升级至 ${eng.latest_version}（旧版本可能缺少新模型）`);
 
   detail.innerHTML = `
     <div class="detail-page">
@@ -2511,13 +2514,15 @@ function renderEngineDetail(harData: any) {
           <span class="md-icon" style="margin-top:4px;">${engineIcon(eng.name)}</span>
           <div>
             <div class="detail-title">${esc(eng.label)}</div>
-            <div class="detail-sub">${esc(eng.version || eng.detail || eng.tagline || "")}</div>
+            <div class="detail-sub">${esc(subParts.filter(Boolean).join(" · "))}</div>
           </div>
         </div>
         <div class="kv-right">
           ${
-            eng.installed && eng.can_upgrade
-              ? `<button class="btn sm" id="eng-btn-upgrade" data-e2e="engine.upgrade" type="button">${engState === "broken" ? "修复 / 升级" : "升级"}</button>`
+            eng.installed && eng.can_upgrade && (engState === "broken" || hasUpdate)
+              ? `<button class="btn sm primary" id="eng-btn-upgrade" data-e2e="engine.upgrade" type="button">${
+                  engState === "broken" ? "修复 / 升级" : `升级至 ${esc(eng.latest_version)}`
+                }</button>`
               : ""
           }
           ${

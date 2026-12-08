@@ -507,7 +507,9 @@ async function runVeteranPersona(browser) {
   injectHarnessModelFault = false;
   allowHttpFault = false;
 
-  // Upgrade engine button (sandbox deterministic upgrade)
+  // Upgrade engine button (auto-detected outdated 0.147.0 < 0.174.0!)
+  const upgTxt = await page.textContent("#eng-btn-upgrade");
+  assert(upgTxt && upgTxt.includes("0.174.0"), `Expected outdated upgrade badge '0.174.0', got: ${upgTxt}`);
   await clickWithAudit(page, page.locator("#eng-btn-upgrade"), "Veteran: 升级 Codex 引擎", {
     expectWrite: true,
     allowRemoved: true,

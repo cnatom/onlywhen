@@ -332,9 +332,18 @@ def make_handler(
             matched = next((m for m in real_models if str(m.get("id")) == cur_model), None)
             supports_vis = bool(matched.get("vision")) if isinstance(matched, dict) and "vision" in matched else infer_model_vision(cur_model)
             cur_reasoning = str(reason_map.get(name) or disc.get("default_reasoning") or ("low" if meta.get("supports_reasoning") else ""))
+            from tomcat.harness.catalog import check_engine_update
+
             visible_sidebar = bool(sidebar_map[name]) if name in sidebar_map else installed
             health_err = str(disc.get("health_error") or "")
             is_auth = bool(sb_item.get("authenticated", True)) if sb_item is not None else bool(h.get("authenticated"))
+            cur_ver_raw = str(sb_item.get("version") or "") if sb_item is not None else str(h.get("version") or "")
+            lat_ver_ov = str(sb_item.get("latest_version") or "") if sb_item is not None else ""
+            upd_info = (
+                check_engine_update(name, cur_ver_raw, latest_override=lat_ver_ov, force=refresh_models)
+                if installed
+                else {"current_version": "", "latest_version": "", "update_available": False}
+            )
             if not installed:
                 eng_state = "not_installed"
             elif health_err:
@@ -349,6 +358,10 @@ def make_handler(
                     **h,
                     "installed": installed,
                     "authenticated": is_auth,
+                    "version": cur_ver_raw or h.get("version") or "",
+                    "current_version": upd_info["current_version"],
+                    "latest_version": upd_info["latest_version"],
+                    "update_available": upd_info["update_available"],
                     "state": eng_state,
                     "health_error": health_err,
                     "label": meta.get("label") or h.get("label") or name,

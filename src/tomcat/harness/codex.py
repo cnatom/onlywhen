@@ -78,7 +78,13 @@ class CodexHarness:
         self.extra_args = list(extra_args or [])
 
     def detect(self) -> HarnessInfo:
-        path = shutil.which(self.binary)
+        from tomcat.harness.catalog import find_best_cli_binary
+
+        if self.binary == "codex":
+            path, version = find_best_cli_binary("codex")
+        else:
+            path = shutil.which(self.binary)
+            version = probe_version(path) if path else ""
         if not path:
             return HarnessInfo(
                 name=self.name,
@@ -87,7 +93,6 @@ class CodexHarness:
                 authenticated=False,
                 detail="Not found on PATH (install with: npm i -g @openai/codex)",
             )
-        version = probe_version(path)
         auth_file = Path.home() / ".codex" / "auth.json"
         authed = auth_file.is_file() or bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("CODEX_API_KEY"))
         detail = "Logged in via ~/.codex/auth.json" if auth_file.is_file() else (
@@ -113,7 +118,9 @@ class CodexHarness:
         images: list[str] | None = None,
         on_delta: Callable[[str], None] | None = None,
     ) -> str:
-        path = shutil.which(self.binary)
+        from tomcat.harness.catalog import find_best_cli_binary
+
+        path = find_best_cli_binary("codex")[0] if self.binary == "codex" else shutil.which(self.binary)
         if not path:
             raise HarnessError("Codex CLI not found on PATH")
         cmd: list[str] = [

@@ -38,6 +38,8 @@ def main() -> None:
         {
             "codex": {
                 "installed": True,
+                "version": "codex-cli 0.147.0",
+                "latest_version": "0.174.0",
                 "default_model": "gpt-6.2-sol",
                 "default_reasoning": "low",
                 "models": [
