@@ -2381,6 +2381,31 @@ function renderEnginesView(harData: any) {
   renderEngineDetail(harData);
 }
 
+const upgradingEngines = new Set<string>();
+const upgradePollers = new Map<string, number>();
+
+function ensureUpgradePoller(engName: string, label: string) {
+  if (upgradePollers.has(engName)) return;
+  const tid = window.setInterval(async () => {
+    try {
+      const st = await api(`/api/harnesses/upgrade/status?name=${encodeURIComponent(engName)}`);
+      if (st.status === "running") return;
+      window.clearInterval(tid);
+      upgradePollers.delete(engName);
+      upgradingEngines.delete(engName);
+      if (st.status === "done") {
+        toast(st.message || `${label} 已升级完成`);
+        await api("/api/harnesses/refresh", {}).catch(() => {});
+        await loadAll(true);
+      } else if (st.status === "error") {
+        toast(st.message || `${label} 升级失败`);
+        if (cachedHarnesses) renderEnginesView(cachedHarnesses);
+      }
+    } catch {}
+  }, 3000);
+  upgradePollers.set(engName, tid);
+}
+
 function renderEngineDetail(harData: any) {
   const detail = document.getElementById("eng-detail")!;
   const list: any[] = harData.harnesses || [];
@@ -2503,9 +2528,15 @@ function renderEngineDetail(harData: any) {
   const models: any[] = eng.models || [];
   const rLevels: string[] = eng.reasoning_levels || [];
   const engState: string = eng.state || (eng.installed ? "ready" : "not_installed");
+  const isUpgrading = upgradingEngines.has(eng.name) || eng.upgrade_status === "running";
+  if (eng.upgrade_status === "running") {
+    upgradingEngines.add(eng.name);
+    ensureUpgradePoller(eng.name, eng.label);
+  }
   const hasUpdate = Boolean(eng.update_available && eng.latest_version);
   const subParts = [eng.version || eng.detail || eng.tagline || ""];
-  if (hasUpdate) subParts.push(`可升级至 ${eng.latest_version}（旧版本可能缺少新模型）`);
+  if (isUpgrading) subParts.push("后台正在升级，切换页面不会中断…");
+  else if (hasUpdate) subParts.push(`可升级至 ${eng.latest_version}（旧版本可能缺少新模型）`);
 
   detail.innerHTML = `
     <div class="detail-page">
@@ -2519,9 +2550,11 @@ function renderEngineDetail(harData: any) {
         </div>
         <div class="kv-right">
           ${
-            eng.installed && eng.can_upgrade && (engState === "broken" || hasUpdate)
-              ? `<button class="btn sm primary" id="eng-btn-upgrade" data-e2e="engine.upgrade" type="button">${
-                  engState === "broken" ? "修复 / 升级" : `升级至 ${esc(eng.latest_version)}`
+            eng.installed && eng.can_upgrade && (engState === "broken" || hasUpdate || isUpgrading)
+              ? `<button class="btn sm primary" id="eng-btn-upgrade" data-e2e="engine.upgrade" type="button" ${
+                  isUpgrading ? "disabled" : ""
+                }>${
+                  isUpgrading ? "升级中…" : engState === "broken" ? "修复 / 升级" : `升级至 ${esc(eng.latest_version)}`
                 }</button>`
               : ""
           }
@@ -2730,18 +2763,27 @@ function renderEngineDetail(harData: any) {
   document.getElementById("eng-btn-upgrade")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement;
     const orig = btn.textContent || "升级";
+    upgradingEngines.add(eng.name);
     btn.disabled = true;
     btn.textContent = "升级中…";
     try {
       const res = await api("/api/harnesses/upgrade", { name: eng.name });
-      toast(res.message || `${eng.label} 已升级完成`);
-      if (res.harnesses_snapshot) {
-        cachedHarnesses = res.harnesses_snapshot;
-        renderEnginesView(res.harnesses_snapshot);
+      if (res.status === "running") {
+        toast(`已在后台开始升级 ${eng.label}，可自由切换页面`);
+        ensureUpgradePoller(eng.name, eng.label);
+        if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
       } else {
-        await loadAll(true);
+        upgradingEngines.delete(eng.name);
+        toast(res.message || `${eng.label} 已升级完成`);
+        if (res.harnesses_snapshot) {
+          cachedHarnesses = res.harnesses_snapshot;
+          renderEnginesView(res.harnesses_snapshot);
+        } else {
+          await loadAll(true);
+        }
       }
     } catch (e: any) {
+      upgradingEngines.delete(eng.name);
       toast(e.message || "升级失败");
       btn.disabled = false;
       btn.textContent = orig;

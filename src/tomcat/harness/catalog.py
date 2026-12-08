@@ -532,69 +532,107 @@ def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, "output": out, "message": f"{meta.get('label', engine_name)} 安装成功"}
 
 
-def upgrade_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
-    """Upgrade or repair an installed CLI engine to @latest and clear cached models."""
+_UPGRADE_JOBS: dict[str, dict[str, Any]] = {}
+
+
+def get_engine_upgrade_status(engine_name: str) -> dict[str, Any]:
+    job = _UPGRADE_JOBS.get(engine_name)
+    if not job:
+        return {"ok": True, "engine": engine_name, "status": "idle", "message": "", "version": ""}
+    return {"ok": True, **job}
+
+
+def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[int, dict[str, Any]]:
+    """Start an async background upgrade/repair job so long npm installs never time out HTTP/RPC."""
     import os
+    import threading
 
     meta = CLI_ENGINE_META.get(engine_name)
     if not meta or not meta.get("install_cmd"):
         return 400, {"ok": False, "error": f"引擎 {engine_name} 暂不支持一键升级"}
+
+    existing = _UPGRADE_JOBS.get(engine_name)
+    if existing and existing.get("status") == "running":
+        return 200, {"ok": True, **existing}
+
     if os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1":
         _MODEL_CACHE.pop(engine_name, None)
-        return 200, {"ok": True, "output": "sandbox upgraded", "message": f"{meta.get('label', engine_name)} 已升级至最新版本"}
+        job = {
+            "engine": engine_name,
+            "status": "done",
+            "version": "0.174.0",
+            "message": f"{meta.get('label', engine_name)} 已升级至 0.174.0",
+            "started_at": time.time(),
+        }
+        _UPGRADE_JOBS[engine_name] = job
+        return 200, {"ok": True, **job}
 
     cmd = list(meta["install_cmd"])
-    before_path, before_ver = find_best_cli_binary(engine_name)
-    before_sem = parse_semver(before_ver)
     exe = shutil.which(cmd[0])
     if not exe:
         return 400, {"ok": False, "error": f"目标设备未检测到 {cmd[0]}，无法自动升级"}
     cmd[0] = exe
     if meta["install_cmd"][0] == "npm" and len(cmd) >= 4 and not cmd[-1].endswith("@latest"):
         cmd[-1] = f"{cmd[-1]}@latest"
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            timeout=180,
-            **subprocess_hidden_kwargs(),
-        )
-    except Exception as exc:
-        return 500, {"ok": False, "error": str(exc)}
-    out = (_decode_cli_output(proc.stdout) or _decode_cli_output(proc.stderr)).strip()[-400:]
-    if proc.returncode != 0:
-        return 400, {"ok": False, "error": out or f"升级失败（退出码 {proc.returncode}）"}
-    _MODEL_CACHE.pop(engine_name, None)
-    _NPM_LATEST_CACHE.pop(NPM_PACKAGE_MAP.get(engine_name, ""), None)
-    after_path, after_ver = find_best_cli_binary(engine_name)
-    after_sem = parse_semver(after_ver)
-    after_norm = format_semver(after_ver)
-    # Trigger a lightweight cache refresh if codex upgraded successfully
-    if engine_name == "codex" and after_path and (not before_sem or (after_sem and after_sem > before_sem)):
+
+    before_path, before_ver = find_best_cli_binary(engine_name)
+    before_sem = parse_semver(before_ver)
+    job: dict[str, Any] = {
+        "engine": engine_name,
+        "status": "running",
+        "version": format_semver(before_ver),
+        "message": f"正在升级 {meta.get('label', engine_name)}…",
+        "started_at": time.time(),
+    }
+    _UPGRADE_JOBS[engine_name] = job
+
+    def _worker() -> None:
         try:
-            subprocess.run(
-                [after_path, "login", "status"],
+            proc = subprocess.run(
+                cmd,
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=10,
+                timeout=240,
                 **subprocess_hidden_kwargs(),
             )
-        except Exception:
-            pass
-    msg = (
-        f"{meta.get('label', engine_name)} 已升级至 {after_norm}"
-        if after_norm
-        else f"{meta.get('label', engine_name)} 已升级完成"
-    )
-    return 200, {
-        "ok": True,
-        "output": out,
-        "version": after_norm,
-        "binary_path": after_path or before_path or "",
-        "message": msg,
-    }
+            out = (_decode_cli_output(proc.stdout) or _decode_cli_output(proc.stderr)).strip()[-400:]
+            if proc.returncode != 0:
+                job["status"] = "error"
+                job["message"] = out or f"升级失败（退出码 {proc.returncode}）"
+                return
+            _MODEL_CACHE.pop(engine_name, None)
+            _NPM_LATEST_CACHE.pop(NPM_PACKAGE_MAP.get(engine_name, ""), None)
+            after_path, after_ver = find_best_cli_binary(engine_name)
+            after_sem = parse_semver(after_ver)
+            after_norm = format_semver(after_ver)
+            if engine_name == "codex" and after_path and (not before_sem or (after_sem and after_sem > before_sem)):
+                try:
+                    subprocess.run(
+                        [after_path, "login", "status"],
+                        capture_output=True,
+                        timeout=10,
+                        **subprocess_hidden_kwargs(),
+                    )
+                except Exception:
+                    pass
+            job["status"] = "done"
+            job["version"] = after_norm
+            job["binary_path"] = after_path or before_path or ""
+            job["message"] = (
+                f"{meta.get('label', engine_name)} 已升级至 {after_norm}"
+                if after_norm
+                else f"{meta.get('label', engine_name)} 已升级完成"
+            )
+            if callable(on_complete):
+                try:
+                    on_complete()
+                except Exception:
+                    pass
+        except Exception as exc:
+            job["status"] = "error"
+            job["message"] = str(exc)[:240]
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return 200, {"ok": True, **job}
 
 
 _AUTH_SESSIONS: dict[str, dict[str, Any]] = {}

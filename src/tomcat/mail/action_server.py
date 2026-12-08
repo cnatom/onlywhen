@@ -332,7 +332,7 @@ def make_handler(
             matched = next((m for m in real_models if str(m.get("id")) == cur_model), None)
             supports_vis = bool(matched.get("vision")) if isinstance(matched, dict) and "vision" in matched else infer_model_vision(cur_model)
             cur_reasoning = str(reason_map.get(name) or disc.get("default_reasoning") or ("low" if meta.get("supports_reasoning") else ""))
-            from tomcat.harness.catalog import check_engine_update
+            from tomcat.harness.catalog import check_engine_update, get_engine_upgrade_status
 
             visible_sidebar = bool(sidebar_map[name]) if name in sidebar_map else installed
             health_err = str(disc.get("health_error") or "")
@@ -344,6 +344,7 @@ def make_handler(
                 if installed
                 else {"current_version": "", "latest_version": "", "update_available": False}
             )
+            upg_job = get_engine_upgrade_status(name)
             if not installed:
                 eng_state = "not_installed"
             elif health_err:
@@ -362,6 +363,8 @@ def make_handler(
                     "current_version": upd_info["current_version"],
                     "latest_version": upd_info["latest_version"],
                     "update_available": upd_info["update_available"],
+                    "upgrade_status": upg_job.get("status", "idle"),
+                    "upgrade_message": upg_job.get("message", ""),
                     "state": eng_state,
                     "health_error": health_err,
                     "label": meta.get("label") or h.get("label") or name,
@@ -1022,6 +1025,26 @@ def make_handler(
                 feed_dir = state_dir or (home / ".state" if home else Path.cwd() / ".state")
                 feed = HtmlFeedOutput(feed_dir, tz=tz)
                 self._send(200, render_feed_html(feed.load_items()).encode("utf-8"))
+                return
+            if path == "/api/harnesses/upgrade/status":
+                if not self._require_local():
+                    return
+                from urllib.parse import parse_qs as _pqs
+                from urllib.parse import urlparse as _up
+
+                from tomcat.harness.catalog import get_engine_upgrade_status
+                from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
+
+                eng_name = (_pqs(_up(self.path).query).get("name") or [""])[0].strip()
+                pairing = get_pairing(store)
+                if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                    rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "GET", self.path, timeout=8.0)
+                    if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
+                        rbody = rpc_resp.get("body")
+                        if isinstance(rbody, dict):
+                            self._send_json(200, rbody)
+                            return
+                self._send_json(200, get_engine_upgrade_status(eng_name))
                 return
             if path == "/api/harnesses/auth/status":
                 if not self._require_local():
@@ -2207,7 +2230,7 @@ def make_handler(
 
                         name = str(body.get("name") or "").strip()
                         code, resp = upgrade_cli_engine(name)
-                        if code == 200:
+                        if code == 200 and resp.get("status") == "done":
                             resp["harnesses_snapshot"] = _build_harnesses_payload(cfg_obj, refresh_models=True)
                         self._send_json(code, resp)
                         return
