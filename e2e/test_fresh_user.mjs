@@ -90,15 +90,16 @@ async function run() {
   await page.screenshot({ path: path.join(SHOT_DIR, "06-engines.png") });
   console.log("  ✓ Pure CLI Engine Directory verified (0 fake models, 0 Direct API)");
 
-  // 7. Verify Settings -> Connection (Codex 3-Tab, no private relay URL)
+  // 7. Verify Settings -> Connection (Codex-style pre-check: 0 inputs by default, no half-working link code when unconfigured)
   await page.click("#btn-settings");
   await page.click('[data-set-section="link"]');
-  await page.waitForSelector('[data-link-sub="init"]');
-  await page.click('[data-link-sub="init"]');
-  const relayVal = await page.inputValue("#link-relay-url");
-  assert(relayVal === "", `Relay input should default to empty for open-source users, got: ${relayVal}`);
+  await page.waitForSelector("#btn-toggle-add-dev");
+  assert((await page.locator("#link-smart-input").count()) === 0, "Add device input should be hidden by default");
+  assert((await page.locator("#link-relay-url").count()) === 0, "Relay input should never be exposed in UI");
+  assert((await page.locator("#toggle-share-local").count()) === 0, "Share toggle should be hidden until remote relay is configured");
+  await page.waitForSelector("#btn-copy-ai-relay");
   await page.screenshot({ path: path.join(SHOT_DIR, "07-settings-link.png") });
-  console.log("  ✓ Codex 3-Tab Settings -> Connection verified (0 private relay leaks)");
+  console.log("  ✓ Codex-style Settings -> Connection verified (pre-checked readiness, 0 default inputs, 0 private relay leaks)");
 
   await browser.close();
 

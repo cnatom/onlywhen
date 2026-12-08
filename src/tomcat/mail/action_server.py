@@ -6,6 +6,7 @@ import datetime as dt
 import html
 import json
 import logging
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -839,11 +840,15 @@ def make_handler(
                     if isinstance(remote_snap, dict) and isinstance(remote_snap.get("focus"), dict)
                     else companion_engine.get_status()
                 )
+                dnd_until = float(store.get("pet_dnd_until") or 0)
+                dnd_active = dnd_until > time.time()
                 self._send_json(
                     200,
                     {
                         "ok": True,
                         "mode": str(store.get("pet_mode") or "silent"),
+                        "dnd_until": dnd_until if dnd_active else 0,
+                        "dnd_active": dnd_active,
                         "focus": focus_st,
                         "pets": [
                             {k: v for k, v in p.items() if k != "sprite_path"}
@@ -1335,11 +1340,35 @@ def make_handler(
                 if path == "/api/pet/mode":
                     from tomcat.outputs.pet_out import get_pet_broker
 
-                    mode = "companion" if str(body.get("mode") or "").lower() == "companion" else "silent"
-                    store.put("pet_mode", mode)
-                    get_pet_broker().set_state("waving", mode=mode)
-                    _relay_control("pet_mode", {"mode": mode})
-                    self._send_json(200, {"ok": True, "mode": mode})
+                    cur_mode = str(store.get("pet_mode") or "silent")
+                    if "mode" in body and body.get("mode") is not None:
+                        mode = "companion" if str(body.get("mode") or "").lower() == "companion" else "silent"
+                        store.put("pet_mode", mode)
+                        get_pet_broker().set_state("waving", mode=mode)
+                        _relay_control("pet_mode", {"mode": mode})
+                    else:
+                        mode = cur_mode
+
+                    if "dnd_minutes" in body:
+                        try:
+                            mins = int(body.get("dnd_minutes") or 0)
+                        except (TypeError, ValueError):
+                            mins = 0
+                        dnd_until = (time.time() + mins * 60) if mins > 0 else 0.0
+                        store.put("pet_dnd_until", dnd_until)
+                    else:
+                        dnd_until = float(store.get("pet_dnd_until") or 0)
+
+                    dnd_active = dnd_until > time.time()
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "mode": mode,
+                            "dnd_until": dnd_until if dnd_active else 0,
+                            "dnd_active": dnd_active,
+                        },
+                    )
                     return
                 if path == "/api/pet/focus":
                     chat_name = str(body.get("chat") or "").strip()
@@ -1627,7 +1656,9 @@ def make_handler(
                             except Exception:
                                 pass
 
-                    if body.get("urgent") or (pet_mode == "companion" and should_speak):
+                    dnd_until = float(store.get("pet_dnd_until") or 0)
+                    dnd_active = dnd_until > now_ts
+                    if not dnd_active and (body.get("urgent") or (pet_mode == "companion" and should_speak)):
                         def _handle_batch(chat_key: str, batch: list[dict[str, Any]], ctx: list[dict[str, Any]]) -> None:
                             last_ev = batch[-1]
                             is_urg = any(bool(e.get("urgent")) for e in batch)

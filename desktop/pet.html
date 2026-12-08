@@ -38,9 +38,12 @@
     .stage {
       position: relative; width: 100%; height: 100%;
       display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end;
-      padding: 12px;
+      padding: 8px;
     }
     .bubble {
+      position: absolute;
+      right: 12px;
+      bottom: 108px;
       width: 274px;
       background: var(--bubble-bg);
       backdrop-filter: blur(22px);
@@ -49,7 +52,6 @@
       border: 1px solid var(--bubble-line);
       border-radius: 14px;
       padding: 10px 12px;
-      margin-bottom: 10px;
       font-size: 13px;
       line-height: 1.5;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
@@ -195,7 +197,7 @@
       </form>
     </div>
 
-    <div class="pet-box" id="pet-box" title="拖动移动 · 点击打开菜单">
+    <div class="pet-box" id="pet-box" aria-label="OnlyWhen 悬浮气泡">
       <svg class="white-pet state-idle" id="white-pet" viewBox="0 0 100 100" fill="none">
         <defs>
           <radialGradient id="bubbleGrad" cx="35%" cy="28%" r="72%">

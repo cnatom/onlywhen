@@ -1,12 +1,30 @@
-# OnlyWhen — Agent Guidelines & Product Copywriting Standard
+# OnlyWhen — Agent Guidelines & Product Standard
 
-## 1. Product & Architecture Principles
+## 0. Product Philosophy (North Star)
+> **Put complexity on the system and AI; leave certainty and restraint to the user. Users make intent decisions, never technical configurations.**
+
+1. **Hide Technical Plumbing**: Never make users learn `内网 / 外网 / 局域网 / 中继 / 端口 / 后端 / 大脑`. Never put an input box in the UI that even the author wouldn't know how to type manually.
+2. **Pre-Check Readiness, Never Ship Half-Working Controls**: Auto-detect prerequisites first. If not ready (e.g. sharing not configured), hide the toggle and do not generate a link code—only show the next setup action so users never hit dead ends on another device.
+3. **Progressive Disclosure & Zero Redundancy**: Default views show status and primary actions (0 fill-in-the-blank forms). Merge overlapping inputs into one smart input; never duplicate the same action on one screen.
+4. **Physical Intuition & Native Desktop Craft**: Transparent windows must shrink to fit content; dragging must preserve dialog visibility and never jump; hover works without focus; right-click opens native OS submenus; suppress WebView `Reload / Inspect Element`.
+5. **Complex Setup → 1-Sentence AI Skill; Daily UI → Apple / Codex Restraint**: One-time complex integrations (WeChat decoding, cloud relay, Linux server) run via AI assistant + CLI `SKILL.md`, keeping the everyday UI minimal and plain.
+
+## 1. Architecture Rules
 - **Stateless Frontend, Single Source of Truth**: Desktop/Web/Mobile clients are presentation layers; remote hosts are persisted in `saved_hosts` with `selected_host_id` and switched via the topbar host selector (never overwrite existing saved devices when sharing the local machine).
 - **Zero Fake / Placeholder UI**: Never ship non-existent plugins, hardcoded demo model lists, or unnecessary test buttons (e.g. "测试气泡", "模拟消息", "测试生成"). Only keep genuinely needed diagnostics such as email IMAP/SMTP connection tests.
 - **Strict Plugin Isolation**: Plugin-specific UI and state live inside the plugin's own UI/API and `SKILL.md`, never leaked into core shell tabs.
 - **Complex Setup → 1-Sentence AI Skill**: Complex one-time integrations (WeChat record decoding, self-hosted E2EE relay, Linux server deployment) are encapsulated in online `SKILL.md` files invoked by a single copyable sentence.
 
-## 2. UI Copywriting Standard (Apple / Codex macOS Tone)
+## 2. Progressive Disclosure & Minimalist UX Standard
+Follow ChatGPT / Codex macOS restraint: simplify user decisions and eliminate redundant entry points.
+- **Zero Fill-in-the-Blank Forms by Default**: Default settings views should show clear status lists, switches, and primary actions—never dump 3+ text inputs, multi-tab ops forms, or verbose grey hint boxes upfront.
+- **Progressive Disclosure**: Only reveal inputs when the user explicitly clicks an action (e.g. `+ 连接新设备`) or toggles a capability (e.g. `允许其他设备连接这台电脑`). Advanced/optional parameters (external relay URL, bearer token, Linux server deployment) stay collapsed behind a secondary disclosure (`▸ 高级 / 可选`).
+- **One Smart Input Instead of Multiple Tabs**: Merge overlapping connection/input flows into a single smart input that auto-detects the format (e.g. `onlywhen://...` link code vs `http(s)://...` direct URL) rather than forcing the user to pick between 3 technical tabs.
+- **No Redundant Entry Points**: Avoid duplicating the same action on one screen (e.g. do not show a separate `切回本机` button when the topbar host selector and device list already provide switching).
+- **Hide Network Plumbing & Pre-Check Readiness**: Never force users to understand or choose between `内网 / 外网 / 局域网 / 同一 Wi-Fi / 加密中继 / 端口`, and never show a raw relay URL input in the UI. Automatically detect whether sharing is configured first: if not configured, show a single AI setup action and do not generate a half-working link code; once configured, show only one unified `连接码`.
+- **Native Desktop Craft**: Suppress default WebView `Reload / Inspect Element` context menus on non-text areas; keep native text copy/paste in editable/selected text; use native OS context menus for the floating pet.
+
+## 3. UI Copywriting Standard (Apple / Codex macOS Tone)
 Write concise, restrained, plain Chinese. Every label should read like a native macOS app (e.g. Codex Desktop / ChatGPT macOS), never like an AI-generated marketing dashboard or an internal developer tool.
 
 ### Banned Terms → Preferred Replacements
