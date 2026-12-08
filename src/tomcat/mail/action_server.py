@@ -850,15 +850,22 @@ def make_handler(
                 if len(parts) < 5 or not parts[4]:
                     self._send_json(404, {"ok": False, "error": "plugin action required"})
                     return
+                from urllib.parse import parse_qs as _pqs
+                from urllib.parse import urlparse as _up
+
                 pid, action = parts[3], parts[4]
+                want_fresh = (_pqs(_up(self.path).query).get("fresh") or [""])[0] == "1"
                 pairing = get_pairing(store)
                 if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
-                    rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "GET", path, timeout=8.0)
-                    if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
-                        rbody = rpc_resp.get("body")
-                        if isinstance(rbody, dict):
-                            self._send_json(200, rbody)
-                            return
+                    snap = store.get("remote_overview")
+                    has_cached = isinstance(snap, dict) and isinstance((snap.get("channels") or {}).get(pid), dict)
+                    if want_fresh or not has_cached:
+                        rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "GET", path, timeout=8.0)
+                        if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
+                            rbody = rpc_resp.get("body")
+                            if isinstance(rbody, dict):
+                                self._send_json(200, rbody)
+                                return
                 plug = _find_plugin(pid)
                 handler_fn = getattr(plug, "handle_api", None) if plug is not None else None
                 if not callable(handler_fn):

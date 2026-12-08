@@ -205,7 +205,7 @@
         </div>
       </div>
 
-      <div id="accounts"></div>
+      <div id="accounts"><div style="font-size:12px;color:var(--muted);padding:14px 0;">正在加载…</div></div>
 
       <!-- Single-field rename panel ONLY for already-connected accounts -->
       <div class="panel-box" id="acct-editor">
@@ -345,7 +345,7 @@
               body: JSON.stringify({ id, label: item ? item.label : id, enabled: nextEn })
             });
             notifyHost(nextEn ? "已启用该微信账号" : "已暂停该微信账号", true);
-            await load();
+            await load(true);
           } catch {
             ev.target.checked = !nextEn;
           } finally {
@@ -373,7 +373,7 @@
               body: JSON.stringify({ id })
             });
             notifyHost("已移除账号", true);
-            await load();
+            await load(true);
           } catch {
             b.disabled = false;
             b.textContent = "移除";
@@ -382,9 +382,17 @@
       );
     }
 
-    async function load() {
-      const res = await fetch("/api/plugins/wechat/config");
+    let lastRenderSig = "";
+    async function load(fresh = false) {
+      const url = fresh ? "/api/plugins/wechat/config?fresh=1" : "/api/plugins/wechat/config";
+      const res = await fetch(url);
       const data = await res.json();
+      const sig = JSON.stringify({
+        a: data.accounts || [],
+        en: Boolean(data.input_enabled),
+        f: data.focus || {},
+        m: data.pet_mode || "silent",
+      });
       setupPromptText = data.setup_prompt || "";
       document.getElementById("prompt-line").textContent = setupPromptText;
       document.getElementById("sw-input").checked = Boolean(data.input_enabled);
@@ -393,8 +401,11 @@
       if (prevCount === 0 && accountsCache.length > 0) {
         document.getElementById("add-skill-panel").classList.remove("open");
       }
-      renderAccounts();
-      renderFocus(data.focus || {}, data.pet_mode || "silent");
+      if (sig !== lastRenderSig || !lastRenderSig) {
+        lastRenderSig = sig;
+        renderAccounts();
+        renderFocus(data.focus || {}, data.pet_mode || "silent");
+      }
     }
 
     function startWaitPoll() {
@@ -439,7 +450,7 @@
       btn.textContent = "检测中…";
       try {
         const before = accountsCache.length;
-        await load();
+        await load(true);
         notifyHost(accountsCache.length > before ? "已检测到新接入的微信账号" : "暂未检测到新账号，请在 AI 助手中完成接入", accountsCache.length > before);
       } finally {
         btn.disabled = false;
@@ -501,7 +512,7 @@
         });
         document.getElementById("acct-editor").classList.remove("open");
         notifyHost("已重命名账号", true);
-        await load();
+        await load(true);
       } finally {
         btn.disabled = false;
         btn.textContent = "保存";
@@ -528,7 +539,10 @@
       }
     });
 
-    load();
+    load(false).then(() => {
+      // Quietly revalidate against remote host in background without flashing empty UI
+      load(true).catch(() => {});
+    });
   </script>
 </body>
 </html>
