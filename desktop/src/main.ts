@@ -36,6 +36,7 @@ let activeSettingSection: SettingSection = "general";
 let activeLinkSubTab: "join" | "init" | "direct" = "join";
 
 let cachedOverview: any = null;
+let cachedHosts: any = null;
 let cachedOutsData: any = null;
 let cachedHarnesses: any = null;
 let cachedPetMode: "silent" | "companion" = "silent";
@@ -146,10 +147,69 @@ settingsBtn.addEventListener("click", () => {
   switchView("settings");
 });
 
-document.getElementById("conn-chip")!.addEventListener("click", () => {
-  activeSettingSection = "link";
-  updateSettingsSidebar();
-  switchView("settings");
+const hostMenuEl = document.getElementById("host-menu")!;
+const connChipEl = document.getElementById("conn-chip")!;
+
+async function selectHostById(hid: string) {
+  hostMenuEl.classList.remove("open");
+  try {
+    const res = await api("/api/hosts/select", { id: hid });
+    if (res.kind === "direct" && res.direct_url) {
+      localStorage.setItem("ow_server_url", res.direct_url);
+      localStorage.setItem("ow_server_token", res.token || "");
+    } else {
+      localStorage.removeItem("ow_server_url");
+      localStorage.removeItem("ow_server_token");
+    }
+    cachedEmailCfg = null;
+    mountedPluginKey = "";
+    toast(`已切换至 ${res.active_host_name || hid}`);
+    await loadAll();
+  } catch (e: any) {
+    toast(e.message);
+  }
+}
+
+function renderHostMenu() {
+  const hosts: any[] = cachedHosts?.hosts || [{ id: "local", name: "本机", kind: "local", online: true }];
+  const activeId = cachedHosts?.active_host_id || "local";
+  hostMenuEl.innerHTML = `
+    <div class="host-menu-cap">切换运行后端</div>
+    ${hosts
+      .map(
+        (h) => `<button class="host-menu-item ${h.id === activeId ? "active" : ""}" data-pick-host="${esc(h.id)}" type="button">
+          <span class="md-dot ${h.id === activeId ? "online" : "idle"}"></span>
+          <span class="host-menu-name">${esc(h.name)}</span>
+          ${h.id === activeId ? `<span style="color:var(--accent);font-weight:600;font-size:12px;">✓</span>` : ""}
+        </button>`
+      )
+      .join("")}
+    <div class="host-menu-sep"></div>
+    <button class="host-menu-item" id="host-menu-manage" type="button" style="color:var(--muted);">
+      <span>+ 连接新设备 / 管理连接…</span>
+    </button>
+  `;
+  hostMenuEl.querySelectorAll<HTMLButtonElement>("[data-pick-host]").forEach((b) =>
+    b.addEventListener("click", () => selectHostById(b.dataset.pickHost || "local"))
+  );
+  document.getElementById("host-menu-manage")?.addEventListener("click", () => {
+    hostMenuEl.classList.remove("open");
+    activeSettingSection = "link";
+    activeLinkSubTab = "join";
+    updateSettingsSidebar();
+    switchView("settings");
+  });
+}
+
+connChipEl.addEventListener("click", (e) => {
+  e.stopPropagation();
+  renderHostMenu();
+  hostMenuEl.classList.toggle("open");
+});
+document.addEventListener("click", (e) => {
+  if (!(e.target as HTMLElement)?.closest(".host-switcher-wrap")) {
+    hostMenuEl.classList.remove("open");
+  }
 });
 
 // Feed left sidebar navigation (Pet Chat / Active / Silent / All)
@@ -1863,20 +1923,42 @@ function renderSettingsDetail() {
     return;
   }
 
-  // activeSettingSection === "link" (Codex 3-Tab style + 1-sentence AI Skill for self-hosted relay / Linux Core)
+  // activeSettingSection === "link" (Codex 3-Tab style + persistent saved hosts + 1-sentence AI Skill)
   const linkInfo = cachedEmailCfg?.link || link || {};
-  const isPaired = Boolean(link.paired || linkInfo.paired);
-  const roleStr = link.role || linkInfo.role || "";
+  const hostsList: any[] = cachedHosts?.hosts || [];
+  const remoteHosts = hostsList.filter((h) => h.id !== "local");
+  const activeHostId = cachedHosts?.active_host_id || "local";
+  const activeHostName = cachedHosts?.active_host_name || "本机";
   const lanUrl = linkInfo.lan_url || "http://127.0.0.1:18790";
   const savedRelay = linkInfo.relay_url || "";
   const skillUrl = linkInfo.remote_skill_url || "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md";
   const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare E2EE 中继并生成 OnlyWhen 跨设备配对码。`;
   const aiServerPrompt = `请阅读 ${skillUrl} ，帮我把 OnlyWhen Core 部署到我的远端电脑或 Linux 服务器，并配置好安全连接。`;
-  const pairedDesc = isPaired
-    ? roleStr === "companion"
-      ? "当前作为无状态前端，已连接远端 Core"
-      : "当前本机作为 Core，允许已配对设备远程连接"
-    : "当前在本机运行（默认）";
+  const pairedDesc =
+    activeHostId === "local"
+      ? `当前正在使用：${activeHostName}（随时可在右上角下拉切换其他设备）`
+      : `当前正在使用远端后端：${activeHostName}`;
+
+  const savedHostRows = remoteHosts.length
+    ? remoteHosts
+        .map(
+          (h) => `<div class="kv-row">
+            <div class="kv-left">
+              <div class="kv-name"><span class="md-dot ${h.id === activeHostId ? "online" : "idle"}"></span>${esc(h.name)}</div>
+              <div class="kv-desc">${h.kind === "direct" ? esc(h.direct_url || "直连服务器") : `加密中继 · ${esc(h.room_id || "")}`}</div>
+            </div>
+            <div class="kv-right">
+              ${
+                h.id === activeHostId
+                  ? `<span class="tag ok">当前使用</span>`
+                  : `<button class="btn sm primary" data-use-host="${esc(h.id)}" type="button">切换</button>`
+              }
+              <button class="btn sm danger" data-rm-host="${esc(h.id)}" type="button">移除</button>
+            </div>
+          </div>`
+        )
+        .join("")
+    : `<div class="kv-row"><div class="kv-desc">暂未添加远端设备，在下方粘贴配对码即可保存并随时切换。</div></div>`;
 
   detail.innerHTML = `
     <div class="detail-page">
@@ -1886,8 +1968,8 @@ function renderSettingsDetail() {
           <div class="detail-sub">${esc(pairedDesc)}</div>
         </div>
         ${
-          isPaired
-            ? `<button class="btn sm danger" id="btn-link-disconnect" type="button">断开远端配对</button>`
+          activeHostId !== "local"
+            ? `<button class="btn sm" id="btn-link-disconnect" type="button">切回本机</button>`
             : ""
         }
       </div>
@@ -1901,6 +1983,7 @@ function renderSettingsDetail() {
       ${
         activeLinkSubTab === "init"
           ? `<div class="form-block" style="border-top:1px solid var(--border);">
+              <div class="hint-box">生成配对码仅用于允许其他设备连接本机，不会覆盖你当前选中的远端设备。</div>
               <div>
                 <div class="field-lbl">局域网直连地址（同一 Wi-Fi 免中继）</div>
                 <div style="display:flex;gap:8px;">
@@ -1925,24 +2008,42 @@ function renderSettingsDetail() {
               </div>
             </div>`
           : activeLinkSubTab === "join"
-          ? `<div class="form-block" style="border-top:1px solid var(--border);">
-              <div>
-                <div class="field-lbl">粘贴另一台电脑生成的配对码</div>
-                <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
-                <div class="hint-box">连接后本机作为纯前端运行，所有信号、对话、引擎与记忆实时同步自远端 Core。</div>
-              </div>
-              <div style="display:flex;justify-content:flex-end;">
-                <button class="btn primary" id="btn-link-join" type="button">连接该设备</button>
+          ? `<div class="detail-sec" style="margin-top:0;">
+              <div class="detail-sec-head">已保存的远端设备</div>
+              ${savedHostRows}
+            </div>
+            <div class="detail-sec">
+              <div class="detail-sec-head">添加新设备</div>
+              <div class="form-block">
+                <div class="form-row-2">
+                  <div>
+                    <div class="field-lbl">设备备注名</div>
+                    <input class="field-in" id="link-join-name" placeholder="如：Windows 大脑 / 公司电脑">
+                  </div>
+                  <div>
+                    <div class="field-lbl">配对码</div>
+                    <input class="field-in" id="link-join-uri" placeholder="onlywhen://link?room=...&secret=...&relay=...">
+                  </div>
+                </div>
+                <div style="display:flex;justify-content:flex-end;">
+                  <button class="btn primary" id="btn-link-join" type="button">添加并切换</button>
+                </div>
               </div>
             </div>`
           : `<div class="form-block" style="border-top:1px solid var(--border);">
+              <div class="form-row-2">
+                <div>
+                  <div class="field-lbl">服务器备注名</div>
+                  <input class="field-in" id="srv-name" placeholder="如：Linux 服务器">
+                </div>
+                <div>
+                  <div class="field-lbl">访问密钥（本机留空）</div>
+                  <input class="field-in" id="srv-token" type="password" value="${esc(getServerToken())}" placeholder="Bearer Token">
+                </div>
+              </div>
               <div>
                 <div class="field-lbl">Core 服务地址（HTTPS / Tailscale / SSH 隧道映射端口）</div>
                 <input class="field-in" id="srv-url" value="${esc(getServerUrl())}" placeholder="https://onlywhen.example.com 或 http://127.0.0.1:18790">
-              </div>
-              <div>
-                <div class="field-lbl">访问密钥（本机留空）</div>
-                <input class="field-in" id="srv-token" type="password" value="${esc(getServerToken())}" placeholder="Bearer Token">
               </div>
               <div class="hint-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <span>想把 Core 部署到 Linux 服务器或配置 SSH 隧道？让 AI 一键搞定：</span>
@@ -1963,18 +2064,21 @@ function renderSettingsDetail() {
       renderSettingsDetail();
     })
   );
-  document.getElementById("btn-link-disconnect")?.addEventListener("click", async () => {
-    try {
-      await api("/api/link/disconnect", {});
-      localStorage.removeItem("ow_server_url");
-      localStorage.removeItem("ow_server_token");
-      cachedEmailCfg = null;
-      toast("已断开远端配对，切回本机模式");
-      await loadAll();
-    } catch (e: any) {
-      toast(e.message);
-    }
-  });
+  detail.querySelectorAll<HTMLButtonElement>("[data-use-host]").forEach((b) =>
+    b.addEventListener("click", () => selectHostById(b.dataset.useHost || "local"))
+  );
+  detail.querySelectorAll<HTMLButtonElement>("[data-rm-host]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await api("/api/hosts/remove", { id: b.dataset.rmHost });
+        toast("已移除该远端设备");
+        await loadAll();
+      } catch (e: any) {
+        toast(e.message);
+      }
+    })
+  );
+  document.getElementById("btn-link-disconnect")?.addEventListener("click", () => selectHostById("local"));
   document.getElementById("btn-copy-lan")?.addEventListener("click", () => {
     navigator.clipboard.writeText(lanUrl);
     toast("已复制局域网地址");
@@ -1990,9 +2094,10 @@ function renderSettingsDetail() {
   document.getElementById("btn-link-join")?.addEventListener("click", async () => {
     try {
       const uri = (document.getElementById("link-join-uri") as HTMLInputElement).value.trim();
-      await api("/api/link/join", { link_uri: uri });
+      const name = (document.getElementById("link-join-name") as HTMLInputElement).value.trim();
+      await api("/api/hosts/add", { link_uri: uri, name, activate: true });
       cachedEmailCfg = null;
-      toast("配对成功，重启后台服务后生效");
+      toast("已添加并切换至该设备");
       loadAll();
     } catch (e: any) {
       toast(e.message);
@@ -2015,9 +2120,15 @@ function renderSettingsDetail() {
       toast("已复制配对码");
     }
   });
-  document.getElementById("btn-save-conn")?.addEventListener("click", () => {
+  document.getElementById("btn-save-conn")?.addEventListener("click", async () => {
     const u = (document.getElementById("srv-url") as HTMLInputElement).value.trim();
     const tok = (document.getElementById("srv-token") as HTMLInputElement).value.trim();
+    const nm = (document.getElementById("srv-name") as HTMLInputElement)?.value.trim() || "";
+    if (u && u !== DEFAULT_SERVER) {
+      try {
+        await api("/api/hosts/add", { name: nm || u, direct_url: u, token: tok, activate: true });
+      } catch {}
+    }
     localStorage.setItem("ow_server_url", u || DEFAULT_SERVER);
     localStorage.setItem("ow_server_token", tok);
     mountedPluginKey = "";
@@ -2025,14 +2136,7 @@ function renderSettingsDetail() {
     toast("已保存并连接");
     loadAll();
   });
-  document.getElementById("btn-reset-conn")?.addEventListener("click", () => {
-    localStorage.removeItem("ow_server_url");
-    localStorage.removeItem("ow_server_token");
-    mountedPluginKey = "";
-    cachedEmailCfg = null;
-    toast("已切回本机");
-    loadAll();
-  });
+  document.getElementById("btn-reset-conn")?.addEventListener("click", () => selectHostById("local"));
 }
 
 // =========================================================================
@@ -2388,11 +2492,14 @@ async function loadAll() {
     ]);
 
     cachedOverview = overview;
+    if (overview.hosts) cachedHosts = overview.hosts;
     cachedOutsData = outsData;
     cachedHarnesses = harData;
     dot.classList.add("ok");
     const link = overview.link || {};
-    if ((link.paired && link.role === "companion") || isRemote) {
+    if (cachedHosts?.active_host_name) {
+      lbl.textContent = cachedHosts.active_host_name;
+    } else if ((link.paired && link.role === "companion") || isRemote) {
       lbl.textContent = "远端";
     } else {
       lbl.textContent = "本机";

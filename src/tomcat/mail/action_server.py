@@ -461,6 +461,71 @@ def make_handler(
             visible_lines.append(line)
         return "\n".join(visible_lines).strip()
 
+    def _load_saved_hosts() -> list[dict[str, Any]]:
+        from tomcat.relay import get_pairing
+
+        raw = store.get("saved_hosts")
+        hosts = [dict(x) for x in raw if isinstance(x, dict) and x.get("id")] if isinstance(raw, list) else []
+        pairing = get_pairing(store)
+        if pairing and pairing.get("role") == "companion" and pairing.get("room_id"):
+            rid = str(pairing["room_id"])
+            if not any(str(h.get("room_id") or "") == rid for h in hosts):
+                hosts.append(
+                    {
+                        "id": f"host:{rid[:8]}",
+                        "name": "远端大脑",
+                        "kind": "relay",
+                        "room_id": rid,
+                        "secret": str(pairing.get("secret") or ""),
+                        "relay_url": str(pairing.get("relay_url") or ""),
+                        "direct_url": str(pairing.get("direct_url") or ""),
+                        "token": "",
+                    }
+                )
+                store.put("saved_hosts", hosts)
+        return hosts
+
+    def _build_hosts_payload() -> dict[str, Any]:
+        from tomcat.relay import get_pairing
+
+        saved = _load_saved_hosts()
+        sel = str(store.get("selected_host_id") or "").strip()
+        pairing = get_pairing(store)
+        if not sel:
+            if pairing and pairing.get("role") == "companion" and pairing.get("room_id"):
+                match = next((h for h in saved if str(h.get("room_id") or "") == str(pairing["room_id"])), None)
+                sel = str(match["id"]) if match else "local"
+            else:
+                sel = "local"
+        if sel != "local" and not any(h["id"] == sel for h in saved):
+            sel = "local"
+
+        local_name = "本机"
+        if config is not None and getattr(config.persona, "host_name", ""):
+            local_name = f"本机（{config.persona.host_name}）"
+        all_hosts: list[dict[str, Any]] = [
+            {"id": "local", "name": local_name, "kind": "local", "online": True}
+        ]
+        for h in saved:
+            all_hosts.append(
+                {
+                    "id": h["id"],
+                    "name": str(h.get("name") or h["id"]),
+                    "kind": str(h.get("kind") or ("relay" if h.get("relay_url") else "direct")),
+                    "room_id": str(h.get("room_id") or ""),
+                    "relay_url": str(h.get("relay_url") or ""),
+                    "direct_url": str(h.get("direct_url") or ""),
+                    "has_token": bool(h.get("token")),
+                    "online": True,
+                }
+            )
+        active_obj = next((h for h in all_hosts if h["id"] == sel), all_hosts[0])
+        return {
+            "active_host_id": sel,
+            "active_host_name": active_obj["name"],
+            "hosts": all_hosts,
+        }
+
     def _merged_pet_messages(limit: int = 120) -> list[dict[str, Any]]:
         from tomcat.relay import get_pairing
 
@@ -1043,6 +1108,11 @@ def make_handler(
                     return
                 self._send_json(404, {"ok": False, "error": "skill not found"})
                 return
+            if path == "/api/hosts":
+                if not self._require_local():
+                    return
+                self._send_json(200, {"ok": True, **_build_hosts_payload()})
+                return
             if path == "/api/channels/config":
                 if not self._require_local():
                     return
@@ -1145,6 +1215,7 @@ def make_handler(
                         {
                             "ok": True,
                             "link": link_info,
+                            "hosts": _build_hosts_payload(),
                             "loops": remote_snap.get("loops") or [],
                             "closed_loops": remote_snap.get("closed_loops") or [],
                             "timers": remote_snap.get("timers") or [],
@@ -1164,6 +1235,7 @@ def make_handler(
                     {
                         "ok": True,
                         "link": link_info,
+                        "hosts": _build_hosts_payload(),
                         "loops": store.loops(include_snoozed=True),
                         "closed_loops": store.list_closed_loops(limit=50),
                         "timers": timer_svc.list(limit=50),
@@ -2219,17 +2291,152 @@ def make_handler(
                         {"ok": proc.returncode == 0, "output": (proc.stdout or proc.stderr or "").strip()[-400:]},
                     )
                     return
+                if path == "/api/hosts/select":
+                    from tomcat.relay import PAIRING_META_KEY
+
+                    target_id = str(body.get("id") or "local").strip()
+                    saved = _load_saved_hosts()
+                    if target_id == "local":
+                        store.put("selected_host_id", "local")
+                        local_share = store.get("local_share_pairing")
+                        store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+                        self._send_json(200, {"ok": True, "selected": "local", "kind": "local", **_build_hosts_payload()})
+                        return
+                    target = next((h for h in saved if h["id"] == target_id), None)
+                    if not target:
+                        self._send_json(404, {"ok": False, "error": f"未找到设备：{target_id}"})
+                        return
+                    store.put("selected_host_id", target_id)
+                    if target.get("kind") == "relay" and target.get("room_id") and target.get("secret"):
+                        store.put(
+                            PAIRING_META_KEY,
+                            {
+                                "room_id": target["room_id"],
+                                "secret": target["secret"],
+                                "relay_url": target.get("relay_url") or "",
+                                "direct_url": target.get("direct_url") or "",
+                                "role": "companion",
+                            },
+                        )
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "selected": target_id,
+                            "kind": target.get("kind", "relay"),
+                            "direct_url": target.get("direct_url") or "",
+                            "token": target.get("token") or "",
+                            **_build_hosts_payload(),
+                        },
+                    )
+                    return
+                if path == "/api/hosts/add":
+                    import time as _t
+                    from urllib.parse import parse_qs, urlparse
+
+                    from tomcat.relay import PAIRING_META_KEY
+
+                    uri = str(body.get("link_uri") or "").strip()
+                    name = str(body.get("name") or "").strip()
+                    direct_url = str(body.get("direct_url") or "").strip()
+                    token = str(body.get("token") or "").strip()
+                    room = str(body.get("room_id") or "").strip()
+                    secret = str(body.get("secret") or "").strip()
+                    relay_url = str(body.get("relay_url") or "").strip()
+
+                    if uri.startswith("onlywhen://"):
+                        qs = parse_qs(urlparse(uri).query)
+                        room = (qs.get("room") or [room])[0]
+                        secret = (qs.get("secret") or [secret])[0]
+                        relay_url = (qs.get("relay") or [relay_url])[0]
+                        direct_url = (qs.get("direct") or [direct_url])[0]
+
+                    is_relay = bool(room and secret)
+                    if not is_relay and not direct_url:
+                        self._send_json(400, {"ok": False, "error": "请填写完整的配对码或服务器地址"})
+                        return
+
+                    saved = _load_saved_hosts()
+                    hid = f"host:{room[:8]}" if is_relay else f"host:srv_{int(_t.time()) % 100000}"
+                    entry = {
+                        "id": hid,
+                        "name": name or (f"远端设备 ({room[:6]})" if is_relay else direct_url.replace("https://", "").replace("http://", "")[:24]),
+                        "kind": "relay" if is_relay else "direct",
+                        "room_id": room,
+                        "secret": secret,
+                        "relay_url": relay_url,
+                        "direct_url": direct_url,
+                        "token": token,
+                    }
+                    saved = [h for h in saved if h["id"] != hid]
+                    saved.append(entry)
+                    store.put("saved_hosts", saved)
+                    if body.get("activate", True):
+                        store.put("selected_host_id", hid)
+                        if is_relay:
+                            store.put(
+                                PAIRING_META_KEY,
+                                {
+                                    "room_id": room,
+                                    "secret": secret,
+                                    "relay_url": relay_url,
+                                    "direct_url": direct_url,
+                                    "role": "companion",
+                                },
+                            )
+                    self._send_json(200, {"ok": True, "host": entry, **_build_hosts_payload()})
+                    return
+                if path == "/api/hosts/rename":
+                    hid = str(body.get("id") or "").strip()
+                    new_name = str(body.get("name") or "").strip()
+                    if not hid or not new_name:
+                        self._send_json(400, {"ok": False, "error": "id and name are required"})
+                        return
+                    saved = _load_saved_hosts()
+                    for h in saved:
+                        if h["id"] == hid:
+                            h["name"] = new_name
+                    store.put("saved_hosts", saved)
+                    self._send_json(200, {"ok": True, **_build_hosts_payload()})
+                    return
+                if path == "/api/hosts/remove":
+                    from tomcat.relay import PAIRING_META_KEY
+
+                    hid = str(body.get("id") or "").strip()
+                    saved = [h for h in _load_saved_hosts() if h["id"] != hid]
+                    store.put("saved_hosts", saved)
+                    if str(store.get("selected_host_id") or "") == hid:
+                        store.put("selected_host_id", "local")
+                        local_share = store.get("local_share_pairing")
+                        store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+                    self._send_json(200, {"ok": True, **_build_hosts_payload()})
+                    return
                 if path == "/api/link/init":
+                    import secrets as _sec
                     from urllib.parse import urlencode
 
-                    from tomcat.relay import init_pairing
+                    from tomcat.relay import PAIRING_META_KEY
 
                     relay_url = str(body.get("relay_url") or "").strip()
                     direct_url = str(body.get("direct_url") or "").strip()
                     if not relay_url and not direct_url:
                         self._send_json(400, {"ok": False, "error": "请填写自建中继地址或局域网直连地址"})
                         return
-                    rec = init_pairing(store, relay_url=relay_url, direct_url=direct_url, role="brain")
+                    existing_share = store.get("local_share_pairing")
+                    if isinstance(existing_share, dict) and existing_share.get("room_id") and existing_share.get("secret"):
+                        rec = {**existing_share, "relay_url": relay_url, "direct_url": direct_url, "role": "brain"}
+                    else:
+                        rec = {
+                            "room_id": _sec.token_hex(8),
+                            "secret": _sec.token_hex(16),
+                            "relay_url": relay_url,
+                            "direct_url": direct_url,
+                            "role": "brain",
+                        }
+                    # Save local sharing separately so it NEVER overwrites an active remote host selection!
+                    store.put("local_share_pairing", rec)
+                    if str(store.get("selected_host_id") or "local") == "local":
+                        store.put(PAIRING_META_KEY, rec)
                     params = {"room": rec["room_id"], "secret": rec["secret"]}
                     if rec["relay_url"]:
                         params["relay"] = rec["relay_url"]
@@ -2248,6 +2455,7 @@ def make_handler(
                     secret = str(body.get("secret") or "").strip()
                     relay_url = str(body.get("relay_url") or "").strip()
                     direct_url = str(body.get("direct_url") or "").strip()
+                    name = str(body.get("name") or "").strip()
                     if uri.startswith("onlywhen://"):
                         parsed = urlparse(uri)
                         qs = parse_qs(parsed.query)
@@ -2259,13 +2467,31 @@ def make_handler(
                         self._send_json(400, {"ok": False, "error": "配对码格式无效，请粘贴完整的 onlywhen://link?... 配对串"})
                         return
                     rec = join_pairing(store, room_id=room, secret=secret, relay_url=relay_url, direct_url=direct_url, role="companion")
-                    self._send_json(200, {"ok": True, "room_id": rec["room_id"], "relay_url": rec["relay_url"]})
+                    hid = f"host:{room[:8]}"
+                    saved = [h for h in _load_saved_hosts() if h["id"] != hid]
+                    saved.append(
+                        {
+                            "id": hid,
+                            "name": name or f"远端设备 ({room[:6]})",
+                            "kind": "relay",
+                            "room_id": room,
+                            "secret": secret,
+                            "relay_url": relay_url,
+                            "direct_url": direct_url,
+                            "token": "",
+                        }
+                    )
+                    store.put("saved_hosts", saved)
+                    store.put("selected_host_id", hid)
+                    self._send_json(200, {"ok": True, "room_id": rec["room_id"], "relay_url": rec["relay_url"], **_build_hosts_payload()})
                     return
                 if path == "/api/link/disconnect":
-                    from tomcat.relay import clear_pairing
+                    from tomcat.relay import PAIRING_META_KEY
 
-                    clear_pairing(store)
-                    self._send_json(200, {"ok": True})
+                    store.put("selected_host_id", "local")
+                    local_share = store.get("local_share_pairing")
+                    store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+                    self._send_json(200, {"ok": True, **_build_hosts_payload()})
                     return
                 if path == "/api/setup/install-service":
                     if home is None:

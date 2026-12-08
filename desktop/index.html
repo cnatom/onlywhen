@@ -34,9 +34,13 @@
       </div>
 
       <div class="topbar-right">
-        <div class="status-chip" id="conn-chip" title="跨设备连接">
-          <span class="dot" id="conn-dot"></span>
-          <span id="conn-label">连接中</span>
+        <div class="host-switcher-wrap">
+          <button class="status-chip" id="conn-chip" type="button" title="切换本机或远端大脑">
+            <span class="dot" id="conn-dot"></span>
+            <span id="conn-label">连接中</span>
+            <svg class="chip-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="host-menu" id="host-menu"></div>
         </div>
         <div class="mode-seg" role="group" aria-label="宠物气泡模式">
           <button class="mode-opt active" id="mode-silent" type="button">安静</button>
