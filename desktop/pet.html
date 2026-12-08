@@ -17,7 +17,7 @@
       --accent: #2563eb;
     }
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
         --bubble-bg: rgba(28, 28, 30, 0.94);
         --bubble-ink: #f4f4f5;
         --bubble-sub: #a1a1aa;
@@ -28,6 +28,18 @@
         --accent: #3b82f6;
       }
     }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bubble-bg: rgba(28, 28, 30, 0.94);
+      --bubble-ink: #f4f4f5;
+      --bubble-sub: #a1a1aa;
+      --bubble-line: rgba(255, 255, 255, 0.14);
+      --quote-bg: rgba(255, 255, 255, 0.07);
+      --input-bg: rgba(255, 255, 255, 0.08);
+      --menu-hover: rgba(255, 255, 255, 0.1);
+      --accent: #3b82f6;
+    }
+    :root[data-theme="light"] { color-scheme: light; }
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     input, textarea { user-select: text !important; -webkit-user-select: text !important; }
     html, body {

@@ -44,6 +44,18 @@ function playState(state: string, durationMs = 3600) {
 }
 
 const isEmbeddedInPage = window.parent && window.parent !== window;
+
+function applyPetTheme(t: string | null) {
+  if (t === "light" || t === "dark") {
+    document.documentElement.setAttribute("data-theme", t);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+}
+applyPetTheme(new URLSearchParams(window.location.search).get("theme"));
+window.addEventListener("message", (ev) => {
+  if (ev.data && ev.data.type === "onlywhen:theme") applyPetTheme(ev.data.theme);
+});
 let lastExpanded = false;
 let shrinkTimer: number | null = null;
 

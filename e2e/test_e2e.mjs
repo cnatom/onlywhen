@@ -346,14 +346,14 @@ async function runVeteranPersona(browser) {
 
   await page.click('[data-set-section="pet"]');
   await page.waitForSelector("#set-mode-comp");
-  await clickWithAudit(page, page.locator("#set-mode-comp"), "Veteran: 设置页切至实时模式", { expectWrite: true, checkLoading: false });
-  await clickWithAudit(page, page.locator("#set-mode-silent"), "Veteran: 设置页切回安静模式", { expectWrite: true, checkLoading: false });
+  await clickWithAudit(page, page.locator("#set-mode-comp"), "Veteran: 设置页切至实时模式", { expectWrite: true });
+  await clickWithAudit(page, page.locator("#set-mode-silent"), "Veteran: 设置页切回安静模式", { expectWrite: true });
 
   await page.click('[data-set-section="link"]');
   await page.waitForSelector("label.sw:has(#toggle-share-local)");
   await clickWithAudit(page, page.locator("label.sw:has(#toggle-share-local)"), "Veteran: 开启共享并生成连接码", {
     expectWrite: true,
-    checkLoading: false,
+    inputLocator: page.locator("#toggle-share-local"),
   });
   await page.waitForFunction(
     () => (document.getElementById("link-generated-uri")?.value || "").startsWith("onlywhen://link?"),

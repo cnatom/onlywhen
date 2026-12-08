@@ -82,6 +82,10 @@ function applyTheme(t: ThemePref) {
   try {
     frame?.contentWindow?.postMessage({ type: "onlywhen:theme", theme: t }, "*");
   } catch {}
+  try {
+    const petFrame = document.getElementById("web-pet-overlay") as HTMLIFrameElement | null;
+    petFrame?.contentWindow?.postMessage({ type: "onlywhen:theme", theme: t }, "*");
+  } catch {}
 }
 applyTheme(getTheme());
 
@@ -162,7 +166,10 @@ function switchView(tab: string) {
     p.classList.toggle("active", p.id === `pane-${tab}`)
   );
   stageEl.classList.toggle("split-mode", tab === "feed" || tab === "switches" || tab === "brain" || tab === "settings");
-  if (tab === "settings") renderSettingsDetail();
+  if (tab === "settings") {
+    updateSettingsSidebar();
+    renderSettingsDetail();
+  }
   if (tab === "switches" && cachedOutsData) renderChannelsView(cachedOutsData);
   if (tab === "brain" && cachedHarnesses) renderEnginesView(cachedHarnesses);
   if (tab === "feed" && cachedOverview) renderFeed(cachedOverview);
@@ -254,20 +261,30 @@ document.querySelectorAll<HTMLButtonElement>("[data-feed-nav]").forEach((btn) =>
 const modeSilent = document.getElementById("mode-silent")!;
 const modeComp = document.getElementById("mode-companion")!;
 async function setPetMode(mode: "silent" | "companion") {
-  const prev = cachedPetMode;
-  cachedPetMode = mode;
-  modeSilent.classList.toggle("active", mode === "silent");
-  modeComp.classList.toggle("active", mode === "companion");
-  if (currentTab === "settings" && activeSettingSection === "pet") renderSettingsDetail();
-  toast(mode === "companion" ? "已切至实时模式" : "已切至安静模式");
+  const btns = [
+    modeSilent as HTMLButtonElement,
+    modeComp as HTMLButtonElement,
+    document.getElementById("set-mode-silent") as HTMLButtonElement | null,
+    document.getElementById("set-mode-comp") as HTMLButtonElement | null,
+  ].filter(Boolean) as HTMLButtonElement[];
+  btns.forEach((b) => (b.disabled = true));
   try {
     await api("/api/pet/mode", { mode });
-  } catch (e: any) {
-    cachedPetMode = prev;
-    modeSilent.classList.toggle("active", prev === "silent");
-    modeComp.classList.toggle("active", prev === "companion");
+    cachedPetMode = mode;
+    modeSilent.classList.toggle("active", mode === "silent");
+    modeComp.classList.toggle("active", mode === "companion");
     if (currentTab === "settings" && activeSettingSection === "pet") renderSettingsDetail();
-    toast(e.message);
+    toast(mode === "companion" ? "已切至实时模式" : "已切至安静模式");
+  } catch (e: any) {
+    toast(e.message || "切换失败");
+  } finally {
+    const curBtns = [
+      modeSilent as HTMLButtonElement,
+      modeComp as HTMLButtonElement,
+      document.getElementById("set-mode-silent") as HTMLButtonElement | null,
+      document.getElementById("set-mode-comp") as HTMLButtonElement | null,
+    ].filter(Boolean) as HTMLButtonElement[];
+    curBtns.forEach((b) => (b.disabled = false));
   }
 }
 modeSilent.addEventListener("click", () => setPetMode("silent"));
@@ -283,8 +300,9 @@ function ensureWebPetOverlay(visible: boolean) {
   if (!webPetFrame) {
     webPetFrame = document.createElement("iframe");
     webPetFrame.id = "web-pet-overlay";
-    webPetFrame.src = "/pet.html";
+    webPetFrame.src = `/pet.html?theme=${encodeURIComponent(getTheme())}`;
     webPetFrame.title = "OnlyWhen Pet";
+    webPetFrame.setAttribute("allowtransparency", "true");
     Object.assign(webPetFrame.style, {
       position: "fixed",
       right: "12px",
@@ -293,6 +311,7 @@ function ensureWebPetOverlay(visible: boolean) {
       height: "116px",
       border: "0",
       background: "transparent",
+      colorScheme: "normal",
       zIndex: "90",
       transition: "width 0.16s ease, height 0.16s ease",
     });
@@ -822,43 +841,68 @@ function renderFeed(overview: any) {
             </div>
           </div>`);
       }
+      const formatKind = (k: string) => {
+        const s = String(k || "").toLowerCase();
+        if (s === "email" || s === "mail") return "邮件";
+        if (s === "wechat" || s === "wx") return "微信";
+        if (s === "timer" || s === "reminder") return "定时提醒";
+        return s || "消息";
+      };
+      const formatTs = (iso: string) => {
+        if (!iso) return "";
+        const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+        if (!m) return iso;
+        const now = new Date();
+        const isToday =
+          now.getFullYear() === Number(m[1]) &&
+          now.getMonth() + 1 === Number(m[2]) &&
+          now.getDate() === Number(m[3]);
+        return isToday ? `今天 ${m[4]}` : `${m[2]}-${m[3]} ${m[4]}`;
+      };
       const listToShow = activeFeedNav === "active" ? spokenActive : spoken;
       for (const d of listToShow) {
         const isAck = Boolean(d.acknowledged);
         const subj = d.message_subject || "重要提醒";
+        const kindLabel = formatKind(d.trigger_kind || "");
+        const timeLabel = formatTs(d.ts_iso || "");
         rows.push(`
           <div class="sig-row">
             <div class="sig-main">
               <div class="sig-head">
-                <span class="tag ${isAck ? "" : "ok"}">${esc(d.trigger_kind || "signal")}</span>
+                <span class="tag ${isAck ? "" : "ok"}">${esc(kindLabel)}</span>
                 ${isAck ? `<span class="tag">已读</span>` : ""}
                 <span class="sig-title">${esc(subj)}</span>
               </div>
               <div class="sig-desc">${esc(d.reason || "")}</div>
-              <div class="sig-detail-meta">触发源：${esc(d.trigger_kind || "signal")}${d.ts_iso ? ` · 时间：${esc(d.ts_iso)}` : ""}${d.model ? ` · 模型：${esc(d.model)}` : ""}</div>
+              <div class="sig-detail-meta">${esc([kindLabel, timeLabel].filter(Boolean).join(" · "))}</div>
             </div>
             ${
               isAck
                 ? ""
                 : `<div class="sig-acts">
               <button class="btn sm" data-ack-id="${esc(d.id)}">已读</button>
-              <button class="btn sm" data-toloop-id="${esc(d.id)}" data-toloop-what="${esc(subj)}" data-toloop-who="${esc(d.trigger_kind || "")}">转待办</button>
+              <button class="btn sm" data-toloop-id="${esc(d.id)}" data-toloop-what="${esc(subj)}" data-toloop-who="${esc(kindLabel)}">转待办</button>
             </div>`
             }
           </div>`);
       }
     }
     if (activeFeedNav === "silent" || activeFeedNav === "all") {
+      const formatKindS = (k: string) => (k === "email" ? "邮件" : k === "wechat" ? "微信" : k || "消息");
+      const formatTsS = (iso: string) => {
+        const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+        return m ? `${m[2]}-${m[3]} ${m[4]}` : iso || "";
+      };
       for (const d of silent) {
         rows.push(`
           <div class="sig-row">
             <div class="sig-main">
               <div class="sig-head">
                 <span class="tag">已静默</span>
-                <span class="sig-title">${esc(d.message_subject || d.trigger_kind || "信号")}</span>
+                <span class="sig-title">${esc(d.message_subject || formatKindS(d.trigger_kind || ""))}</span>
               </div>
               <div class="sig-desc">${esc(d.reason || "已忽略，无需处理")}</div>
-              <div class="sig-detail-meta">触发源：${esc(d.trigger_kind || "signal")}${d.ts_iso ? ` · 时间：${esc(d.ts_iso)}` : ""}</div>
+              <div class="sig-detail-meta">${esc([formatKindS(d.trigger_kind || ""), formatTsS(d.ts_iso || "")].filter(Boolean).join(" · "))}</div>
             </div>
           </div>`);
       }
@@ -1862,10 +1906,10 @@ function renderSettingsDetail() {
           <div class="detail-sec-head">运行状态</div>
           <div class="kv-row">
             <div class="kv-left">
-              <div class="kv-name">当前连接服务</div>
-              <div class="kv-desc">桌面端随应用内置启动，无需额外命令行</div>
+              <div class="kv-name">运行状态</div>
+              <div class="kv-desc">桌面端随应用自动运行</div>
             </div>
-            <span class="kv-val" style="font-family:ui-monospace,monospace;">${esc(getServerUrl())}</span>
+            <span class="tag ok">${esc(cachedHosts?.active_host_id && cachedHosts.active_host_id !== "local" ? `已连接 · ${cachedHosts.active_host_name || "远程设备"}` : "本机运行正常")}</span>
           </div>
           <div class="kv-row">
             <div class="kv-left">
@@ -2149,13 +2193,27 @@ function renderSettingsDetail() {
   });
 
   document.getElementById("toggle-share-local")?.addEventListener("change", async (ev) => {
-    showSharePanel = (ev.target as HTMLInputElement).checked;
+    const cb = ev.target as HTMLInputElement;
+    showSharePanel = cb.checked;
     renderSettingsDetail();
     if (showSharePanel && !generatedShareUri) {
+      const liveCb = document.getElementById("toggle-share-local") as HTMLInputElement | null;
+      const liveBtn = document.getElementById("btn-link-init") as HTMLButtonElement | null;
+      if (liveCb) liveCb.disabled = true;
+      if (liveBtn) {
+        liveBtn.disabled = true;
+        liveBtn.textContent = "生成中…";
+      }
       try {
         await generateShareLink();
       } catch (e: any) {
         toast(e.message || "生成连接码失败");
+      } finally {
+        if (liveCb) liveCb.disabled = false;
+        if (liveBtn) {
+          liveBtn.disabled = false;
+          liveBtn.textContent = "重新生成";
+        }
       }
     }
   });
