@@ -105,6 +105,20 @@ NPM_PACKAGE_MAP: dict[str, str] = {
 }
 
 
+def _decode_cli_output(raw: bytes | str | None) -> str:
+    """Decode subprocess bytes safely across macOS/Linux (UTF-8) and Chinese Windows (GBK/cp936)."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw
+    for enc in ("utf-8", "gbk", "cp936"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 def parse_semver(raw: str) -> tuple[int, int, int] | None:
     """Extract (major, minor, patch) from a version string like 'codex-cli 0.147.0'."""
     m = _SEMVER_RE.search(raw or "")
@@ -309,27 +323,26 @@ def _discover_opencode_models() -> dict[str, Any]:
     models: list[dict[str, Any]] = []
     seen: set[str] = set()
     health_error = ""
-    binary = shutil.which("opencode")
+    binary = find_best_cli_binary("opencode")[0] or shutil.which("opencode")
     if binary:
         try:
             proc = subprocess.run(
                 [binary, "models"],
                 capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 timeout=8,
                 **subprocess_hidden_kwargs(),
             )
+            stdout_txt = _decode_cli_output(proc.stdout)
+            stderr_txt = _decode_cli_output(proc.stderr)
             if proc.returncode == 0:
-                for line in (proc.stdout or "").splitlines():
+                for line in stdout_txt.splitlines():
                     mid = line.strip()
                     if not mid or " " in mid or mid.startswith("#") or mid in seen:
                         continue
                     seen.add(mid)
                     models.append({"id": mid, "vision": infer_model_vision(mid)})
             else:
-                err_msg = (proc.stderr or proc.stdout or "").strip()
+                err_msg = (stderr_txt or stdout_txt).strip()
                 if err_msg:
                     health_error = err_msg.splitlines()[0][:180]
         except Exception as exc:
@@ -499,21 +512,20 @@ def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
     if not meta or not meta.get("install_cmd"):
         return 400, {"ok": False, "error": f"引擎 {engine_name} 不支持命令行一键安装"}
     cmd = list(meta["install_cmd"])
-    if cmd[0] == "npm" and not shutil.which("npm"):
-        return 400, {"ok": False, "error": "本机未检测到 npm，请先安装 Node.js 后再一键安装"}
+    exe = shutil.which(cmd[0])
+    if not exe:
+        return 400, {"ok": False, "error": f"本机未检测到 {cmd[0]}，请先安装后再一键安装"}
+    cmd[0] = exe
     try:
         proc = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=180,
             **subprocess_hidden_kwargs(),
         )
     except Exception as exc:
         return 500, {"ok": False, "error": str(exc)}
-    out = (proc.stdout or proc.stderr or "").strip()[-400:]
+    out = (_decode_cli_output(proc.stdout) or _decode_cli_output(proc.stderr)).strip()[-400:]
     if proc.returncode != 0:
         return 400, {"ok": False, "error": out or f"退出码 {proc.returncode}"}
     _MODEL_CACHE.pop(engine_name, None)
@@ -534,24 +546,22 @@ def upgrade_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
     cmd = list(meta["install_cmd"])
     before_path, before_ver = find_best_cli_binary(engine_name)
     before_sem = parse_semver(before_ver)
-    if cmd[0] == "npm":
-        if not shutil.which("npm"):
-            return 400, {"ok": False, "error": "目标设备未检测到 npm，无法自动升级"}
-        if len(cmd) >= 4 and not cmd[-1].endswith("@latest"):
-            cmd[-1] = f"{cmd[-1]}@latest"
+    exe = shutil.which(cmd[0])
+    if not exe:
+        return 400, {"ok": False, "error": f"目标设备未检测到 {cmd[0]}，无法自动升级"}
+    cmd[0] = exe
+    if meta["install_cmd"][0] == "npm" and len(cmd) >= 4 and not cmd[-1].endswith("@latest"):
+        cmd[-1] = f"{cmd[-1]}@latest"
     try:
         proc = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=180,
             **subprocess_hidden_kwargs(),
         )
     except Exception as exc:
         return 500, {"ok": False, "error": str(exc)}
-    out = (proc.stdout or proc.stderr or "").strip()[-400:]
+    out = (_decode_cli_output(proc.stdout) or _decode_cli_output(proc.stderr)).strip()[-400:]
     if proc.returncode != 0:
         return 400, {"ok": False, "error": out or f"升级失败（退出码 {proc.returncode}）"}
     _MODEL_CACHE.pop(engine_name, None)
