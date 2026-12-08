@@ -737,11 +737,101 @@ def start_engine_device_auth(engine_name: str) -> tuple[int, dict[str, Any]]:
     return 200, {"ok": True, **pub}
 
 
+def discover_engine_account(engine_name: str) -> dict[str, str]:
+    """Return safe, non-secret account display info (email/plan/provider) for a CLI engine."""
+    import base64
+    import os
+
+    if engine_name == "codex":
+        auth_file = Path.home() / ".codex" / "auth.json"
+        if auth_file.is_file():
+            try:
+                data = json.loads(auth_file.read_text(encoding="utf-8", errors="replace"))
+                tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
+                id_tok = str(tokens.get("id_token") or "")
+                if id_tok.count(".") == 2:
+                    part = id_tok.split(".")[1]
+                    part += "=" * (-len(part) % 4)
+                    claims = json.loads(base64.urlsafe_b64decode(part).decode("utf-8", errors="replace"))
+                    email = str(claims.get("email") or "").strip()
+                    auth_obj = claims.get("https://api.openai.com/auth")
+                    plan_raw = str(auth_obj.get("chatgpt_plan_type") or "").strip() if isinstance(auth_obj, dict) else ""
+                    plan = plan_raw.capitalize() if plan_raw else ""
+                    if email:
+                        return {"account_label": email, "account_plan": plan}
+                api_key = str(data.get("OPENAI_API_KEY") or "").strip()
+                if api_key:
+                    suffix = api_key[-4:] if len(api_key) >= 8 else ""
+                    return {"account_label": f"API Key (…{suffix})" if suffix else "API Key", "account_plan": ""}
+            except Exception:
+                pass
+        if os.environ.get("OPENAI_API_KEY") or os.environ.get("CODEX_API_KEY"):
+            return {"account_label": "环境变量 API Key", "account_plan": ""}
+        return {"account_label": "", "account_plan": ""}
+
+    if engine_name == "opencode":
+        for cand in (
+            Path.home() / ".config" / "opencode" / "opencode.json",
+            Path.home() / ".opencode" / "opencode.json",
+        ):
+            if cand.is_file():
+                try:
+                    data = json.loads(cand.read_text(encoding="utf-8", errors="replace"))
+                    provs = data.get("provider") if isinstance(data, dict) else None
+                    if isinstance(provs, dict) and provs:
+                        names = [str(k) for k in provs.keys() if k][:3]
+                        return {"account_label": " / ".join(names), "account_plan": "已配置"}
+                except Exception:
+                    pass
+        return {"account_label": "", "account_plan": ""}
+
+    if engine_name == "claude":
+        cfg = Path.home() / ".claude.json"
+        if cfg.is_file():
+            try:
+                data = json.loads(cfg.read_text(encoding="utf-8", errors="replace"))
+                oa = data.get("oauthAccount") if isinstance(data, dict) else None
+                if isinstance(oa, dict) and oa.get("emailAddress"):
+                    return {"account_label": str(oa["emailAddress"]), "account_plan": "Claude"}
+            except Exception:
+                pass
+        return {"account_label": "", "account_plan": ""}
+
+    if engine_name == "hermes":
+        cfg = Path.home() / ".hermes" / "config.yaml"
+        if cfg.is_file():
+            try:
+                txt = cfg.read_text(encoding="utf-8", errors="replace")
+                m = re.search(r"^\s*provider:\s*([^\s#]+)", txt, flags=re.MULTILINE)
+                if m:
+                    return {"account_label": m.group(1).strip().strip('"').strip("'"), "account_plan": "本地配置"}
+            except Exception:
+                pass
+        return {"account_label": "", "account_plan": ""}
+
+    return {"account_label": "", "account_plan": ""}
+
+
 def get_engine_device_auth_status(engine_name: str) -> dict[str, Any]:
     sess = _AUTH_SESSIONS.get(engine_name)
     if not sess:
         return {"ok": True, "engine": engine_name, "status": "idle"}
-    return {"ok": True, **{k: v for k, v in sess.items() if not k.startswith("_")}}
+    out = {k: v for k, v in sess.items() if not k.startswith("_")}
+    if out.get("status") == "done":
+        acct = discover_engine_account(engine_name)
+        out["account_label"] = acct.get("account_label", "")
+        out["account_plan"] = acct.get("account_plan", "")
+    return {"ok": True, **out}
+
+
+def cancel_engine_device_auth(engine_name: str) -> dict[str, Any]:
+    sess = _AUTH_SESSIONS.pop(engine_name, None)
+    if sess and sess.get("_proc") is not None:
+        try:
+            sess["_proc"].terminate()
+        except Exception:
+            pass
+    return {"ok": True, "engine": engine_name, "status": "idle"}
 
 
 def configure_engine_credentials(

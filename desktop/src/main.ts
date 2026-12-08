@@ -2416,6 +2416,45 @@ async function openExternalUrl(url: string) {
 
 const upgradingEngines = new Set<string>();
 const upgradePollers = new Map<string, number>();
+const activeAuthSessions = new Map<string, any>();
+const authPollers = new Map<string, number>();
+
+function ensureAuthPoller(engName: string) {
+  if (authPollers.has(engName)) return;
+  const tid = window.setInterval(async () => {
+    try {
+      const st = await api(`/api/harnesses/auth/status?name=${encodeURIComponent(engName)}`);
+      if (!st || st.status === "idle") {
+        window.clearInterval(tid);
+        authPollers.delete(engName);
+        activeAuthSessions.delete(engName);
+        return;
+      }
+      const prev = activeAuthSessions.get(engName) || {};
+      const merged = { ...prev, ...st };
+      activeAuthSessions.set(engName, merged);
+      if (st.status === "done") {
+        window.clearInterval(tid);
+        authPollers.delete(engName);
+        merged.message = st.account_label
+          ? `已登录为 ${st.account_label}${st.account_plan ? ` · ${st.account_plan}` : ""}，正在刷新模型…`
+          : "登录成功，正在刷新模型…";
+        if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
+        await api("/api/harnesses/refresh", {}).catch(() => {});
+        await loadAll(true);
+        setTimeout(() => {
+          activeAuthSessions.delete(engName);
+          if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
+        }, 2200);
+      } else if (st.status === "error") {
+        window.clearInterval(tid);
+        authPollers.delete(engName);
+        if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
+      }
+    } catch {}
+  }, 2200);
+  authPollers.set(engName, tid);
+}
 
 function ensureUpgradePoller(engName: string, label: string) {
   if (upgradePollers.has(engName)) return;
@@ -2566,6 +2605,16 @@ function renderEngineDetail(harData: any) {
     upgradingEngines.add(eng.name);
     ensureUpgradePoller(eng.name, eng.label);
   }
+  if (eng.auth_session && eng.auth_session.status && eng.auth_session.status !== "idle" && !activeAuthSessions.has(eng.name)) {
+    activeAuthSessions.set(eng.name, eng.auth_session);
+    if (eng.auth_session.status === "pending" || eng.auth_session.status === "starting") {
+      ensureAuthPoller(eng.name);
+    }
+  }
+  const authSess = activeAuthSessions.get(eng.name) || null;
+  const acctLabel = String(eng.account_label || "").trim();
+  const acctPlan = String(eng.account_plan || "").trim();
+  const acctText = acctLabel ? (acctPlan ? `${acctLabel} · ${acctPlan}` : acctLabel) : eng.authenticated ? "已登录" : "尚未登录";
   const hasUpdate = Boolean(eng.update_available && eng.latest_version);
   const subParts = [eng.version || eng.detail || eng.tagline || ""];
   if (isUpgrading) subParts.push("后台正在升级，切换页面不会中断…");
@@ -2597,16 +2646,6 @@ function renderEngineDetail(harData: any) {
               : ""
           }
           ${
-            eng.installed && eng.supports_device_auth
-              ? `<button class="btn sm ${engState === "needs_auth" ? "primary" : ""}" id="eng-btn-login" data-e2e="engine.login" type="button">${engState === "needs_auth" ? "登录账号" : "重新登录"}</button>`
-              : ""
-          }
-          ${
-            eng.installed && eng.supports_api_config && engState !== "broken"
-              ? `<button class="btn sm ${engState === "needs_auth" ? "primary" : ""}" id="eng-btn-cfg-auth" data-e2e="engine.config-auth" type="button">配置账号</button>`
-              : ""
-          }
-          ${
             engState === "not_installed" && eng.can_install
               ? `<button class="btn sm primary" id="eng-btn-install" data-e2e="engine.install" type="button">安装</button>`
               : engState === "ready" && isAct
@@ -2619,6 +2658,42 @@ function renderEngineDetail(harData: any) {
       </div>
 
       ${
+        eng.installed && engState !== "broken"
+          ? `<div class="kv-row" id="eng-account-row" style="border-top:1px solid var(--border);">
+              <div class="kv-left">
+                <div class="kv-name">当前账号</div>
+                <div class="kv-desc" style="display:flex;align-items:center;gap:6px;">
+                  <span class="md-dot ${eng.authenticated || acctLabel ? "online" : "off"}"></span>
+                  <span id="eng-account-label">${esc(acctText)}</span>
+                </div>
+              </div>
+              <div class="kv-right">
+                ${
+                  eng.supports_device_auth
+                    ? `<button class="btn sm ${engState === "needs_auth" ? "primary" : ""}" id="eng-btn-login" data-e2e="engine.login" type="button" ${
+                        authSess && (authSess.status === "starting" || authSess.status === "pending") ? "disabled" : ""
+                      }>${
+                        authSess && (authSess.status === "starting" || authSess.status === "pending")
+                          ? "等待授权中…"
+                          : eng.authenticated || acctLabel
+                          ? "切换账号"
+                          : "登录账号"
+                      }</button>`
+                    : ""
+                }
+                ${
+                  eng.supports_api_config
+                    ? `<button class="btn sm ${engState === "needs_auth" ? "primary" : ""}" id="eng-btn-cfg-auth" data-e2e="engine.config-auth" type="button">${
+                        acctLabel ? "修改配置" : "配置账号"
+                      }</button>`
+                    : ""
+                }
+              </div>
+            </div>`
+          : ""
+      }
+
+      ${
         engState === "broken"
           ? `<div class="kv-row" style="border-top:1px solid var(--border);">
               <div class="kv-left">
@@ -2629,33 +2704,39 @@ function renderEngineDetail(harData: any) {
           : ""
       }
 
-      ${
-        engState === "needs_auth"
-          ? `<div class="kv-row" style="border-top:1px solid var(--border);">
-              <div class="kv-left">
-                <div class="kv-name">尚未登录或配置账号</div>
-                <div class="kv-desc">${
-                  eng.supports_device_auth
-                    ? "点击右上角「登录账号」，可直接在本机浏览器完成远端设备的官方授权并自动刷新模型。"
-                    : eng.supports_api_config
-                    ? "点击右上角「配置账号」，填写服务商与 API Key 后自动同步模型列表。"
-                    : "请先在目标设备完成登录认证。"
-                }</div>
+      <!-- Remote Device-Code OAuth persistent status panel (Codex) -->
+      <div class="form-block" id="eng-device-auth-box" style="display:${authSess ? "block" : "none"};margin:12px 0;padding:14px 16px;border-radius:9px;background:var(--surface-muted);border:1px solid ${
+        authSess?.status === "done"
+          ? "var(--green)"
+          : authSess?.status === "error"
+          ? "var(--red)"
+          : "var(--border-strong)"
+      };">
+        ${
+          authSess?.status === "done"
+            ? `<div style="display:flex;align-items:center;gap:8px;color:var(--green);font-size:13px;font-weight:500;">
+                <span>✓</span>
+                <span id="eng-auth-status-txt">${esc(authSess.message || "登录成功，正在刷新模型…")}</span>
+              </div>`
+            : authSess?.status === "error"
+            ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                <span style="color:var(--red);font-size:12.5px;" id="eng-auth-status-txt">× ${esc(authSess.message || "登录失败")}</span>
+                <button class="btn sm" id="eng-btn-close-auth" type="button">关闭</button>
+              </div>`
+            : `<div style="font-size:12.5px;color:var(--ink-2);margin-bottom:8px;" id="eng-auth-hint">请在浏览器打开下方链接并输入一次性验证码：</div>
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                <code id="eng-auth-code" style="font-size:16px;font-weight:600;letter-spacing:0.08em;padding:6px 12px;border-radius:7px;background:var(--bg);border:1px solid var(--border-strong);user-select:text;">${esc(authSess?.code || "")}</code>
+                <button class="btn sm primary" id="eng-btn-open-auth-url" data-e2e="engine.open-auth-url" type="button">${
+                  authSess?._opened ? "已打开浏览器，重新打开" : "复制验证码并打开登录"
+                }</button>
+                <button class="btn sm" id="eng-btn-close-auth" type="button" style="margin-left:auto;">取消</button>
               </div>
-            </div>`
-          : ""
-      }
-
-      <!-- Remote Device-Code OAuth panel (Codex) -->
-      <div class="form-block" id="eng-device-auth-box" style="display:none;margin:12px 0;padding:14px 16px;border-radius:9px;background:var(--surface-muted);border:1px solid var(--border-strong);">
-        <div style="font-size:12.5px;color:var(--ink-2);margin-bottom:8px;" id="eng-auth-hint">请在浏览器打开下方链接并输入一次性验证码：</div>
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-          <code id="eng-auth-code" style="font-size:16px;font-weight:600;letter-spacing:0.08em;padding:6px 12px;border-radius:7px;background:var(--bg);border:1px solid var(--border-strong);user-select:text;"></code>
-          <button class="btn sm primary" id="eng-btn-open-auth-url" data-e2e="engine.open-auth-url" type="button">复制验证码并打开登录</button>
-          <button class="btn sm" id="eng-btn-close-auth" type="button" style="margin-left:auto;">关闭</button>
-        </div>
-        <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;word-break:break-all;user-select:text;" id="eng-auth-url-txt"></div>
-        <div style="font-size:11.5px;color:var(--muted);" id="eng-auth-status-txt">等待浏览器授权完成…</div>
+              <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px;word-break:break-all;user-select:text;" id="eng-auth-url-txt">${esc(authSess?.url || "")}</div>
+              <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--accent);" id="eng-auth-status-txt">
+                <span class="md-dot online"></span>
+                <span>${esc(authSess?.message || "正在等待浏览器完成授权，切换页面不会中断…")}</span>
+              </div>`
+        }
       </div>
 
       <!-- CC-Switch style provider credential panel (OpenCode) -->
@@ -2831,49 +2912,43 @@ function renderEngineDetail(harData: any) {
     btn.textContent = "获取验证码…";
     try {
       const res = await api("/api/harnesses/auth/start", { name: eng.name });
-      const box = document.getElementById("eng-device-auth-box")!;
-      const codeEl = document.getElementById("eng-auth-code")!;
-      const statusEl = document.getElementById("eng-auth-status-txt")!;
-      codeEl.textContent = res.code || "";
-      statusEl.textContent = res.message || "等待浏览器授权完成…";
-      box.style.display = "block";
-      const authUrl = res.url || "https://auth.openai.com/codex/device";
-      const urlEl = document.getElementById("eng-auth-url-txt");
-      if (urlEl) urlEl.textContent = authUrl;
-      btn.disabled = false;
-      btn.textContent = orig;
-      const openBtn = document.getElementById("eng-btn-open-auth-url") as HTMLButtonElement;
-      openBtn.onclick = async () => {
-        if (res.code) await copyText(res.code);
-        toast("已复制验证码，正在系统浏览器打开登录页…");
-        await openExternalUrl(authUrl);
-      };
-      let pollId: number | null = null;
-      const closeBtn = document.getElementById("eng-btn-close-auth") as HTMLButtonElement;
-      closeBtn.onclick = () => {
-        if (pollId) clearInterval(pollId);
-        box.style.display = "none";
-      };
-      pollId = window.setInterval(async () => {
-        try {
-          const st = await api(`/api/harnesses/auth/status?name=${encodeURIComponent(eng.name)}`);
-          if (st.status === "done") {
-            if (pollId) clearInterval(pollId);
-            box.style.display = "none";
-            toast("登录成功，已自动刷新模型列表");
-            await loadAll(true);
-          } else if (st.status === "error") {
-            if (pollId) clearInterval(pollId);
-            statusEl.textContent = st.message || "登录失败";
-          }
-        } catch {}
-      }, 2500);
+      activeAuthSessions.set(eng.name, {
+        engine: eng.name,
+        status: res.status || "pending",
+        code: res.code || "",
+        url: res.url || "https://auth.openai.com/codex/device",
+        message: res.message || "正在等待浏览器完成授权，切换页面不会中断…",
+        _opened: false,
+      });
+      ensureAuthPoller(eng.name);
+      if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
     } catch (e: any) {
       toast(e.message || "发起登录失败");
-    } finally {
       btn.disabled = false;
       btn.textContent = orig;
     }
+  });
+
+  document.getElementById("eng-btn-open-auth-url")?.addEventListener("click", async () => {
+    const sess = activeAuthSessions.get(eng.name);
+    if (!sess) return;
+    if (sess.code) await copyText(sess.code);
+    sess._opened = true;
+    sess.message = "已打开浏览器，正在等待授权完成…";
+    toast("已复制验证码，正在系统浏览器打开登录页…");
+    if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
+    await openExternalUrl(sess.url || "https://auth.openai.com/codex/device");
+  });
+
+  document.getElementById("eng-btn-close-auth")?.addEventListener("click", async () => {
+    const tid = authPollers.get(eng.name);
+    if (tid) {
+      window.clearInterval(tid);
+      authPollers.delete(eng.name);
+    }
+    activeAuthSessions.delete(eng.name);
+    api("/api/harnesses/auth/cancel", { name: eng.name }).catch(() => {});
+    if (cachedHarnesses) renderEngineDetail(cachedHarnesses);
   });
 
   document.getElementById("eng-btn-cfg-auth")?.addEventListener("click", () => {

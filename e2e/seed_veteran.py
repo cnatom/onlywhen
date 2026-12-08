@@ -40,6 +40,8 @@ def main() -> None:
                 "installed": True,
                 "version": "codex-cli 0.147.0",
                 "latest_version": "0.174.0",
+                "account_label": "demo@example.com",
+                "account_plan": "Plus",
                 "default_model": "gpt-6.2-sol",
                 "default_reasoning": "low",
                 "models": [

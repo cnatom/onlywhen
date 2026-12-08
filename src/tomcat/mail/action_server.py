@@ -332,7 +332,12 @@ def make_handler(
             matched = next((m for m in real_models if str(m.get("id")) == cur_model), None)
             supports_vis = bool(matched.get("vision")) if isinstance(matched, dict) and "vision" in matched else infer_model_vision(cur_model)
             cur_reasoning = str(reason_map.get(name) or disc.get("default_reasoning") or ("low" if meta.get("supports_reasoning") else ""))
-            from tomcat.harness.catalog import check_engine_update, get_engine_upgrade_status
+            from tomcat.harness.catalog import (
+                check_engine_update,
+                discover_engine_account,
+                get_engine_device_auth_status,
+                get_engine_upgrade_status,
+            )
 
             visible_sidebar = bool(sidebar_map[name]) if name in sidebar_map else installed
             health_err = str(disc.get("health_error") or "")
@@ -345,6 +350,15 @@ def make_handler(
                 else {"current_version": "", "latest_version": "", "update_available": False}
             )
             upg_job = get_engine_upgrade_status(name)
+            auth_sess = get_engine_device_auth_status(name)
+            acct_info = (
+                {
+                    "account_label": str(sb_item.get("account_label") or ""),
+                    "account_plan": str(sb_item.get("account_plan") or ""),
+                }
+                if sb_item is not None
+                else (discover_engine_account(name) if installed else {"account_label": "", "account_plan": ""})
+            )
             if not installed:
                 eng_state = "not_installed"
             elif health_err:
@@ -365,6 +379,9 @@ def make_handler(
                     "update_available": upd_info["update_available"],
                     "upgrade_status": upg_job.get("status", "idle"),
                     "upgrade_message": upg_job.get("message", ""),
+                    "account_label": acct_info["account_label"],
+                    "account_plan": acct_info["account_plan"],
+                    "auth_session": auth_sess if auth_sess.get("status") not in (None, "idle") else None,
                     "state": eng_state,
                     "health_error": health_err,
                     "label": meta.get("label") or h.get("label") or name,
@@ -2144,6 +2161,7 @@ def make_handler(
                     "/api/harnesses/install",
                     "/api/harnesses/upgrade",
                     "/api/harnesses/auth/start",
+                    "/api/harnesses/auth/cancel",
                     "/api/harnesses/auth/configure",
                 ):
                     from tomcat.config import load_config
@@ -2240,6 +2258,12 @@ def make_handler(
                         name = str(body.get("name") or "").strip()
                         code, resp = start_engine_device_auth(name)
                         self._send_json(code, resp)
+                        return
+                    if path == "/api/harnesses/auth/cancel":
+                        from tomcat.harness.catalog import cancel_engine_device_auth
+
+                        name = str(body.get("name") or "").strip()
+                        self._send_json(200, cancel_engine_device_auth(name))
                         return
                     if path == "/api/harnesses/auth/configure":
                         from tomcat.harness.catalog import configure_engine_credentials

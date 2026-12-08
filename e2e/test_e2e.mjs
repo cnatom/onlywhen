@@ -516,15 +516,25 @@ async function runVeteranPersona(browser) {
   });
   await page.waitForSelector("#eng-btn-upgrade:not(:disabled)", { timeout: 6000 });
 
-  // Remote Device-Code OAuth login panel for Codex
+  // Remote Device-Code OAuth login panel for Codex (verify current account + persistent state across engine switches!)
+  const acctTxt = await page.textContent("#eng-account-label");
+  assert(acctTxt && acctTxt.includes("demo@example.com") && acctTxt.includes("Plus"), `Current account not displayed: ${acctTxt}`);
   await clickWithAudit(page, page.locator("#eng-btn-login"), "Veteran: 发起 Codex 远程登录", {
     expectWrite: true,
+    expectDisabledAfter: true,
   });
   await page.waitForSelector("#eng-device-auth-box", { state: "visible", timeout: 5000 });
   assert((await page.textContent("#eng-auth-code")).includes("DEMO-8421"), "Device auth code not displayed!");
   assert((await page.textContent("#eng-auth-url-txt")).includes("https://auth.openai.com/codex/device"), "Auth URL not displayed!");
   await clickWithAudit(page, page.locator("#eng-btn-open-auth-url"), "Veteran: 复制验证码并打开登录");
+  assert((await page.textContent("#eng-btn-open-auth-url")).includes("已打开浏览器"), "Open auth button did not update status!");
+  // Switch away to OpenCode and back to Codex -> login panel & code MUST persist!
+  await page.click('[data-eng-id="opencode"]');
+  await page.click('[data-eng-id="codex"]');
+  await page.waitForSelector("#eng-device-auth-box", { state: "visible", timeout: 5000 });
+  assert((await page.textContent("#eng-auth-code")).includes("DEMO-8421"), "Device auth code lost after tab switch!");
   await page.click("#eng-btn-close-auth");
+  await sleep(300);
 
   // Refresh models button
   await clickWithAudit(page, page.locator("#eng-btn-refresh"), "Veteran: 引擎刷新模型", {
