@@ -37,7 +37,10 @@ let activeSettingSection: SettingSection = "general";
 let showAddDevicePanel = false;
 let showAddDeviceAdvanced = false;
 let showSharePanel = false;
+let sharePromptCopied = false;
 let generatedShareUri = "";
+let savedMemorySnapshot = "";
+let toastTimer: number | null = null;
 
 let cachedOverview: any = null;
 let cachedHosts: any = null;
@@ -119,11 +122,23 @@ async function api<T = any>(path: string, body?: Record<string, unknown>): Promi
   return data as T;
 }
 
+function clearToast() {
+  if (toastTimer) {
+    window.clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  document.getElementById("toast")?.classList.remove("show");
+}
+
 function toast(msg: string) {
   const el = document.getElementById("toast")!;
   el.textContent = msg;
   el.classList.add("show");
-  window.setTimeout(() => el.classList.remove("show"), 2000);
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastTimer = null;
+    el.classList.remove("show");
+  }, 2200);
 }
 
 function esc(s: unknown): string {
@@ -137,6 +152,7 @@ const stageEl = document.getElementById("main-stage")!;
 const settingsBtn = document.getElementById("btn-settings")!;
 
 function switchView(tab: string) {
+  clearToast();
   currentTab = tab;
   document.querySelectorAll<HTMLButtonElement>(".tab-pill").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === tab)
@@ -856,7 +872,10 @@ function renderFeed(overview: any) {
     done: "已归档",
   };
   const subMap: Record<string, string> = {
-    done: "已完成待办与已读信号会暂存于此，可随时恢复或二次确认后彻底删除（单击卡片可展开全貌）",
+    active: activeCount > 0 ? `${activeCount} 条待处理` : "当前没有待处理事项",
+    silent: `${silent.length} 条已静默消息`,
+    all: `共 ${loops.length + decisions.length} 条记录`,
+    done: "已完成和已忽略的事项保存在这里，可随时恢复",
   };
   const detail = document.getElementById("feed-detail")!;
   detail.innerHTML = `
@@ -864,7 +883,7 @@ function renderFeed(overview: any) {
       <div class="detail-head" style="margin-bottom:14px;">
         <div>
           <div class="detail-title">${titleMap[activeFeedNav] || "信号"}</div>
-          <div class="detail-sub">${subMap[activeFeedNav] || `已过滤 ${silent.length} 条噪音 · 保留 ${activeCount} 条待关注（单击任意卡片展开全貌）`}</div>
+          <div class="detail-sub">${subMap[activeFeedNav] || ""}</div>
         </div>
       </div>
       <div class="list-grid" id="feed-list">${rows.length ? rows.join("") : `<div class="empty">当前分类下暂无记录</div>`}</div>
@@ -963,54 +982,48 @@ function renderFeed(overview: any) {
   el.querySelectorAll<HTMLButtonElement>("[data-close-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.closeLoop!;
-      if (cachedOverview) {
-        const moving = (cachedOverview.loops || []).find((x: any) => String(x.id) === id);
-        cachedOverview.loops = (cachedOverview.loops || []).filter((x: any) => String(x.id) !== id);
-        if (moving) {
-          cachedOverview.closed_loops = [{ ...moving, status: "closed" }, ...(cachedOverview.closed_loops || [])];
-        }
-        renderFeed(cachedOverview);
-      }
-      toast("已归档，可在「已归档」中查看或恢复");
+      b.disabled = true;
+      b.textContent = "处理中…";
       try {
         await api("/api/loops/close", { id });
+        toast("已归档");
+        await loadAll();
       } catch (e: any) {
         toast(e.message);
-        loadAll();
+        b.disabled = false;
+        b.textContent = "完成";
       }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-snooze-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.snoozeLoop!;
-      if (cachedOverview) {
-        cachedOverview.loops = (cachedOverview.loops || []).filter((x: any) => String(x.id) !== id);
-        renderFeed(cachedOverview);
-      }
-      toast("已延后 24h");
+      b.disabled = true;
+      b.textContent = "处理中…";
       try {
         await api("/api/loops/snooze", { id, hours: 24 });
+        toast("已延后至明天");
+        await loadAll();
       } catch (e: any) {
         toast(e.message);
-        loadAll();
+        b.disabled = false;
+        b.textContent = "明天";
       }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-ack-id]").forEach((b) =>
     b.addEventListener("click", async () => {
       const decId = b.dataset.ackId!;
-      if (cachedOverview) {
-        for (const d of cachedOverview.decisions || []) {
-          if (String(d.id) === decId) d.acknowledged = true;
-        }
-        renderFeed(cachedOverview);
-      }
-      toast("已标为已读");
+      b.disabled = true;
+      b.textContent = "处理中…";
       try {
         await api("/api/decisions/ack", { decision_id: decId });
+        toast("已忽略");
+        await loadAll();
       } catch (e: any) {
         toast(e.message);
-        loadAll();
+        b.disabled = false;
+        b.textContent = "已读";
       }
     })
   );
@@ -1054,55 +1067,36 @@ function dotClassForInput(inp: any): string {
 function renderChannelsView(outsData: any) {
   const inputsList: any[] = outsData.inputs || [];
   const outputsList: any[] = outsData.outputs || [];
-  const htmlOut = outputsList.find((o) => o.name === "html");
 
   const sidebar = document.getElementById("ch-sidebar")!;
   if (
     !activeChannelId ||
-    (activeChannelId !== "__marketplace__" &&
-      activeChannelId !== "html" &&
-      !inputsList.some((x) => x.name === activeChannelId))
+    (activeChannelId !== "__marketplace__" && !inputsList.some((x) => x.name === activeChannelId))
   ) {
-    activeChannelId = inputsList[0]?.name || (htmlOut ? "html" : "__marketplace__");
+    activeChannelId = inputsList[0]?.name || "__marketplace__";
   }
 
   const pluginItems = inputsList
     .map((inp) => {
       const icon = inp.name === "email" ? ICONS.mail : ICONS.plugin;
-      const dotCls = dotClassForInput(inp);
-      const emailOut = inp.name === "email" ? outputsList.find((o) => o.name === "email") : null;
-      const roleTag =
-        inp.name === "email"
-          ? inp.enabled && emailOut?.enabled
-            ? "收 · 发"
-            : emailOut?.enabled
-            ? "仅发"
-            : "仅收"
-          : "仅收";
+      let dotCls = dotClassForInput(inp);
+      if (inp.name === "email" && cachedEmailCfg?.email) {
+        const em = cachedEmailCfg.email;
+        const hasAny = (em.inboxes?.length || 0) > 0 || (em.targets?.length || 0) > 0;
+        if (!hasAny) dotCls = "off";
+      }
       return `<button class="md-item ${activeChannelId === inp.name ? "active" : ""}" data-ch-id="${esc(inp.name)}" type="button">
         <span class="md-icon">${icon}</span>
         <span class="md-label">${esc(inp.label || inp.name)}</span>
-        <span class="md-count">${esc(roleTag)}</span>
         <span class="md-dot ${dotCls}"></span>
       </button>`;
     })
     .join("");
 
-  const archiveSection = htmlOut
-    ? `<div class="md-group">网页输出</div>
-       <button class="md-item ${activeChannelId === "html" ? "active" : ""}" data-ch-id="html" type="button">
-         <span class="md-icon">${ICONS.globe}</span>
-         <span class="md-label">网页简报</span>
-         <span class="md-count">输出</span>
-         <span class="md-dot ${htmlOut.enabled ? "online" : "off"}"></span>
-       </button>`
-    : "";
-
   sidebar.innerHTML = `
     <div class="md-head">通道</div>
-    <div class="md-group">消息来源</div>
+    <div class="md-group">消息通道</div>
     ${pluginItems}
-    ${archiveSection}
     <div class="md-sidebar-foot">
       <button class="md-add-btn ${activeChannelId === "__marketplace__" ? "active" : ""}" id="btn-open-marketplace" type="button">
         <span>+ 添加插件</span>
@@ -1264,29 +1258,28 @@ async function renderMarketplace(detail: HTMLElement) {
       <div class="detail-head" style="margin-bottom:16px;">
         <div>
           <div class="detail-title">插件市场</div>
-          <div class="detail-sub">为 OnlyWhen 扩展更多消息通道与信息源，点击卡片可查看详情</div>
+          <div class="detail-sub">为 OnlyWhen 扩展更多消息通道</div>
         </div>
       </div>
 
-      <div class="mkt-toolbar">
-        <input class="mkt-search" id="mkt-search-in" value="${esc(marketplaceQuery)}" placeholder="搜索插件名称或功能…">
-        <div class="mode-seg">${catHtml}</div>
-      </div>
+      ${
+        list.length > 4
+          ? `<div class="mkt-toolbar">
+              <input class="mkt-search" id="mkt-search-in" value="${esc(marketplaceQuery)}" placeholder="搜索插件名称或功能…">
+              <div class="mode-seg">${catHtml}</div>
+            </div>`
+          : ""
+      }
 
       <div class="mkt-grid">${cardsHtml}</div>
 
-      <div class="detail-sec" style="margin-top:26px;">
-        <div class="detail-sec-head">从第三方包 / Git 仓库安装</div>
-        <div class="kv-row">
-          <div class="kv-left">
-            <div class="kv-desc">支持安装实现了 onlywhen.plugins 入口协议的任意第三方插件包</div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-              <input class="field-in" id="mkt-custom-pkg" placeholder="例如：git+https://github.com/user/onlywhen-plugin-xxx.git">
-              <button class="btn" id="mkt-btn-custom-install" type="button">安装</button>
-            </div>
-          </div>
+      <details style="margin-top:24px;">
+        <summary style="font-size:12px;color:var(--muted);cursor:pointer;user-select:none;">安装自定义插件</summary>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <input class="field-in" id="mkt-custom-pkg" placeholder="输入插件包名或 Git 仓库地址">
+          <button class="btn" id="mkt-btn-custom-install" type="button">安装</button>
         </div>
-      </div>
+      </details>
     </div>
   `;
 
@@ -1366,7 +1359,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
 
   mountedPluginKey = "";
 
-  // Case B: Built-in Email channel (multi-inbox receive + multi-target notify + real email preview)
+  // Case B: Built-in Email channel (progressive disclosure: 0 inputs by default, auto provider detection)
   if (inp && inp.name === "email") {
     const emailOut = outputsList.find((o) => o.name === "email");
     if (!cachedEmailCfg) {
@@ -1378,9 +1371,18 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
     const curEmail = cachedEmailCfg?.email || {};
     const inboxes: any[] = curEmail.inboxes || [];
     const targets: any[] = curEmail.targets || [];
-    const presetOpts = Object.entries(presets)
-      .map(([k, v]: [string, any]) => `<option value="${esc(k)}">${esc(v.label)}</option>`)
-      .join("");
+
+    const detectPreset = (addr: string): string => {
+      const m = addr.trim().toLowerCase().match(/@([^@\s]+)$/);
+      if (!m) return "";
+      const dom = m[1];
+      if (dom === "qq.com" || dom === "foxmail.com") return "qq";
+      if (dom === "163.com" || dom === "126.com" || dom === "yeah.net") return "163";
+      if (dom === "gmail.com" || dom === "googlemail.com") return "gmail";
+      if (dom === "icloud.com" || dom === "me.com" || dom === "mac.com") return "icloud";
+      if (dom === "outlook.com" || dom === "hotmail.com" || dom === "live.com" || dom === "msn.com") return "outlook";
+      return "custom";
+    };
 
     const inboxRows = inboxes.length
       ? inboxes
@@ -1388,7 +1390,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
             (ib) => `<div class="kv-row">
               <div class="kv-left">
                 <div class="kv-name"><span class="md-dot ${ib.enabled !== false ? "online" : "off"}"></span>${esc(ib.label || ib.email)}</div>
-                <div class="kv-desc">${esc(ib.email)}${ib.imap_host ? ` · ${esc(ib.imap_host)}` : ""}</div>
+                <div class="kv-desc">${esc(ib.email)}</div>
               </div>
               <div class="kv-right">
                 <label class="sw" title="开启或暂停监听该收件箱">
@@ -1400,7 +1402,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
             </div>`
           )
           .join("")
-      : `<div class="kv-row"><div class="kv-desc">尚未添加收件箱，点击右上角「+ 添加收件箱」</div></div>`;
+      : `<div class="kv-row"><div class="kv-desc">暂未添加收件箱</div></div>`;
 
     const freqLabel = (f: string) => (f === "digest" ? "每日汇总" : f === "all" ? "全部重要" : "仅紧急");
     const targetRows = targets.length
@@ -1409,7 +1411,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
             (tg) => `<div class="kv-row">
               <div class="kv-left">
                 <div class="kv-name"><span class="md-dot ${tg.enabled !== false ? "online" : "off"}"></span>${esc(tg.label || tg.email)}</div>
-                <div class="kv-desc">${esc(tg.email)} · ${esc(freqLabel(tg.frequency || "urgent"))}${tg.include_actions !== false ? " · 含快捷操作按钮" : ""}</div>
+                <div class="kv-desc">${esc(tg.email)} · ${esc(freqLabel(tg.frequency || "urgent"))}</div>
               </div>
               <div class="kv-right">
                 <label class="sw" title="开启或暂停向该邮箱发送提醒">
@@ -1421,7 +1423,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
             </div>`
           )
           .join("")
-      : `<div class="kv-row"><div class="kv-desc">尚未添加提醒接收邮箱，点击右上角「+ 添加提醒邮箱」</div></div>`;
+      : `<div class="kv-row"><div class="kv-desc">暂未添加提醒邮箱</div></div>`;
 
     const previewUrl = `${getServerUrl()}/api/channels/email/preview?actions=1&frequency=urgent`;
 
@@ -1430,7 +1432,7 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
         <div class="detail-head">
           <div>
             <div class="detail-title">邮箱</div>
-            <div class="detail-sub">支持同时监听多个收件箱，并把需要跟进的事项发到指定提醒邮箱</div>
+            <div class="detail-sub">监听重要来信，或把需要跟进的事项发到指定邮箱</div>
           </div>
         </div>
 
@@ -1439,53 +1441,47 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
           <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;">
             <span>收件箱（监听）</span>
             <div style="display:flex;align-items:center;gap:10px;">
-              <button class="btn sm" id="btn-toggle-add-inbox" type="button">+ 添加收件箱</button>
-              <label class="sw" title="收件箱监听总开关">
-                <input type="checkbox" id="em-sw-in" ${inp.enabled ? "checked" : ""}>
-                <span class="sw-track"></span>
-              </label>
+              <button class="btn sm primary" id="btn-toggle-add-inbox" type="button">+ 添加收件箱</button>
+              ${
+                inboxes.length
+                  ? `<label class="sw" title="收件箱监听总开关">
+                      <input type="checkbox" id="em-sw-in" ${inp.enabled ? "checked" : ""}>
+                      <span class="sw-track"></span>
+                    </label>`
+                  : ""
+              }
             </div>
           </div>
           ${inboxRows}
-          <div class="form-block" id="inbox-add-form" style="display:none;margin-top:10px;">
-            <div class="form-row-2">
-              <div>
-                <div class="field-lbl">备注名称</div>
-                <input class="field-in" id="em-in-label" placeholder="如：公司邮箱 / 个人邮箱">
-              </div>
-              <div>
-                <div class="field-lbl">邮箱服务商</div>
-                <select class="field-in" id="em-preset">${presetOpts}</select>
-              </div>
-            </div>
-            <div class="hint-box" id="em-hint"></div>
+          <div class="form-block" id="inbox-add-form" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
             <div class="form-row-2">
               <div>
                 <div class="field-lbl">邮箱地址</div>
-                <input class="field-in" id="em-addr" type="email" placeholder="you@example.com">
+                <input class="field-in" id="em-addr" type="email" placeholder="you@qq.com / gmail.com / icloud.com" autocomplete="off">
               </div>
               <div>
                 <div class="field-lbl">授权码 / 应用专用密码</div>
                 <input class="field-in" id="em-pass" type="password" placeholder="填写授权码">
               </div>
             </div>
+            <div class="kv-desc" id="em-hint" style="display:none;"></div>
             <div id="em-custom-fields" style="display:none;">
               <div class="form-row-2">
                 <div>
-                  <div class="field-lbl">IMAP 主机</div>
+                  <div class="field-lbl">收件服务器（IMAP）</div>
                   <input class="field-in" id="em-imap-host" placeholder="imap.example.com">
                 </div>
                 <div>
-                  <div class="field-lbl">SMTP 主机</div>
+                  <div class="field-lbl">发件服务器（SMTP）</div>
                   <input class="field-in" id="em-smtp-host" placeholder="smtp.example.com">
                 </div>
               </div>
             </div>
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              <button class="btn" id="em-btn-probe" type="button">测试连接</button>
-              <button class="btn primary" id="em-btn-save-inbox" type="button">保存收件箱</button>
-            </div>
             <div class="probe-out" id="em-probe"></div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button class="btn sm" id="em-btn-cancel-inbox" type="button">取消</button>
+              <button class="btn sm primary" id="em-btn-save-inbox" type="button">验证并添加</button>
+            </div>
           </div>
         </div>
 
@@ -1495,86 +1491,87 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
             <span>提醒邮箱（发送）</span>
             <div style="display:flex;align-items:center;gap:10px;">
               <button class="btn sm" id="btn-toggle-add-target" type="button">+ 添加提醒邮箱</button>
-              <label class="sw" title="邮件提醒总开关">
-                <input type="checkbox" id="em-sw-out" ${emailOut?.enabled ? "checked" : ""}>
-                <span class="sw-track"></span>
-              </label>
+              ${
+                targets.length
+                  ? `<label class="sw" title="邮件提醒总开关">
+                      <input type="checkbox" id="em-sw-out" ${emailOut?.enabled ? "checked" : ""}>
+                      <span class="sw-track"></span>
+                    </label>`
+                  : ""
+              }
             </div>
           </div>
           ${targetRows}
-          <div class="form-block" id="target-add-form" style="display:none;margin-top:10px;">
+          <div class="form-block" id="target-add-form" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
             <div class="form-row-2">
-              <div>
-                <div class="field-lbl">备注名称</div>
-                <input class="field-in" id="tg-label" placeholder="如：个人提醒邮箱">
-              </div>
               <div>
                 <div class="field-lbl">接收邮箱地址</div>
-                <input class="field-in" id="tg-email" type="email" placeholder="me@icloud.com">
+                <input class="field-in" id="tg-email" type="email" placeholder="me@icloud.com" autocomplete="off">
               </div>
-            </div>
-            <div class="form-row-2">
               <div>
-                <div class="field-lbl">发送方式</div>
+                <div class="field-lbl">发送频率</div>
                 <select class="field-in" id="tg-freq">
                   <option value="urgent">仅紧急事项实时发</option>
                   <option value="digest">每日汇总发一封</option>
                   <option value="all">全部重要事项</option>
                 </select>
               </div>
-              <div style="display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:4px;">
-                <div>
-                  <div class="field-lbl" style="margin:0;">附带快捷操作按钮</div>
-                  <div style="font-size:11px;color:var(--muted);">邮件内直接点「已完成 / 稍后提醒」</div>
-                </div>
-                <label class="sw">
-                  <input type="checkbox" id="tg-actions" checked>
-                  <span class="sw-track"></span>
-                </label>
-              </div>
             </div>
-            <div style="display:flex;justify-content:flex-end;">
-              <button class="btn primary" id="em-btn-save-target" type="button">保存提醒邮箱</button>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              <button class="btn sm" id="em-btn-cancel-target" type="button">取消</button>
+              <button class="btn sm primary" id="em-btn-save-target" type="button">添加</button>
             </div>
           </div>
         </div>
 
-        <!-- 3. Real Email Preview -->
-        <div class="detail-sec">
-          <div class="detail-sec-head">提醒邮件样式预览</div>
+        <details style="margin-top:20px;">
+          <summary style="font-size:12px;color:var(--muted);cursor:pointer;user-select:none;">预览提醒邮件样式</summary>
           <div style="margin-top:10px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden;background:var(--surface-muted);">
-            <iframe id="em-preview-frame" src="${esc(previewUrl)}" style="width:100%;height:260px;border:0;display:block;" title="提醒邮件预览"></iframe>
+            <iframe id="em-preview-frame" data-src="${esc(previewUrl)}" style="width:100%;height:240px;border:0;display:block;" title="提醒邮件预览"></iframe>
           </div>
-        </div>
+        </details>
       </div>
     `;
 
-    const sel = document.getElementById("em-preset") as HTMLSelectElement;
-    const syncHint = () => {
-      const p = presets[sel.value];
-      document.getElementById("em-hint")!.textContent = p ? p.hint_zh || p.hint_en || "" : "";
-      document.getElementById("em-custom-fields")!.style.display = sel.value === "custom" ? "block" : "none";
+    const addrIn = document.getElementById("em-addr") as HTMLInputElement;
+    const hintEl = document.getElementById("em-hint")!;
+    const customBox = document.getElementById("em-custom-fields")!;
+    const syncDetectedPreset = () => {
+      const key = detectPreset(addrIn.value);
+      const p = key ? presets[key] : null;
+      const hint = p ? p.hint_zh || p.hint_en || "" : "";
+      hintEl.textContent = hint;
+      hintEl.style.display = hint ? "block" : "none";
+      customBox.style.display = key === "custom" ? "block" : "none";
     };
-    sel.addEventListener("change", syncHint);
-    syncHint();
+    addrIn.addEventListener("input", syncDetectedPreset);
 
     document.getElementById("btn-toggle-add-inbox")?.addEventListener("click", () => {
       const f = document.getElementById("inbox-add-form")!;
-      f.style.display = f.style.display === "none" ? "flex" : "none";
+      const open = f.style.display === "none";
+      f.style.display = open ? "flex" : "none";
+      if (open) addrIn.focus();
+    });
+    document.getElementById("em-btn-cancel-inbox")?.addEventListener("click", () => {
+      document.getElementById("inbox-add-form")!.style.display = "none";
     });
     document.getElementById("btn-toggle-add-target")?.addEventListener("click", () => {
       const f = document.getElementById("target-add-form")!;
-      f.style.display = f.style.display === "none" ? "flex" : "none";
+      const open = f.style.display === "none";
+      f.style.display = open ? "flex" : "none";
+      if (open) (document.getElementById("tg-email") as HTMLInputElement | null)?.focus();
+    });
+    document.getElementById("em-btn-cancel-target")?.addEventListener("click", () => {
+      document.getElementById("target-add-form")!.style.display = "none";
     });
 
-    const syncPreview = () => {
-      const freq = (document.getElementById("tg-freq") as HTMLSelectElement | null)?.value || "urgent";
-      const acts = (document.getElementById("tg-actions") as HTMLInputElement | null)?.checked !== false ? "1" : "0";
+    detail.querySelector("details")?.addEventListener("toggle", (ev) => {
+      const det = ev.currentTarget as HTMLDetailsElement;
       const frame = document.getElementById("em-preview-frame") as HTMLIFrameElement | null;
-      if (frame) frame.src = `${getServerUrl()}/api/channels/email/preview?actions=${acts}&frequency=${encodeURIComponent(freq)}`;
-    };
-    document.getElementById("tg-freq")?.addEventListener("change", syncPreview);
-    document.getElementById("tg-actions")?.addEventListener("change", syncPreview);
+      if (det.open && frame && !frame.src) {
+        frame.src = frame.dataset.src || previewUrl;
+      }
+    });
 
     document.getElementById("em-sw-in")?.addEventListener("change", async (ev) => {
       const cb = ev.target as HTMLInputElement;
@@ -1602,19 +1599,49 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
       }
     });
 
+    const setRowSyncing = (cb: HTMLInputElement, syncing: boolean) => {
+      cb.disabled = syncing;
+      const right = cb.closest(".kv-right");
+      if (!right) return;
+      let tag = right.querySelector<HTMLElement>(".sw-sync-tag");
+      if (syncing) {
+        if (!tag) {
+          tag = document.createElement("span");
+          tag.className = "sw-sync-tag";
+          tag.style.cssText = "font-size:11px;color:var(--muted);";
+          tag.textContent = "同步中…";
+          right.prepend(tag);
+        }
+      } else {
+        tag?.remove();
+      }
+    };
+
     detail.querySelectorAll<HTMLInputElement>("[data-inbox-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
+        const id = cb.dataset.inboxSw;
+        const targetState = cb.checked;
+        setRowSyncing(cb, true);
         try {
-          await api("/api/channels/email/inboxes/toggle", { id: cb.dataset.inboxSw, enabled: cb.checked });
-          cachedEmailCfg = null;
+          await api("/api/channels/email/inboxes/toggle", { id, enabled: targetState });
+          const item = inboxes.find((x) => String(x.id) === String(id));
+          if (item) item.enabled = targetState;
+          const dot = cb.closest(".kv-row")?.querySelector(".md-dot");
+          if (dot) dot.className = `md-dot ${targetState ? "online" : "off"}`;
+          toast(targetState ? "已开启监听" : "已暂停监听");
         } catch (e: any) {
-          cb.checked = !cb.checked;
-          toast(e.message);
+          cb.checked = !targetState;
+          toast(e.message || "同步失败");
+        } finally {
+          setRowSyncing(cb, false);
         }
       })
     );
     detail.querySelectorAll<HTMLButtonElement>("[data-inbox-del]").forEach((b) =>
       b.addEventListener("click", async () => {
+        const prev = b.textContent;
+        b.disabled = true;
+        b.textContent = "删除中…";
         try {
           await api("/api/channels/email/inboxes/delete", { id: b.dataset.inboxDel });
           cachedEmailCfg = null;
@@ -1622,23 +1649,37 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
           await loadAll();
         } catch (e: any) {
           toast(e.message);
+          b.disabled = false;
+          b.textContent = prev || "删除";
         }
       })
     );
 
     detail.querySelectorAll<HTMLInputElement>("[data-target-sw]").forEach((cb) =>
       cb.addEventListener("change", async () => {
+        const id = cb.dataset.targetSw;
+        const targetState = cb.checked;
+        setRowSyncing(cb, true);
         try {
-          await api("/api/channels/email/targets/toggle", { id: cb.dataset.targetSw, enabled: cb.checked });
-          cachedEmailCfg = null;
+          await api("/api/channels/email/targets/toggle", { id, enabled: targetState });
+          const item = targets.find((x) => String(x.id) === String(id));
+          if (item) item.enabled = targetState;
+          const dot = cb.closest(".kv-row")?.querySelector(".md-dot");
+          if (dot) dot.className = `md-dot ${targetState ? "online" : "off"}`;
+          toast(targetState ? "已开启提醒" : "已暂停提醒");
         } catch (e: any) {
-          cb.checked = !cb.checked;
-          toast(e.message);
+          cb.checked = !targetState;
+          toast(e.message || "同步失败");
+        } finally {
+          setRowSyncing(cb, false);
         }
       })
     );
     detail.querySelectorAll<HTMLButtonElement>("[data-target-del]").forEach((b) =>
       b.addEventListener("click", async () => {
+        const prev = b.textContent;
+        b.disabled = true;
+        b.textContent = "删除中…";
         try {
           await api("/api/channels/email/targets/delete", { id: b.dataset.targetDel });
           cachedEmailCfg = null;
@@ -1646,132 +1687,82 @@ async function renderChannelDetail(inputsList: any[], outputsList: any[]) {
           await loadAll();
         } catch (e: any) {
           toast(e.message);
+          b.disabled = false;
+          b.textContent = prev || "删除";
         }
       })
     );
 
-    const readInboxForm = () => ({
-      label: (document.getElementById("em-in-label") as HTMLInputElement).value.trim(),
-      mail_preset: (document.getElementById("em-preset") as HTMLSelectElement).value,
-      email: (document.getElementById("em-addr") as HTMLInputElement).value.trim(),
-      password: (document.getElementById("em-pass") as HTMLInputElement).value,
-      smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value.trim(),
-      imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value.trim(),
-    });
+    const readInboxForm = () => {
+      const email = addrIn.value.trim();
+      const preset = detectPreset(email) || "custom";
+      return {
+        label: email.split("@")[0] || email,
+        mail_preset: preset,
+        email,
+        password: (document.getElementById("em-pass") as HTMLInputElement).value,
+        smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value.trim(),
+        imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value.trim(),
+      };
+    };
 
-    document.getElementById("em-btn-probe")?.addEventListener("click", async () => {
+    document.getElementById("em-btn-save-inbox")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
       const probe = document.getElementById("em-probe")!;
-      probe.className = "probe-out";
-      probe.textContent = "正在测试 SMTP / IMAP 连接…";
-      try {
-        const res = await api("/api/channels/email/test", readInboxForm());
-        const s = res.smtp?.ok ? `✓ SMTP 正常 (${res.smtp.detail})` : `× SMTP: ${res.smtp?.detail || "失败"}`;
-        const im = res.imap?.ok ? `✓ IMAP 正常 (${res.imap.detail})` : `× IMAP: ${res.imap?.detail || "失败"}`;
-        probe.textContent = `${s}\n${im}`;
-        probe.className = `probe-out ${res.smtp?.ok && res.imap?.ok ? "ok" : "err"}`;
-      } catch (e: any) {
-        probe.textContent = e.message;
+      const payload = readInboxForm();
+      if (!payload.email || !payload.password) {
         probe.className = "probe-out err";
+        probe.textContent = "请填写邮箱地址和授权码";
+        return;
       }
-    });
-
-    document.getElementById("em-btn-save-inbox")?.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "验证中…";
+      probe.className = "probe-out";
+      probe.textContent = "正在验证邮箱连接…";
       try {
-        await api("/api/channels/email/inboxes/save", readInboxForm());
+        const res = await api("/api/channels/email/test", payload);
+        if (!res.imap?.ok) {
+          probe.className = "probe-out err";
+          probe.textContent = `连接失败：${res.imap?.detail || res.smtp?.detail || "请检查邮箱地址与授权码"}`;
+          return;
+        }
+        await api("/api/channels/email/inboxes/save", payload);
         cachedEmailCfg = null;
-        toast("已添加收件箱");
+        toast("已验证并添加收件箱");
         await loadAll();
       } catch (e: any) {
-        toast(e.message);
+        probe.className = "probe-out err";
+        probe.textContent = e.message || "验证失败";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "验证并添加";
       }
     });
 
-    document.getElementById("em-btn-save-target")?.addEventListener("click", async () => {
+    document.getElementById("em-btn-save-target")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      const email = (document.getElementById("tg-email") as HTMLInputElement).value.trim();
+      if (!email) {
+        toast("请填写接收邮箱地址");
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "添加中…";
       try {
         await api("/api/channels/email/targets/save", {
-          label: (document.getElementById("tg-label") as HTMLInputElement).value.trim(),
-          email: (document.getElementById("tg-email") as HTMLInputElement).value.trim(),
+          label: email.split("@")[0] || email,
+          email,
           frequency: (document.getElementById("tg-freq") as HTMLSelectElement).value,
-          include_actions: (document.getElementById("tg-actions") as HTMLInputElement).checked,
+          include_actions: true,
         });
         cachedEmailCfg = null;
         toast("已添加提醒邮箱");
         await loadAll();
       } catch (e: any) {
         toast(e.message);
-      }
-    });
-    return;
-  }
-
-  // Case C: Web Digest output (real live preview + open in browser + clean config)
-  if (activeChannelId === "html") {
-    const htmlOut = outputsList.find((o) => o.name === "html");
-    if (!cachedEmailCfg) {
-      try {
-        cachedEmailCfg = await api("/api/channels/config");
-      } catch {}
-    }
-    const maxItems = cachedEmailCfg?.html_digest?.max_items || 200;
-    const digestUrl = `${getServerUrl()}/api/outputs/html/preview`;
-
-    detail.innerHTML = `
-      <div class="detail-page">
-        <div class="detail-head">
-          <div>
-            <div class="detail-title">网页简报</div>
-            <div class="detail-sub">把筛出来的重点事项整理成一张本地网页，方便在浏览器里集中回看</div>
-          </div>
-          <div class="kv-right">
-            <a class="btn sm" href="${esc(digestUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">在浏览器打开 ↗</a>
-            <label class="sw" title="开启或关闭网页简报">
-              <input type="checkbox" id="html-sw" ${htmlOut?.enabled ? "checked" : ""}>
-              <span class="sw-track"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="kv-row" style="border-top:1px solid var(--border);">
-          <div class="kv-left">
-            <div class="kv-name">保留条数上限</div>
-            <div class="kv-desc">网页里最多保留最近多少条重要提醒</div>
-          </div>
-          <div class="kv-right">
-            <select class="field-in" id="html-max-sel" style="width:110px;">
-              ${[50, 100, 200, 500]
-                .map((n) => `<option value="${n}" ${n === maxItems ? "selected" : ""}>${n} 条</option>`)
-                .join("")}
-            </select>
-          </div>
-        </div>
-
-        <div class="detail-sec">
-          <div class="detail-sec-head">网页实时预览</div>
-          <div style="margin-top:10px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden;background:#fff;">
-            <iframe src="${esc(digestUrl)}" style="width:100%;height:340px;border:0;display:block;" title="网页简报预览"></iframe>
-          </div>
-        </div>
-      </div>
-    `;
-    document.getElementById("html-sw")?.addEventListener("change", async (ev) => {
-      const cb = ev.target as HTMLInputElement;
-      if (htmlOut) htmlOut.enabled = cb.checked;
-      toast(cb.checked ? "已开启网页简报" : "已关闭网页简报");
-      try {
-        await api("/api/outputs/toggle", { name: "html", enabled: cb.checked });
-      } catch (e: any) {
-        cb.checked = !cb.checked;
-        toast(e.message);
-      }
-    });
-    document.getElementById("html-max-sel")?.addEventListener("change", async (ev) => {
-      const val = Number((ev.target as HTMLSelectElement).value) || 200;
-      try {
-        await api("/api/outputs/html/config", { max_items: val });
-        cachedEmailCfg = null;
-        toast(`已设为最多保留 ${val} 条`);
-      } catch (e: any) {
-        toast(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "添加";
       }
     });
     return;
@@ -2063,7 +2054,7 @@ function renderSettingsDetail() {
                   <div class="kv-desc">让 AI 助手完成一次配置后，即可生成连接码供其他设备访问</div>
                 </div>
                 <div class="kv-right">
-                  <button class="btn sm" id="btn-recheck-share" type="button">重新检测</button>
+                  ${sharePromptCopied ? `<button class="btn sm" id="btn-recheck-share" type="button">重新检测</button>` : ""}
                   <button class="btn sm primary" id="btn-copy-ai-relay" type="button">复制 AI 配置指令</button>
                 </div>
               </div>`
@@ -2115,7 +2106,8 @@ function renderSettingsDetail() {
     navigator.clipboard.writeText(aiServerPrompt);
     toast("已复制，发给你的 AI 助手即可");
   });
-  document.getElementById("btn-submit-add-dev")?.addEventListener("click", async () => {
+  document.getElementById("btn-submit-add-dev")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
     const raw = ((document.getElementById("link-smart-input") as HTMLInputElement | null)?.value || "").trim();
     const name = ((document.getElementById("link-smart-name") as HTMLInputElement | null)?.value || "").trim();
     const tok = ((document.getElementById("link-smart-token") as HTMLInputElement | null)?.value || "").trim();
@@ -2123,6 +2115,8 @@ function renderSettingsDetail() {
       toast("请粘贴连接码或服务器地址");
       return;
     }
+    btn.disabled = true;
+    btn.textContent = "连接中…";
     try {
       if (/^(onlywhen|owlink):\/\//i.test(raw)) {
         await api("/api/hosts/add", { link_uri: raw, name, activate: true });
@@ -2148,6 +2142,9 @@ function renderSettingsDetail() {
       }
     } catch (e: any) {
       toast(e.message || "连接失败");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "连接";
     }
   });
 
@@ -2162,13 +2159,23 @@ function renderSettingsDetail() {
       }
     }
   });
-  document.getElementById("btn-recheck-share")?.addEventListener("click", async () => {
-    cachedEmailCfg = null;
-    await loadAll();
-    toast("已重新检测");
+  document.getElementById("btn-recheck-share")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = "检测中…";
+    try {
+      cachedEmailCfg = null;
+      await loadAll();
+      toast("已重新检测");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "重新检测";
+    }
   });
   document.getElementById("btn-copy-ai-relay")?.addEventListener("click", () => {
     navigator.clipboard.writeText(aiRelayPrompt);
+    sharePromptCopied = true;
+    renderSettingsDetail();
     toast("已复制，发给你的 AI 助手即可");
   });
   document.getElementById("btn-link-init")?.addEventListener("click", async () => {
@@ -2256,7 +2263,7 @@ function renderEngineDetail(harData: any) {
         <div class="detail-head" style="margin-bottom:16px;">
           <div>
             <div class="detail-title">引擎目录</div>
-            <div class="detail-sub">选择要在左侧显示的本地 CLI 引擎，或一键安装新引擎</div>
+            <div class="detail-sub">选择要使用的本地 AI 引擎，或安装新引擎</div>
           </div>
           <div class="kv-right">
             <button class="btn sm" id="btn-eng-refresh-all" type="button">重新扫描</button>
@@ -2289,7 +2296,7 @@ function renderEngineDetail(harData: any) {
                 </div>
                 <div class="mkt-card-foot">
                   <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(statusTxt)}</span>
-                  <span style="flex-shrink:0;">${c.installed ? (c.visible_in_sidebar !== false ? "左侧已显示" : "左侧已隐藏") : esc(c.install_hint || "")}</span>
+                  <span style="flex-shrink:0;">${c.installed ? (c.visible_in_sidebar !== false ? "已显示" : "已隐藏") : ""}</span>
                 </div>
               </div>`;
             })
@@ -2299,13 +2306,19 @@ function renderEngineDetail(harData: any) {
       </div>
     `;
 
-    document.getElementById("btn-eng-refresh-all")?.addEventListener("click", async () => {
+    document.getElementById("btn-eng-refresh-all")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = "扫描中…";
       try {
         await api("/api/harnesses/refresh", {});
-        toast("已重新扫描本地 CLI 与模型");
+        toast("已重新扫描本地引擎");
         await loadAll();
       } catch (e: any) {
         toast(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "重新扫描";
       }
     });
 
@@ -2573,8 +2586,13 @@ async function loadAll() {
     // Memory
     const memStr = overview.memory || "";
     const memEl = document.getElementById("mem-text") as HTMLTextAreaElement;
-    if (document.activeElement !== memEl) memEl.value = memStr;
-    document.getElementById("mem-chars")!.textContent = String(memStr.length);
+    const saveMemBtn = document.getElementById("btn-save-mem") as HTMLButtonElement | null;
+    savedMemorySnapshot = memStr;
+    if (document.activeElement !== memEl) {
+      memEl.value = memStr;
+      if (saveMemBtn) saveMemBtn.disabled = true;
+    }
+    document.getElementById("mem-chars")!.textContent = String(memEl.value.length);
   } catch {
     dot.classList.remove("ok");
     lbl.textContent = "启动中";
@@ -2582,14 +2600,28 @@ async function loadAll() {
   }
 }
 
-document.getElementById("btn-save-mem")!.addEventListener("click", async () => {
+document.getElementById("mem-text")?.addEventListener("input", () => {
+  const memEl = document.getElementById("mem-text") as HTMLTextAreaElement;
+  const saveMemBtn = document.getElementById("btn-save-mem") as HTMLButtonElement | null;
+  document.getElementById("mem-chars")!.textContent = String(memEl.value.length);
+  if (saveMemBtn) saveMemBtn.disabled = memEl.value === savedMemorySnapshot;
+});
+
+document.getElementById("btn-save-mem")!.addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget as HTMLButtonElement;
+  const content = (document.getElementById("mem-text") as HTMLTextAreaElement).value;
+  btn.disabled = true;
+  btn.textContent = "保存中…";
   try {
-    const content = (document.getElementById("mem-text") as HTMLTextAreaElement).value;
     await api("/api/memory", { content });
+    savedMemorySnapshot = content;
     toast("已保存");
-    loadAll();
+    await loadAll();
   } catch (e: any) {
     toast(e.message);
+    btn.disabled = false;
+  } finally {
+    btn.textContent = "保存修改";
   }
 });
 
@@ -2597,21 +2629,28 @@ loadAll();
 connectPetChatStream();
 window.setInterval(loadAll, 15000);
 
-// OpenClaw-style minimal first-launch onboarding (only when never onboarded and not already paired)
+// OpenClaw-style minimal first-launch onboarding (skip automatically for veteran users with existing data)
 function maybeShowOnboarding() {
   if (localStorage.getItem("ow_onboarded") === "1") return;
-  if (cachedOverview?.link?.paired || getServerUrl() !== DEFAULT_SERVER) {
+  const hasVeteranData =
+    Boolean(cachedOverview?.link?.paired) ||
+    Boolean((cachedOverview?.memory || "").trim()) ||
+    Boolean((cachedOverview?.decisions || []).length) ||
+    getServerUrl() !== DEFAULT_SERVER;
+  if (hasVeteranData) {
     localStorage.setItem("ow_onboarded", "1");
     return;
   }
   const el = document.getElementById("onboard-overlay");
   if (el) el.style.display = "flex";
 }
-document.getElementById("ob-btn-local")?.addEventListener("click", () => {
+const dismissOnboarding = () => {
   localStorage.setItem("ow_onboarded", "1");
   const el = document.getElementById("onboard-overlay");
   if (el) el.style.display = "none";
-});
+};
+document.getElementById("ob-btn-close")?.addEventListener("click", dismissOnboarding);
+document.getElementById("ob-btn-local")?.addEventListener("click", dismissOnboarding);
 document.getElementById("ob-btn-remote")?.addEventListener("click", () => {
   localStorage.setItem("ow_onboarded", "1");
   const el = document.getElementById("onboard-overlay");

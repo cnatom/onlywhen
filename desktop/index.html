@@ -114,9 +114,12 @@
 
       <!-- 4. 记忆 -->
       <section class="pane" id="pane-memory">
-        <div class="subbar">
-          <div class="section-cap" style="margin:0;">长期记忆 · <span id="mem-chars">0</span> 字</div>
-          <button class="btn primary" id="btn-save-mem" type="button">保存修改</button>
+        <div class="subbar" style="align-items:flex-end;">
+          <div>
+            <div class="detail-title" style="font-size:18px;">长期记忆</div>
+            <div class="detail-sub" style="margin-top:2px;">记录你的偏好与长期事项，共 <span id="mem-chars">0</span> 字</div>
+          </div>
+          <button class="btn primary" id="btn-save-mem" type="button" disabled>保存修改</button>
         </div>
         <textarea class="mem-editor" id="mem-text" placeholder="记录偏好、重要联系人与规则…"></textarea>
       </section>
@@ -138,7 +141,7 @@
             <div class="md-group">连接</div>
             <button class="md-item" data-set-section="link" type="button">
               <span class="md-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
-              <span class="md-label">跨设备连接</span>
+              <span class="md-label">设备与连接</span>
               <span class="md-dot" id="set-link-dot"></span>
             </button>
           </aside>
@@ -150,16 +153,19 @@
 
   <div id="onboard-overlay" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,0.36);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:24px;">
     <div style="width:100%;max-width:440px;background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,0.22);">
-      <div style="font-size:18px;font-weight:600;color:var(--ink);margin-bottom:6px;">选择运行方式</div>
-      <div style="font-size:12.5px;color:var(--muted);margin-bottom:18px;line-height:1.5;">默认直接在这台电脑上运行；如果你已有另一台常开电脑或 Linux 服务器作为后端，也可以直接连接。</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <div style="font-size:18px;font-weight:600;color:var(--ink);">欢迎使用 OnlyWhen</div>
+        <button id="ob-btn-close" type="button" class="btn sm" style="border:0;background:transparent;color:var(--muted);" title="关闭">×</button>
+      </div>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:18px;line-height:1.5;">选择使用方式，随时可在顶部切换设备。</div>
       <div style="display:flex;flex-direction:column;gap:10px;">
         <button id="ob-btn-local" type="button" class="mkt-card" style="text-align:left;width:100%;">
           <div class="mkt-card-name">在这台电脑上使用（推荐）</div>
-          <div class="mkt-card-tag">开箱即用，数据与 CLI 引擎均在本机运行</div>
+          <div class="mkt-card-tag">开箱即用，消息与记忆均保存在本机</div>
         </button>
         <button id="ob-btn-remote" type="button" class="mkt-card" style="text-align:left;width:100%;">
-          <div class="mkt-card-name">连接其他设备或服务器</div>
-          <div class="mkt-card-tag">通过连接码或服务器地址接入已有设备</div>
+          <div class="mkt-card-name">连接其他设备</div>
+          <div class="mkt-card-tag">通过连接码访问你已有的另一台电脑</div>
         </button>
       </div>
     </div>

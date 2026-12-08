@@ -1123,12 +1123,22 @@ def make_handler(
                 if not self._require_local():
                     return
                 from tomcat.plugins.wechat import build_wechat_setup_prompt
-                from tomcat.relay import get_pairing
+                from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
 
                 pairing = get_pairing(store)
-                remote_snap = store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None
                 local_ch = _build_local_channels()
-                remote_ch = remote_snap.get("channels") if isinstance(remote_snap, dict) else None
+                remote_ch = None
+                if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                    rpc_resp = get_rpc_tunnel().call(
+                        RelayClient(pairing), "GET", "/api/channels/config", timeout=8.0
+                    )
+                    if isinstance(rpc_resp, dict) and int(rpc_resp.get("status") or 0) == 200:
+                        rbody = rpc_resp.get("body")
+                        if isinstance(rbody, dict) and rbody.get("ok"):
+                            remote_ch = {"email": rbody.get("email"), "wechat": rbody.get("wechat")}
+                    if remote_ch is None:
+                        remote_snap = store.get("remote_overview")
+                        remote_ch = remote_snap.get("channels") if isinstance(remote_snap, dict) else None
                 eff_email = (remote_ch.get("email") if isinstance(remote_ch, dict) and remote_ch.get("email") else local_ch["email"])
                 eff_wx = dict(remote_ch.get("wechat") if isinstance(remote_ch, dict) and remote_ch.get("wechat") else local_ch["wechat"])
                 # Always keep local ingest URL on Companion so local Mac agents can push directly
@@ -2057,6 +2067,31 @@ def make_handler(
                     store.put("input_switches", in_map)
                     self._send_json(200, {"ok": True, "name": name, "enabled": in_map[name]})
                     return
+                # Synchronous RPC proxy for email channel mutations when connected to a remote host
+                if path in (
+                    "/api/channels/email/inboxes/save",
+                    "/api/channels/email/inboxes/toggle",
+                    "/api/channels/email/inboxes/delete",
+                    "/api/channels/email/targets/save",
+                    "/api/channels/email/targets/toggle",
+                    "/api/channels/email/targets/delete",
+                    "/api/channels/email/test",
+                ):
+                    from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
+
+                    _p = get_pairing(store)
+                    if _p and _p.get("role") == "companion" and _p.get("relay_url"):
+                        rpc_res = get_rpc_tunnel().call(
+                            RelayClient(_p), "POST", path, body, timeout=18.0
+                        )
+                        if not isinstance(rpc_res, dict):
+                            self._send_json(504, {"ok": False, "error": "远程设备无响应，请确认对方在线"})
+                            return
+                        st = int(rpc_res.get("status") or 200)
+                        rb = rpc_res.get("body")
+                        self._send_json(st, rb if isinstance(rb, dict) else {"ok": st < 400})
+                        return
+
                 if path == "/api/channels/email/inboxes/save":
                     import time as _t
 
@@ -2112,7 +2147,6 @@ def make_handler(
                                     "bot_name": cur_cfg.persona.bot_name,
                                 },
                             )
-                    _relay_control("email_inbox_save", body)
                     self._send_json(200, {"ok": True, "inbox": entry})
                     return
                 if path == "/api/channels/email/inboxes/toggle":
@@ -2141,14 +2175,12 @@ def make_handler(
                                 }
                             )
                     store.put("email_inboxes", raw_list)
-                    _relay_control("email_inbox_toggle", {"id": iid, "enabled": enabled})
                     self._send_json(200, {"ok": True, "id": iid, "enabled": enabled})
                     return
                 if path == "/api/channels/email/inboxes/delete":
                     iid = str(body.get("id") or "").strip()
                     raw_list = [x for x in (store.get("email_inboxes") or []) if not (isinstance(x, dict) and str(x.get("id")) == iid)]
                     store.put("email_inboxes", raw_list)
-                    _relay_control("email_inbox_delete", {"id": iid})
                     self._send_json(200, {"ok": True})
                     return
                 if path == "/api/channels/email/targets/save":
@@ -2181,7 +2213,6 @@ def make_handler(
                     if not updated:
                         raw_list.append(entry)
                     store.put("email_targets", raw_list)
-                    _relay_control("email_target_save", body)
                     self._send_json(200, {"ok": True, "target": entry})
                     return
                 if path == "/api/channels/email/targets/toggle":
@@ -2213,14 +2244,12 @@ def make_handler(
                                 }
                             )
                     store.put("email_targets", raw_list)
-                    _relay_control("email_target_toggle", {"id": tid, "enabled": enabled})
                     self._send_json(200, {"ok": True, "id": tid, "enabled": enabled})
                     return
                 if path == "/api/channels/email/targets/delete":
                     tid = str(body.get("id") or "").strip()
                     raw_list = [x for x in (store.get("email_targets") or []) if not (isinstance(x, dict) and str(x.get("id")) == tid)]
                     store.put("email_targets", raw_list)
-                    _relay_control("email_target_delete", {"id": tid})
                     self._send_json(200, {"ok": True})
                     return
                 if path == "/api/outputs/html/config":

@@ -1,0 +1,399 @@
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+import path from "node:path";
+
+const FRESH_URL = process.env.E2E_FRESH_URL || "http://127.0.0.1:18899";
+const VETERAN_URL = process.env.E2E_VETERAN_URL || "http://127.0.0.1:18900";
+const SHOT_DIR = path.resolve("e2e/screenshots");
+const AUDIT_PATH = path.resolve("e2e/interaction_audit.json");
+fs.mkdirSync(SHOT_DIR, { recursive: true });
+
+const auditLog = [];
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
+}
+
+async function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Dynamic Interaction Probe:
+ * Wraps clicks on buttons/switches under simulated POST latency to detect:
+ * 1) DEAD_BUTTON (no API call, no DOM change, no toast)
+ * 2) MISSING_LOADING_STATE (in-flight POST > 400ms with no disabled/syncing indicator)
+ * 3) STUCK_DISABLED (control stays permanently disabled after request settles)
+ */
+async function clickWithAudit(page, locator, label, opts = {}) {
+  const { expectWrite = false, checkLoading = true, allowRemoved = false, inputLocator = null } = opts;
+  const reqs = [];
+  const onReq = (req) => {
+    if (req.url().includes("/api/")) reqs.push({ method: req.method(), url: new URL(req.url()).pathname });
+  };
+  page.on("request", onReq);
+
+  const beforeSnap = await page.evaluate(
+    () => `${document.documentElement.getAttribute("data-theme") || ""}|${document.body.innerHTML}`
+  );
+
+  await locator.click();
+  await sleep(160);
+
+  // Check in-flight loading state while simulated POST latency is active
+  let sawLoading = false;
+  try {
+    const checkTarget = inputLocator || locator;
+    const isDis = await checkTarget.isDisabled({ timeout: 200 }).catch(() => false);
+    const txt = (await locator.textContent({ timeout: 200 }).catch(() => "")) || "";
+    const hasSyncTag = (await page.locator(".sw-sync-tag").count()) > 0;
+    const hasLoadingTxt = /中…|\.\.\.|同步中|保存中|删除中|处理中|扫描中|验证中|连接中|检测中/.test(txt);
+    sawLoading = isDis || hasSyncTag || hasLoadingTxt;
+  } catch {
+    sawLoading = false;
+  }
+
+  // Wait for simulated latency + settlement
+  if (expectWrite) {
+    await sleep(900);
+  } else {
+    await sleep(150);
+  }
+  page.off("request", onReq);
+
+  const afterSnap = await page.evaluate(
+    () => `${document.documentElement.getAttribute("data-theme") || ""}|${document.body.innerHTML}`
+  );
+  const toastTxt = (await page.locator("#toast.show").textContent({ timeout: 150 }).catch(() => "")) || "";
+  const domChanged = beforeSnap !== afterSnap || toastTxt.length > 0;
+
+  let stuckDisabled = false;
+  if (!allowRemoved) {
+    const checkTarget = inputLocator || locator;
+    const exists = (await checkTarget.count().catch(() => 0)) > 0;
+    if (exists && !opts.expectDisabledAfter) {
+      stuckDisabled = await checkTarget.isDisabled({ timeout: 200 }).catch(() => false);
+    }
+  }
+
+  const hasPost = reqs.some((r) => r.method === "POST");
+  let verdict = "PASS";
+  if (!hasPost && !domChanged && reqs.length === 0) {
+    verdict = "DEAD_BUTTON";
+  } else if (expectWrite && checkLoading && hasPost && !sawLoading) {
+    verdict = "MISSING_LOADING_STATE";
+  } else if (stuckDisabled) {
+    verdict = "STUCK_DISABLED";
+  }
+
+  const entry = {
+    label,
+    requests: reqs,
+    sawLoading,
+    domChanged,
+    stuckDisabled,
+    toast: toastTxt.trim(),
+    verdict,
+  };
+  auditLog.push(entry);
+  assert(verdict === "PASS", `Interaction Probe failed on [${label}]: ${JSON.stringify(entry)}`);
+  return entry;
+}
+
+async function runFreshPersona(browser) {
+  console.log(`\n=== [Persona 1] Day-0 Fresh User (${FRESH_URL}) ===`);
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error") consoleErrors.push(m.text());
+  });
+
+  // Inject realistic 650ms latency on POST /api/* write endpoints (never intercept SSE /stream!)
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    if (req.url().includes("/stream") || req.method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    await sleep(650);
+    await route.continue();
+  });
+
+  await page.goto(FRESH_URL, { waitUntil: "networkidle" });
+
+  // 1. First-launch onboarding (verify clean copy + close button)
+  await page.waitForSelector("#onboard-overlay", { state: "visible", timeout: 5000 });
+  const obText = await page.textContent("#onboard-overlay");
+  assert(obText.includes("在这台电脑上使用") && obText.includes("连接其他设备"), "Onboarding choices missing");
+  assert(!obText.includes("后端") && !obText.includes("CLI"), "Banned technical terms still in onboarding!");
+  assert((await page.locator("#ob-btn-close").count()) === 1, "Onboarding close button missing");
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-01-onboarding.png") });
+  await clickWithAudit(page, page.locator("#ob-btn-local"), "Fresh: 完成新手引导（本机使用）");
+  await page.waitForSelector("#onboard-overlay", { state: "hidden", timeout: 3000 });
+  console.log("  ✓ Onboarding clean copy & close button verified");
+
+  // 2. Signals & Memory (empty state + dirty-check disabled save button)
+  const feedText = await page.textContent("body");
+  assert(!feedText.includes("cnatom") && !feedText.includes("mujintengsh"), "Private data leaked into fresh sandbox!");
+  await page.click('[data-tab="memory"]');
+  await page.waitForSelector("#mem-text");
+  assert((await page.inputValue("#mem-text")).trim() === "", "Fresh memory should be empty");
+  assert(await page.locator("#btn-save-mem").isDisabled(), "Save button must be disabled when memory is unchanged");
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-02-memory-empty.png") });
+  console.log("  ✓ Memory empty state & dirty-check verified");
+
+  // 3. Channels -> Email (pre-checked switches hidden, no false green dot, auto domain detect, add target with loading)
+  await page.click('[data-tab="switches"]');
+  await page.waitForSelector("#ch-sidebar");
+  const chSideText = await page.textContent("#ch-sidebar");
+  assert(!chSideText.includes("网页简报"), "Removed HTML digest should not appear");
+  assert(!chSideText.includes("已启用"), "Misleading '已启用' group header should be removed");
+  await page.click('[data-ch-id="email"]');
+  await page.waitForSelector("#btn-toggle-add-inbox");
+  assert((await page.locator("#em-sw-in").count()) === 0, "Inbox master switch must be hidden when empty");
+  assert((await page.locator("#em-sw-out").count()) === 0, "Target master switch must be hidden when empty");
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-03-email-empty.png") });
+
+  await clickWithAudit(page, page.locator("#btn-toggle-add-inbox"), "Fresh: 展开添加收件箱");
+  await page.fill("#em-addr", "alice@qq.com");
+  assert(!(await page.locator("#em-custom-fields").isVisible()), "@qq.com should auto-detect without IMAP/SMTP inputs");
+  await page.fill("#em-addr", "alice@corp.internal");
+  assert(await page.locator("#em-custom-fields").isVisible(), "Unknown domain should reveal IMAP/SMTP inputs");
+  await clickWithAudit(page, page.locator("#em-btn-cancel-inbox"), "Fresh: 取消添加收件箱");
+
+  await clickWithAudit(page, page.locator("#btn-toggle-add-target"), "Fresh: 展开添加提醒邮箱");
+  await page.fill("#tg-email", "newuser@icloud.com");
+  await clickWithAudit(page, page.locator("#em-btn-save-target"), "Fresh: 保存提醒邮箱", { expectWrite: true, allowRemoved: true });
+  await page.waitForFunction(() => document.body.innerText.includes("newuser@icloud.com"), { timeout: 5000 });
+  assert((await page.locator("#em-sw-out").count()) === 1, "Target master switch should appear after adding first target");
+  console.log("  ✓ Email pre-check, domain auto-detect, and add target loading verified");
+
+  // 4. WeChat plugin UI (0 accounts -> switch hidden, no developer forms) & Marketplace (no search noise for 2 plugins)
+  await page.click('[data-ch-id="wechat"]');
+  const wxFrame = page.frameLocator("iframe.md-plugin-frame");
+  await wxFrame.locator("#btn-add-acct").waitFor({ state: "visible", timeout: 5000 });
+  assert(!(await wxFrame.locator("#sw-input-wrap").isVisible()), "WeChat master switch must be hidden when 0 accounts");
+  assert((await wxFrame.locator("#ingest-url").count()) === 0, "Ingest URL box must be removed");
+  await wxFrame.locator("#btn-add-acct").click();
+  await wxFrame.locator("#add-skill-panel.open").waitFor({ state: "visible", timeout: 3000 });
+  await wxFrame.locator("#btn-close-add").click();
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-04-wechat.png") });
+
+  await page.click("#btn-open-marketplace");
+  await page.waitForSelector("#ch-detail .mkt-grid");
+  assert((await page.locator("#mkt-search-in").count()) === 0, "Search bar should be hidden when <= 4 plugins");
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-05-marketplace.png") });
+  console.log("  ✓ WeChat 0-account pre-check & uncluttered Marketplace verified");
+
+  // 5. Engines -> Engine Directory (no raw pip/npm install commands, refresh loading state)
+  await page.click('[data-tab="brain"]');
+  await page.waitForSelector("#eng-sidebar");
+  await page.click("#btn-open-add-engine");
+  await page.waitForSelector("#eng-detail .mkt-grid");
+  const engText = await page.textContent("#eng-detail");
+  assert(!engText.includes("pip install") && !engText.includes("npm install"), "Raw CLI install commands should not be exposed");
+  await clickWithAudit(page, page.locator("#btn-eng-refresh-all"), "Fresh: 引擎目录重新扫描", { expectWrite: true });
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-06-engines.png") });
+  console.log("  ✓ Engine Directory clean UI & refresh loading verified");
+
+  // 6. Settings -> Connections (0 inputs by default, no premature "重新检测", progressive reveal after copy)
+  await page.click("#btn-settings");
+  await page.click('[data-set-section="link"]');
+  await page.waitForSelector("#btn-toggle-add-dev");
+  assert((await page.locator("#link-smart-input").count()) === 0, "Add device input hidden by default");
+  assert((await page.locator("#toggle-share-local").count()) === 0, "Share toggle hidden when unconfigured");
+  assert((await page.locator("#btn-recheck-share").count()) === 0, "Recheck button should stay hidden until user copies AI setup prompt");
+  await page.screenshot({ path: path.join(SHOT_DIR, "fresh-07-settings-link.png") });
+
+  await clickWithAudit(page, page.locator("#btn-toggle-add-dev"), "Fresh: 展开连接新设备");
+  await page.fill("#link-smart-input", "invalid-code");
+  await clickWithAudit(page, page.locator("#btn-submit-add-dev"), "Fresh: 提交无效连接码提示");
+  await clickWithAudit(page, page.locator("#btn-cancel-add-dev"), "Fresh: 取消连接新设备");
+  console.log("  ✓ Settings -> Connections pre-check & smart input verified");
+
+  await context.close();
+  assert(pageErrors.length === 0, `Fresh page errors: ${pageErrors.join("; ")}`);
+  assert(consoleErrors.length === 0, `Fresh console errors: ${consoleErrors.join("; ")}`);
+}
+
+async function runVeteranPersona(browser) {
+  console.log(`\n=== [Persona 2] Veteran User + Full Button Probe + Dark Mode (${VETERAN_URL}) ===`);
+  const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on("pageerror", (e) => pageErrors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error" && !m.text().includes("504")) consoleErrors.push(m.text());
+  });
+
+  let injectToggleFault = false;
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    if (req.url().includes("/stream") || req.method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    await sleep(700);
+    if (injectToggleFault && req.url().includes("/api/channels/email/inboxes/toggle")) {
+      await route.fulfill({
+        status: 504,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false, error: "远程设备无响应，请确认对方在线" }),
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  // Do NOT pre-set localStorage: verify veteran user automatically skips onboarding!
+  await page.goto(VETERAN_URL, { waitUntil: "networkidle" });
+  await sleep(900);
+  assert(!(await page.locator("#onboard-overlay").isVisible()), "Veteran user with existing data must auto-skip onboarding!");
+  await page.screenshot({ path: path.join(SHOT_DIR, "veteran-01-signals.png") });
+  console.log("  ✓ Veteran auto-skips onboarding");
+
+  // 1. Signals full workflow: expand card -> ack with loading -> check archived -> restore -> silent/all tabs
+  await page.click('[data-feed-nav="active"]');
+  await page.waitForFunction(() => document.body.innerText.includes("Q4 版本发布时间确认"), { timeout: 5000 });
+  await page.locator(".sig-row").first().click();
+  await page.screenshot({ path: path.join(SHOT_DIR, "veteran-02-active-signals.png") });
+  await clickWithAudit(page, page.locator('[data-ack-id="dec_demo_urgent_1"]'), "Veteran: 信号标为已读", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.click('[data-feed-nav="done"]');
+  await page.waitForFunction(() => document.body.innerText.includes("Q4 版本发布时间确认"), { timeout: 5000 });
+  await page.click('[data-feed-nav="silent"]');
+  await page.waitForFunction(() => document.body.innerText.includes("周末徒步群"), { timeout: 5000 });
+  await page.click('[data-feed-nav="all"]');
+  console.log("  ✓ Signals expand, ack loading, archive & silent tabs verified");
+
+  // 2. Memory edit -> verify save button enables -> save with loading -> re-disables & persists
+  await page.click('[data-tab="memory"]');
+  await page.waitForSelector("#mem-text");
+  assert(await page.locator("#btn-save-mem").isDisabled(), "Memory save button should start disabled");
+  const origMem = await page.inputValue("#mem-text");
+  await page.fill("#mem-text", `${origMem}\n- E2E 持久化验证通过`);
+  assert(!(await page.locator("#btn-save-mem").isDisabled()), "Memory save button must enable on edit");
+  await clickWithAudit(page, page.locator("#btn-save-mem"), "Veteran: 保存长期记忆", {
+    expectWrite: true,
+    expectDisabledAfter: true,
+  });
+  assert(await page.locator("#btn-save-mem").isDisabled(), "Memory save button must re-disable after save");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click('[data-tab="memory"]');
+  assert((await page.inputValue("#mem-text")).includes("E2E 持久化验证通过"), "Memory edit did not persist");
+  console.log("  ✓ Memory dirty-check, loading state & persistence verified");
+
+  // 3. Email switches (loading + dot sync + 504 rollback + delete + preview expand)
+  await page.click('[data-tab="switches"]');
+  await page.click('[data-ch-id="email"]');
+  await page.waitForSelector('label.sw:has([data-inbox-sw="inbox:icloud_demo"])');
+  await page.screenshot({ path: path.join(SHOT_DIR, "veteran-03-email-list.png") });
+
+  const targetRow = page.locator(".kv-row", { has: page.locator('[data-inbox-sw="inbox:icloud_demo"]') });
+  const swLabel = targetRow.locator("label.sw");
+  const swInput = targetRow.locator('[data-inbox-sw="inbox:icloud_demo"]');
+  const dot = targetRow.locator(".md-dot");
+
+  await clickWithAudit(page, swLabel, "Veteran: 关闭个人收件箱开关", { expectWrite: true, inputLocator: swInput });
+  assert(!(await swInput.isChecked()), "Switch should be OFF");
+  assert((await dot.getAttribute("class")).includes("off"), "Dot must turn gray");
+
+  await clickWithAudit(page, swLabel, "Veteran: 重新开启个人收件箱开关", { expectWrite: true, inputLocator: swInput });
+  assert(await swInput.isChecked(), "Switch should be ON");
+  assert((await dot.getAttribute("class")).includes("online"), "Dot must turn green");
+
+  injectToggleFault = true;
+  await swLabel.click();
+  await targetRow.locator(".sw-sync-tag").waitFor({ state: "hidden", timeout: 5000 });
+  assert(await swInput.isChecked(), "Switch MUST roll back on 504!");
+  injectToggleFault = false;
+
+  await clickWithAudit(page, targetRow.locator('[data-inbox-del="inbox:icloud_demo"]'), "Veteran: 删除个人收件箱", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForFunction(() => !document.body.innerText.includes("demo@icloud.com"), { timeout: 5000 });
+
+  await page.locator("details summary", { hasText: "预览提醒邮件样式" }).click();
+  await page.waitForSelector("#em-preview-frame[src]");
+  console.log("  ✓ Email toggle, 504 rollback, delete loading & preview verified");
+
+  // 4. WeChat veteran account edit flow inside iframe
+  await page.click('[data-ch-id="wechat"]');
+  const wxFrame = page.frameLocator("iframe.md-plugin-frame");
+  await wxFrame.locator("#sw-input-wrap").waitFor({ state: "visible", timeout: 5000 });
+  await wxFrame.locator('[data-edit="wx_work_demo"]').click();
+  await wxFrame.locator("#ed-label").fill("工作微信");
+  await wxFrame.locator("#btn-ed-save").click();
+  await wxFrame.locator("#acct-editor").waitFor({ state: "hidden", timeout: 5000 });
+  console.log("  ✓ WeChat veteran switch visibility & account edit verified");
+
+  // 5. Settings: General (Dark Mode!) + Desktop Pet + Connections (verify toast cleared on tab switch!)
+  await page.click("#btn-settings");
+  assert(!(await page.locator("#toast.show").isVisible()), "Toast must clear immediately on tab switch!");
+  await page.click('[data-set-section="general"]');
+  await page.waitForSelector('[data-theme-pick="dark"]');
+  await clickWithAudit(page, page.locator('[data-theme-pick="dark"]'), "Veteran: 切换深色外观");
+  await sleep(250);
+  await page.screenshot({ path: path.join(SHOT_DIR, "veteran-06-dark-mode.png") });
+  await clickWithAudit(page, page.locator('[data-theme-pick="system"]'), "Veteran: 恢复跟随系统外观");
+
+  await page.click('[data-set-section="pet"]');
+  await page.waitForSelector("#set-mode-comp");
+  await clickWithAudit(page, page.locator("#set-mode-comp"), "Veteran: 设置页切至实时模式", { expectWrite: true, checkLoading: false });
+  await clickWithAudit(page, page.locator("#set-mode-silent"), "Veteran: 设置页切回安静模式", { expectWrite: true, checkLoading: false });
+
+  await page.click('[data-set-section="link"]');
+  await page.waitForSelector("label.sw:has(#toggle-share-local)");
+  await clickWithAudit(page, page.locator("label.sw:has(#toggle-share-local)"), "Veteran: 开启共享并生成连接码", {
+    expectWrite: true,
+    checkLoading: false,
+  });
+  await page.waitForFunction(
+    () => (document.getElementById("link-generated-uri")?.value || "").startsWith("onlywhen://link?"),
+    { timeout: 5000 }
+  );
+  await page.screenshot({ path: path.join(SHOT_DIR, "veteran-04-settings-share.png") });
+
+  // 6. Topbar host selector & refresh button
+  await clickWithAudit(page, page.locator("#conn-chip"), "Veteran: 打开顶栏设备切换菜单");
+  await page.waitForSelector("#host-menu.open");
+  await page.screenshot({ path: path.join(SHOT_DIR, "veteran-05-host-selector.png") });
+  await page.click("#btn-refresh");
+  console.log("  ✓ Settings (General/Dark/Pet/Link) & Topbar verified");
+
+  await context.close();
+  assert(pageErrors.length === 0, `Veteran page errors: ${pageErrors.join("; ")}`);
+  assert(consoleErrors.length === 0, `Veteran console errors: ${consoleErrors.join("; ")}`);
+}
+
+async function main() {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath:
+      process.env.CHROME_PATH ||
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  });
+  try {
+    await runFreshPersona(browser);
+    await runVeteranPersona(browser);
+    fs.writeFileSync(AUDIT_PATH, JSON.stringify(auditLog, null, 2), "utf-8");
+    const passed = auditLog.filter((x) => x.verdict === "PASS").length;
+    console.log(`\nALL DUAL-PERSONA E2E & INTERACTION PROBE CHECKS PASSED! (${passed}/${auditLog.length} audited clicks)`);
+    console.log(`Audit log: ${AUDIT_PATH}`);
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((err) => {
+  fs.writeFileSync(AUDIT_PATH, JSON.stringify(auditLog, null, 2), "utf-8");
+  console.error(err);
+  process.exit(1);
+});

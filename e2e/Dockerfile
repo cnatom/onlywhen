@@ -22,9 +22,10 @@ RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple hatch
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY skills ./skills
+COPY e2e/seed_veteran.py e2e/entrypoint.sh ./e2e/
 COPY --from=web-builder /app/desktop/dist /app/web-dist
 
-RUN pip install --no-cache-dir --no-build-isolation --no-deps . && mkdir -p /data/onlywhen-fresh
+RUN chmod +x /app/e2e/entrypoint.sh && pip install --no-cache-dir --no-build-isolation --no-deps . && mkdir -p /data/onlywhen-fresh /data/onlywhen-veteran
 
 EXPOSE 18899
-CMD ["owhen", "--home", "/data/onlywhen-fresh", "action-server", "--host", "0.0.0.0", "--port", "18899"]
+CMD ["/app/e2e/entrypoint.sh"]

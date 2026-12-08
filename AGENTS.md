@@ -11,6 +11,7 @@
 
 ## 1. Architecture Rules
 - **Stateless Frontend, Single Source of Truth**: Desktop/Web/Mobile clients are presentation layers; remote hosts are persisted in `saved_hosts` with `selected_host_id` and switched via the topbar host selector (never overwrite existing saved devices when sharing the local machine).
+- **Synchronous Remote RPC & Explicit Loading States (No Fake Optimistic Writes)**: Never fake-succeed or locally double-write configuration mutations (add/delete/save) when connected to a remote device. Proxy writes synchronously to the selected host via RPC, show explicit loading states (`保存中…` / `删除中…`, disable buttons) while awaiting real confirmation, and surface real errors if the remote host is offline or fails.
 - **Zero Fake / Placeholder UI**: Never ship non-existent plugins, hardcoded demo model lists, or unnecessary test buttons (e.g. "测试气泡", "模拟消息", "测试生成"). Only keep genuinely needed diagnostics such as email IMAP/SMTP connection tests.
 - **Strict Plugin Isolation**: Plugin-specific UI and state live inside the plugin's own UI/API and `SKILL.md`, never leaked into core shell tabs.
 - **Complex Setup → 1-Sentence AI Skill**: Complex one-time integrations (WeChat record decoding, self-hosted E2EE relay, Linux server deployment) are encapsulated in online `SKILL.md` files invoked by a single copyable sentence.
@@ -44,3 +45,10 @@ Write concise, restrained, plain Chinese. Every label should read like a native 
 - Keep titles to 2–5 Chinese characters; keep descriptions to one plain sentence.
 - Do not mix unnecessary English buzzwords into Chinese UI labels.
 - Keep copy strictly truthful to what the feature actually does (no outdated references to removed features).
+
+## 4. Mandatory E2E & Agentic QA Co-Evolution
+Every feature change, UI redesign, or bug fix **must** keep the E2E suite in sync:
+- **Co-evolve `e2e/` with every change**: Whenever adding/removing/renaming a UI control, tab, channel, or API, update `e2e/test_e2e.mjs` (covers both Day-0 `fresh` and `veteran` personas) in the same commit.
+- **Dual-Persona Coverage**: Test both an empty Day-0 new user (`ONLYWHEN_E2E_PERSONA=fresh`, port `18899`) and a realistic veteran user with seeded signals, memory, multi-inbox email, WeChat accounts, and simulated remote latency (`ONLYWHEN_E2E_PERSONA=veteran`, port `18900`).
+- **Agentic Exploratory QA**: Run `node e2e/agentic_qa.mjs` (powered by multimodal `opencode-go/deepseek-v4.1-flash`) after major UI/workflow iterations to inspect real screenshots against this `AGENTS.md` standard and surface silent UX regressions, missing loading states, or state desyncs.
+- **Dynamic Interaction Probe (Anti-Dead-Button & Mandatory Loading Audit)**: Static screenshots alone cannot catch unresponsive buttons or missing loading states. Every E2E click on interactive controls must run through an Interaction Probe under simulated `POST /api/*` latency to assert: (1) no `DEAD_BUTTON` (every click causes a real request, DOM change, toast, or panel toggle), (2) no `MISSING_LOADING_STATE` (in-flight write requests must disable the control or show explicit syncing text within 150ms), and (3) no stuck disabled controls or unrefreshed UI after response. Feed both probe logs and light/dark screenshots to Agentic QA.

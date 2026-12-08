@@ -180,9 +180,9 @@
     <div class="page-head">
       <div>
         <div class="page-title">微信</div>
-        <div class="page-sub">管理已接入的微信账号与当前跟进的会话</div>
+        <div class="page-sub">只读监听已接入账号的聊天记录，不代发消息</div>
       </div>
-      <label class="sw" title="启用或停用微信通道">
+      <label class="sw" id="sw-input-wrap" title="启用或停用微信通道" style="display:none;">
         <input type="checkbox" id="sw-input">
         <span class="sw-track"></span>
       </label>
@@ -209,16 +209,14 @@
 
       <!-- One-sentence AI Skill prompt panel (opened by "+ 添加账号") -->
       <div class="panel-box" id="add-skill-panel">
-        <div class="panel-hint">复制下面这句话发给你的 AI 助手，自动完成聊天记录解码与接入：</div>
+        <div class="panel-hint">复制下面这句话发给你的 AI 助手，自动完成接入：</div>
         <div class="cmd-box" id="prompt-line"></div>
-        <div class="panel-foot">
-          <button class="link-btn" id="btn-toggle-skill" type="button">查看 Skill 原文</button>
+        <div class="panel-foot" style="justify-content:flex-end;">
           <div class="row">
             <button class="btn sm" id="btn-close-add" type="button">收起</button>
             <button class="btn sm primary" id="btn-copy-prompt" type="button">复制给 AI 助手</button>
           </div>
         </div>
-        <pre class="skill-preview" id="skill-preview"></pre>
       </div>
 
       <div id="accounts"></div>
@@ -237,45 +235,19 @@
         </div>
       </div>
     </div>
-
-    <!-- Ingest Info (Read-only receive channel; no test buttons) -->
-    <div class="sec">
-      <div class="sec-head">
-        <span class="sec-title">说明与接入地址</span>
-      </div>
-      <div class="kv-row">
-        <div class="kv-left">
-          <div class="kv-name">只读监听，不代发消息</div>
-          <div class="kv-desc">微信通道仅负责读取已接入账号的聊天记录；筛选出的重点会通过桌面气泡和「信号」提醒你。</div>
-        </div>
-      </div>
-      <div class="kv-row">
-        <div class="kv-left">
-          <div class="kv-name">本地事件接入地址</div>
-          <div class="kv-desc">桥接脚本将解码后的新消息推送到此地址</div>
-          <div class="row" style="margin-top:8px;">
-            <input class="in" id="ingest-url" readonly>
-            <button class="btn sm" id="btn-copy-url" type="button">复制</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <details>
-      <summary>高级：安装第三方微信桥接包</summary>
-      <div class="row" style="margin-top:10px;">
-        <input class="in" id="pkg" placeholder="例如：git+https://...">
-        <button class="btn sm" id="btn-install" type="button">安装</button>
-      </div>
-      <div class="probe" id="probe"></div>
-    </details>
   </div>
 
   <script>
     let accountsCache = [];
     let setupPromptText = "";
-    let localSkillUrl = "/plugins/wechat/skill.md";
-    let skillLoaded = false;
+
+    // Suppress default WebView context menu on non-text areas
+    document.addEventListener("contextmenu", (e) => {
+      const t = e.target;
+      if (t && t.closest && t.closest("input, textarea, [contenteditable='true']")) return;
+      if (window.getSelection && window.getSelection().toString().trim()) return;
+      e.preventDefault();
+    });
 
     function applyTheme(t) {
       if (t === "light" || t === "dark") {
@@ -331,8 +303,10 @@
 
     function renderAccounts() {
       const el = document.getElementById("accounts");
+      const swWrap = document.getElementById("sw-input-wrap");
+      if (swWrap) swWrap.style.display = accountsCache.length ? "inline-block" : "none";
       if (!accountsCache.length) {
-        el.innerHTML = `<div class="empty">暂无微信账号，点右上角「+ 添加账号」获取一句话 AI 接入指令。</div>`;
+        el.innerHTML = `<div class="empty">暂未接入微信账号</div>`;
         return;
       }
       el.innerHTML = accountsCache.map(a => {
@@ -361,15 +335,20 @@
       el.querySelectorAll("[data-del]").forEach(b =>
         b.addEventListener("click", async () => {
           const id = b.dataset.del;
-          accountsCache = accountsCache.filter(x => x.id !== id);
-          renderAccounts();
-          notifyHost("已删除账号", true);
-          await fetch("/api/plugins/wechat/accounts/delete", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id })
-          });
-          load();
+          b.disabled = true;
+          b.textContent = "删除中…";
+          try {
+            await fetch("/api/plugins/wechat/accounts/delete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id })
+            });
+            notifyHost("已删除账号", true);
+            await load();
+          } catch {
+            b.disabled = false;
+            b.textContent = "删除";
+          }
         })
       );
     }
@@ -377,9 +356,7 @@
     async function load() {
       const res = await fetch("/api/plugins/wechat/config");
       const data = await res.json();
-      document.getElementById("ingest-url").value = data.ingest_url || "";
       setupPromptText = data.setup_prompt || "";
-      localSkillUrl = data.local_skill_url || "/plugins/wechat/skill.md";
       document.getElementById("prompt-line").textContent = setupPromptText;
       document.getElementById("sw-input").checked = Boolean(data.input_enabled);
       accountsCache = data.accounts || [];
@@ -399,22 +376,6 @@
       if (setupPromptText) {
         navigator.clipboard.writeText(setupPromptText);
         notifyHost("已复制，发给你的 AI 助手即可");
-      }
-    });
-    document.getElementById("btn-toggle-skill").addEventListener("click", async () => {
-      const pre = document.getElementById("skill-preview");
-      const opening = !pre.classList.contains("open");
-      pre.classList.toggle("open", opening);
-      document.getElementById("btn-toggle-skill").textContent = opening ? "收起 Skill 原文" : "查看 Skill 原文";
-      if (opening && !skillLoaded) {
-        pre.textContent = "加载中…";
-        try {
-          const r = await fetch(localSkillUrl);
-          pre.textContent = await r.text();
-          skillLoaded = true;
-        } catch {
-          pre.textContent = "无法加载本地 Skill 原文";
-        }
       }
     });
 
@@ -445,52 +406,29 @@
     document.getElementById("btn-ed-cancel").addEventListener("click", () => {
       document.getElementById("acct-editor").classList.remove("open");
     });
-    document.getElementById("btn-ed-save").addEventListener("click", async () => {
+    document.getElementById("btn-ed-save").addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
       const id = document.getElementById("ed-id").value.trim();
       const label = document.getElementById("ed-label").value.trim() || id;
       const device = document.getElementById("ed-device").value.trim();
       if (!id) return;
-      document.getElementById("acct-editor").classList.remove("open");
-      const idx = accountsCache.findIndex(x => x.id === id);
-      if (idx >= 0) {
-        accountsCache[idx] = { ...accountsCache[idx], label, device };
-        renderAccounts();
-      }
-      notifyHost("已保存修改", true);
-      await fetch("/api/plugins/wechat/accounts/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, label, device })
-      });
-      load();
-    });
-
-    document.getElementById("btn-copy-url").addEventListener("click", () => {
-      const v = document.getElementById("ingest-url").value;
-      if (v) { navigator.clipboard.writeText(v); notifyHost("已复制接入地址"); }
-    });
-    document.getElementById("btn-install").addEventListener("click", async () => {
-      const pkg = document.getElementById("pkg").value.trim();
-      const probe = document.getElementById("probe");
-      if (!pkg) { notifyHost("请输入插件包名或 Git 地址"); return; }
-      probe.className = "probe";
-      probe.textContent = "正在安装插件…";
+      btn.disabled = true;
+      btn.textContent = "保存中…";
       try {
-        const res = await fetch("/api/plugins/wechat/install", {
+        await fetch("/api/plugins/wechat/accounts/save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ package: pkg })
+          body: JSON.stringify({ id, label, device })
         });
-        const d = await res.json();
-        if (!res.ok || d.ok === false) throw new Error(d.error || d.output || "安装失败");
-        probe.className = "probe ok";
-        probe.textContent = "✓ 安装成功\n" + (d.output || "");
-        notifyHost("插件安装成功", true);
-      } catch (e) {
-        probe.className = "probe err";
-        probe.textContent = e.message || "安装失败";
+        document.getElementById("acct-editor").classList.remove("open");
+        notifyHost("已保存修改", true);
+        await load();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "保存";
       }
     });
+
     load();
   </script>
 </body>

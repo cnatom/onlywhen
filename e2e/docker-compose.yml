@@ -10,4 +10,19 @@ services:
       - ONLYWHEN_HOME=/data/onlywhen-fresh
       - ONLYWHEN_WEB_DIST=/app/web-dist
       - ONLYWHEN_SANDBOX_MODE=1
+      - ONLYWHEN_E2E_PERSONA=fresh
+    restart: "no"
+
+  onlywhen-veteran:
+    build:
+      context: ..
+      dockerfile: e2e/Dockerfile
+    container_name: onlywhen-veteran-sandbox
+    ports:
+      - "127.0.0.1:18900:18899"
+    environment:
+      - ONLYWHEN_HOME=/data/onlywhen-veteran
+      - ONLYWHEN_WEB_DIST=/app/web-dist
+      - ONLYWHEN_SANDBOX_MODE=1
+      - ONLYWHEN_E2E_PERSONA=veteran
     restart: "no"
