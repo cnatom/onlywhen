@@ -303,6 +303,7 @@ def make_handler(
         raw_vis_sidebar = store.get("harness_sidebar_visibility")
         sidebar_map = dict(raw_vis_sidebar) if isinstance(raw_vis_sidebar, dict) else {}
 
+        sandbox_seed = store.get("sandbox_harnesses") if os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1" else None
         base_sum = summarize_harnesses(cfg_obj, active_override=ov_str)
 
         enriched: list[dict[str, Any]] = []
@@ -311,8 +312,16 @@ def make_handler(
             if name not in CLI_ENGINE_META:
                 continue
             meta = CLI_ENGINE_META[name]
-            installed = bool(h.get("installed"))
-            disc = discover_cli_models(name, force=refresh_models) if installed else {"models": [], "default_model": "", "default_reasoning": ""}
+            sb_item = sandbox_seed.get(name) if isinstance(sandbox_seed, dict) and isinstance(sandbox_seed.get(name), dict) else None
+            installed = bool(sb_item.get("installed")) if sb_item is not None else bool(h.get("installed"))
+            if sb_item is not None:
+                disc = {
+                    "models": list(sb_item.get("models") or []),
+                    "default_model": str(sb_item.get("default_model") or ""),
+                    "default_reasoning": str(sb_item.get("default_reasoning") or ""),
+                }
+            else:
+                disc = discover_cli_models(name, force=refresh_models) if installed else {"models": [], "default_model": "", "default_reasoning": ""}
             real_models = list(disc.get("models") or [])
             cur_model = str(model_map.get(name) or disc.get("default_model") or "")
             if not cur_model and real_models:
@@ -2054,84 +2063,91 @@ def make_handler(
                     res = send_welcome_email(cfg, SMTPTransport(cfg.mail, cfg.persona.bot_name), tokens)
                     self._send_json(200, res)
                     return
-                if path == "/api/harnesses/use":
-                    from tomcat.harness.registry import BUILT_IN_HARNESSES, normalize_harness_name
-
-                    raw_prov = str(body.get("provider") or "").strip()
-                    norm = raw_prov if raw_prov.startswith("custom:") else normalize_harness_name(raw_prov)
-                    if norm != "auto" and not norm.startswith("custom:") and norm not in BUILT_IN_HARNESSES:
-                        self._send_json(400, {"ok": False, "error": f"unknown harness: {norm}"})
-                        return
-                    store.put("harness_override", norm)
-                    if _relay_control("harness_use", {"provider": norm}):
-                        snap = store.get("remote_overview")
-                        if isinstance(snap, dict) and isinstance(snap.get("harnesses"), dict):
-                            snap["harnesses"]["active"] = norm
-                            h_item = next((x for x in (snap["harnesses"].get("harnesses") or []) if x.get("name") == norm), None)
-                            if h_item:
-                                snap["harnesses"]["active_label"] = h_item.get("label") or norm
-                                snap["harnesses"]["active_vision"] = bool(h_item.get("supports_vision", False))
-                                snap["harnesses"]["active_model"] = h_item.get("model") or ""
-                            store.put("remote_overview", snap)
-                    self._send_json(200, {"ok": True, "active": norm})
-                    return
-                if path == "/api/harnesses/model":
-                    name = str(body.get("name") or "").strip()
-                    model = str(body.get("model") or "").strip()
-                    reasoning = str(body.get("reasoning") or "").strip()
-                    if not name:
-                        self._send_json(400, {"ok": False, "error": "name is required"})
-                        return
-                    if model:
-                        mm = dict(store.get("harness_models") or {})
-                        mm[name] = model
-                        store.put("harness_models", mm)
-                    if reasoning:
-                        rm = dict(store.get("harness_reasoning") or {})
-                        rm[name] = reasoning
-                        store.put("harness_reasoning", rm)
-                    _relay_control("harness_model", body)
-                    self._send_json(200, {"ok": True, "name": name, "model": model, "reasoning": reasoning})
-                    return
-                if path == "/api/harnesses/visibility":
-                    name = str(body.get("name") or "").strip()
-                    visible = bool(body.get("visible", True))
-                    if not name:
-                        self._send_json(400, {"ok": False, "error": "name is required"})
-                        return
-                    vm = dict(store.get("harness_sidebar_visibility") or {})
-                    vm[name] = visible
-                    store.put("harness_sidebar_visibility", vm)
-                    if _relay_control("harness_visibility", {"name": name, "visible": visible}):
-                        snap = store.get("remote_overview")
-                        if isinstance(snap, dict) and isinstance(snap.get("harnesses"), dict):
-                            for h_item in snap["harnesses"].get("harnesses") or []:
-                                if h_item.get("name") == name:
-                                    h_item["visible_in_sidebar"] = visible
-                            store.put("remote_overview", snap)
-                    self._send_json(200, {"ok": True, "name": name, "visible": visible})
-                    return
-                if path == "/api/harnesses/refresh":
+                if path in (
+                    "/api/harnesses/use",
+                    "/api/harnesses/model",
+                    "/api/harnesses/visibility",
+                    "/api/harnesses/refresh",
+                    "/api/harnesses/install",
+                ):
                     from tomcat.config import load_config
+                    from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
+
+                    pairing = get_pairing(store)
+                    if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                        rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "POST", path, body, timeout=20.0)
+                        if not isinstance(rpc_resp, dict):
+                            self._send_json(504, {"ok": False, "error": "远程设备无响应或已离线，操作未生效"})
+                            return
+                        code = int(rpc_resp.get("status") or 502)
+                        rbody = rpc_resp.get("body") if isinstance(rpc_resp.get("body"), dict) else {"ok": False, "error": "远程响应无效"}
+                        if code == 200 and rbody.get("ok") and isinstance(rbody.get("harnesses_snapshot"), dict):
+                            snap = store.get("remote_overview")
+                            if isinstance(snap, dict):
+                                snap["harnesses"] = rbody["harnesses_snapshot"]
+                                store.put("remote_overview", snap)
+                        self._send_json(code, rbody)
+                        return
 
                     cfg_obj = config or load_config(home=home)
-                    if _relay_control("harness_refresh", {}):
-                        self._send_json(200, {"ok": True, "relayed": True})
-                        return
-                    payload = _build_harnesses_payload(cfg_obj, refresh_models=True)
-                    self._send_json(200, {"ok": True, **payload})
-                    return
-                if path == "/api/harnesses/install":
-                    from tomcat.harness.catalog import install_cli_engine
+                    if path == "/api/harnesses/use":
+                        from tomcat.harness.registry import BUILT_IN_HARNESSES, normalize_harness_name
 
-                    name = str(body.get("name") or "").strip()
-                    code, resp = install_cli_engine(name)
-                    if code == 200:
+                        raw_prov = str(body.get("provider") or "").strip()
+                        norm = raw_prov if raw_prov.startswith("custom:") else normalize_harness_name(raw_prov)
+                        if norm != "auto" and not norm.startswith("custom:") and norm not in BUILT_IN_HARNESSES:
+                            self._send_json(400, {"ok": False, "error": f"unknown harness: {norm}"})
+                            return
+                        store.put("harness_override", norm)
+                        h_snap = _build_harnesses_payload(cfg_obj)
+                        self._send_json(200, {"ok": True, "active": norm, "harnesses_snapshot": h_snap})
+                        return
+                    if path == "/api/harnesses/model":
+                        name = str(body.get("name") or "").strip()
+                        model = str(body.get("model") or "").strip()
+                        reasoning = str(body.get("reasoning") or "").strip()
+                        if not name:
+                            self._send_json(400, {"ok": False, "error": "name is required"})
+                            return
+                        if model:
+                            mm = dict(store.get("harness_models") or {})
+                            mm[name] = model
+                            store.put("harness_models", mm)
+                        if reasoning:
+                            rm = dict(store.get("harness_reasoning") or {})
+                            rm[name] = reasoning
+                            store.put("harness_reasoning", rm)
+                        h_snap = _build_harnesses_payload(cfg_obj)
+                        self._send_json(200, {"ok": True, "name": name, "model": model, "reasoning": reasoning, "harnesses_snapshot": h_snap})
+                        return
+                    if path == "/api/harnesses/visibility":
+                        name = str(body.get("name") or "").strip()
+                        visible = bool(body.get("visible", True))
+                        if not name:
+                            self._send_json(400, {"ok": False, "error": "name is required"})
+                            return
                         vm = dict(store.get("harness_sidebar_visibility") or {})
-                        vm[name] = True
+                        vm[name] = visible
                         store.put("harness_sidebar_visibility", vm)
-                    self._send_json(code, resp)
-                    return
+                        h_snap = _build_harnesses_payload(cfg_obj)
+                        self._send_json(200, {"ok": True, "name": name, "visible": visible, "harnesses_snapshot": h_snap})
+                        return
+                    if path == "/api/harnesses/refresh":
+                        h_snap = _build_harnesses_payload(cfg_obj, refresh_models=True)
+                        self._send_json(200, {"ok": True, "harnesses_snapshot": h_snap, **h_snap})
+                        return
+                    if path == "/api/harnesses/install":
+                        from tomcat.harness.catalog import install_cli_engine
+
+                        name = str(body.get("name") or "").strip()
+                        code, resp = install_cli_engine(name)
+                        if code == 200:
+                            vm = dict(store.get("harness_sidebar_visibility") or {})
+                            vm[name] = True
+                            store.put("harness_sidebar_visibility", vm)
+                            resp["harnesses_snapshot"] = _build_harnesses_payload(cfg_obj, refresh_models=True)
+                        self._send_json(code, resp)
+                        return
                 if path == "/api/outputs/toggle":
                     if switchboard is None:
                         self._send_json(400, {"ok": False, "error": "switchboard not configured"})

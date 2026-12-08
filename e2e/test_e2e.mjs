@@ -9,6 +9,41 @@ const AUDIT_PATH = path.resolve("e2e/interaction_audit.json");
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 const auditLog = [];
+const discoveredE2E = new Set();
+const coveredE2E = new Set();
+
+async function auditLayoutGeometry(page, viewName) {
+  const issues = await page.evaluate(() => {
+    const out = [];
+    if (document.documentElement.scrollWidth > window.innerWidth + 2) {
+      out.push(`HORIZONTAL_OVERFLOW: scrollWidth=${document.documentElement.scrollWidth} > innerWidth=${window.innerWidth}`);
+    }
+    const selectors = ".tag, .pill, .mode-opt, button.btn";
+    for (const el of document.querySelectorAll(selectors)) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden") continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const txt = (el.textContent || "").trim();
+      if (!txt || txt.includes("\n")) continue;
+      if (rect.height > 38) {
+        out.push(`UNEXPECTED_WRAP: <${el.tagName.toLowerCase()} class="${el.className}"> "${txt.slice(0, 20)}" height=${Math.round(rect.height)}px width=${Math.round(rect.width)}px`);
+      }
+    }
+    return out;
+  });
+  const e2eIds = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-e2e]"))
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })
+      .map((el) => el.getAttribute("data-e2e"))
+      .filter(Boolean)
+  );
+  for (const id of e2eIds) discoveredE2E.add(id);
+  assert(issues.length === 0, `Layout Geometry Audit failed on [${viewName}]: ${issues.join("; ")}`);
+}
 
 function assert(cond, msg) {
   if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
@@ -92,8 +127,10 @@ async function clickWithAudit(page, locator, label, opts = {}) {
     verdict = "STUCK_DISABLED";
   }
 
+  const e2eKey = await locator.getAttribute("data-e2e", { timeout: 150 }).catch(() => null);
   const entry = {
     label,
+    e2e: e2eKey || undefined,
     requests: reqs,
     sawLoading,
     domChanged,
@@ -102,6 +139,7 @@ async function clickWithAudit(page, locator, label, opts = {}) {
     verdict,
   };
   auditLog.push(entry);
+  if (verdict === "PASS" && e2eKey) coveredE2E.add(e2eKey);
   assert(verdict === "PASS", `Interaction Probe failed on [${label}]: ${JSON.stringify(entry)}`);
   return entry;
 }
@@ -252,6 +290,7 @@ async function runVeteranPersona(browser) {
 
   let injectToggleFault = false;
   let injectWechatSaveFault = false;
+  let injectHarnessModelFault = false;
   await page.route("**/api/**", async (route) => {
     const req = route.request();
     if (req.url().includes("/stream") || req.method() !== "POST") {
@@ -272,6 +311,14 @@ async function runVeteranPersona(browser) {
         status: 504,
         contentType: "application/json",
         body: JSON.stringify({ ok: false, error: "模拟远端设备无响应 (504)" }),
+      });
+      return;
+    }
+    if (injectHarnessModelFault && req.url().includes("/api/harnesses/model")) {
+      await route.fulfill({
+        status: 504,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false, error: "远程设备无响应，模型切换未生效 (504)" }),
       });
       return;
     }
@@ -420,6 +467,71 @@ async function runVeteranPersona(browser) {
   assert(wxBodyText && wxBodyText.includes("工作微信"), "Renamed WeChat account label did not persist!");
   console.log("  ✓ WeChat full-control gate, pause persistence, backend ingest block, 504 rollback & rename verified");
 
+  // 4d. Marketplace layout geometry audit (catches wrapped tags like 已/安/装!)
+  await page.click("#btn-open-marketplace");
+  await page.waitForSelector("#ch-detail .mkt-grid");
+  await auditLayoutGeometry(page, "Veteran: 插件市场");
+
+  // 4e. Engine tab FULL interactive & persistence audit (select model, reasoning, save custom model, refresh, switch engine, 504 rollback)
+  await page.click('[data-tab="brain"]');
+  await page.waitForSelector('[data-pick-model="gpt-6.1-sol"]', { timeout: 5000 });
+  await auditLayoutGeometry(page, "Veteran: 引擎详情 (Codex)");
+
+  // Switch model to gpt-6.1-sol -> verify loading + active class + reload persistence!
+  await clickWithAudit(page, page.locator('[data-pick-model="gpt-6.1-sol"]'), "Veteran: 切换模型 gpt-6.1-sol", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForSelector('[data-pick-model="gpt-6.1-sol"].active', { timeout: 5000 });
+
+  // Switch reasoning to medium -> verify loading + active class
+  await clickWithAudit(page, page.locator('[data-pick-reason="medium"]'), "Veteran: 切换推理强度 medium", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForSelector('[data-pick-reason="medium"].active', { timeout: 5000 });
+
+  // Reload and assert BOTH model and reasoning persisted!
+  await page.reload({ waitUntil: "networkidle" });
+  await page.click('[data-tab="brain"]');
+  await page.waitForSelector('[data-pick-model="gpt-6.1-sol"].active', { timeout: 5000 });
+  await page.waitForSelector('[data-pick-reason="medium"].active', { timeout: 5000 });
+
+  // 504 fault injection on model switch -> must stay on gpt-6.1-sol!
+  allowHttpFault = true;
+  injectHarnessModelFault = true;
+  await page.click('[data-pick-model="gpt-5.6-luna"]');
+  await sleep(1000);
+  assert(await page.locator('[data-pick-model="gpt-6.1-sol"].active').isVisible(), "Model switch MUST stay on gpt-6.1-sol after 504!");
+  injectHarnessModelFault = false;
+  allowHttpFault = false;
+
+  // Custom model save
+  await page.fill("#eng-in-model", "gpt-6.2-sol");
+  await clickWithAudit(page, page.locator("#eng-btn-save"), "Veteran: 保存自定义模型", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForSelector('[data-pick-model="gpt-6.2-sol"].active', { timeout: 5000 });
+
+  // Refresh models button
+  await clickWithAudit(page, page.locator("#eng-btn-refresh"), "Veteran: 引擎刷新模型", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForSelector("#eng-btn-refresh:not(:disabled)", { timeout: 6000 });
+
+  // Switch active engine to OpenCode and verify
+  await page.click('[data-eng-id="opencode"]');
+  await page.waitForSelector("#eng-btn-use", { timeout: 5000 });
+  await auditLayoutGeometry(page, "Veteran: 引擎详情 (OpenCode)");
+  await clickWithAudit(page, page.locator("#eng-btn-use"), "Veteran: 切换当前引擎为 OpenCode", {
+    expectWrite: true,
+    allowRemoved: true,
+  });
+  await page.waitForSelector("#eng-detail .tag.ok", { timeout: 5000 });
+  console.log("  ✓ Engine full workflow (model, reasoning, reload persistence, 504 rollback, custom save, refresh, switch) verified");
+
   // 5. Settings: General (Dark Mode!) + Desktop Pet + Connections (verify toast cleared on tab switch!)
   await page.click("#btn-settings");
   assert(!(await page.locator("#toast.show").isVisible()), "Toast must clear immediately on tab switch!");
@@ -470,9 +582,14 @@ async function main() {
   try {
     await runFreshPersona(browser);
     await runVeteranPersona(browser);
+    const uncovered = Array.from(discoveredE2E).filter((id) => !coveredE2E.has(id));
+    assert(
+      uncovered.length === 0,
+      `E2E CONTRACT COVERAGE GATE FAILED — uncovered [data-e2e] controls: ${uncovered.join(", ")}`
+    );
     fs.writeFileSync(AUDIT_PATH, JSON.stringify(auditLog, null, 2), "utf-8");
     const passed = auditLog.filter((x) => x.verdict === "PASS").length;
-    console.log(`\nALL DUAL-PERSONA E2E & INTERACTION PROBE CHECKS PASSED! (${passed}/${auditLog.length} audited clicks)`);
+    console.log(`\nALL STRICT E2E, GEOMETRY & CONTRACT GATES PASSED! (${passed}/${auditLog.length} audited clicks, ${coveredE2E.size}/${discoveredE2E.size} data-e2e contracts)`);
     console.log(`Audit log: ${AUDIT_PATH}`);
   } finally {
     await browser.close();

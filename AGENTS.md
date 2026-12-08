@@ -53,7 +53,7 @@ Write concise, restrained, plain Chinese. Every label should read like a native 
 Every feature change, UI redesign, or bug fix **must** keep the E2E suite in sync:
 - **Co-evolve `e2e/` with every change**: Whenever adding/removing/renaming a UI control, tab, channel, or API, update `e2e/test_e2e.mjs` in the same commit.
 - **6 Strict E2E Hard Gates**:
-  1. **Full Control Coverage Gate**: Scan visible `button` / `checkbox` controls in key views & plugin iframes; never add a toggle/button without covering it in E2E.
+  1. **Code-Level `data-e2e` Contract & Layout Geometry Gate**: Every interactive control must declare `data-e2e="<domain>.<action>"` and be 100% covered in E2E (uncovered controls fail the suite). Every view must pass `auditLayoutGeometry()` (no wrapped short tags/buttons like `已/安/装`, no horizontal overflow).
   2. **State Persistence & Backend Effect Loop (Anti-Fake-Toggle)**: Every toggle/edit/delete/uninstall must verify real backend effect (e.g. paused WeChat account ignores `ingest` events) AND survive a full `page.reload()` without snapping back.
   3. **Zero Silent Errors (Main + Iframes)**: Fail immediately on any uncaught `pageerror`, `console.error`, or unexpected HTTP `>= 400` response outside fault-injection windows.
   4. **Slow-Network First Paint, 504 Rollback & Double-Click Safety**: Views must render cached data or explicit loading state immediately (never blank for 3s); 504 errors must roll back UI state and re-enable controls.

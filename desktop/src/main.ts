@@ -2514,13 +2514,13 @@ function renderEngineDetail(harData: any) {
           </div>
         </div>
         <div class="kv-right">
-          <button class="btn sm" id="eng-btn-refresh" type="button">刷新模型</button>
+          <button class="btn sm" id="eng-btn-refresh" data-e2e="engine.refresh" type="button">刷新模型</button>
           ${
             !eng.installed && eng.can_install
-              ? `<button class="btn sm primary" id="eng-btn-install" type="button">安装</button>`
+              ? `<button class="btn sm primary" id="eng-btn-install" data-e2e="engine.install" type="button">安装</button>`
               : isAct
               ? `<span class="tag ok">当前使用中</span>`
-              : `<button class="btn sm primary" id="eng-btn-use" type="button">设为当前引擎</button>`
+              : `<button class="btn sm primary" id="eng-btn-use" data-e2e="engine.use" type="button">设为当前引擎</button>`
           }
         </div>
       </div>
@@ -2537,7 +2537,7 @@ function renderEngineDetail(harData: any) {
                   ${rLevels
                     .map(
                       (lv) =>
-                        `<button class="mode-opt ${eng.reasoning === lv ? "active" : ""}" data-pick-reason="${esc(lv)}" type="button">${esc(lv)}</button>`
+                        `<button class="mode-opt ${eng.reasoning === lv ? "active" : ""}" data-pick-reason="${esc(lv)}" data-e2e="engine.reasoning" type="button">${esc(lv)}</button>`
                     )
                     .join("")}
                 </div>
@@ -2553,9 +2553,9 @@ function renderEngineDetail(harData: any) {
             ? `<div class="model-opt-list">
                 ${models
                   .map(
-                    (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" type="button">
+                    (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" data-e2e="engine.select-model" type="button">
                       <span class="model-opt-id">${esc(m.id)}</span>
-                      ${m.id === eng.model ? `<span style="color:var(--accent);font-weight:600;font-size:13px;">✓</span>` : ""}
+                      <span class="model-opt-mark" style="color:var(--accent);font-weight:600;font-size:13px;">${m.id === eng.model ? "✓" : ""}</span>
                     </button>`
                   )
                   .join("")}
@@ -2573,7 +2573,7 @@ function renderEngineDetail(harData: any) {
         <div class="form-block" style="margin-top:12px;">
           <div style="display:flex;gap:8px;align-items:center;">
             <input class="field-in" id="eng-in-model" value="${esc(eng.model || "")}" placeholder="自定义模型 ID">
-            <button class="btn primary" id="eng-btn-save" type="button" style="flex-shrink:0;">保存</button>
+            <button class="btn primary" id="eng-btn-save" data-e2e="engine.save-model" type="button" style="flex-shrink:0;">保存</button>
           </div>
           <div class="probe-out" id="eng-probe"></div>
         </div>
@@ -2584,15 +2584,25 @@ function renderEngineDetail(harData: any) {
   detail.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
     btn.addEventListener("click", async () => {
       const mId = btn.dataset.pickModel || "";
-      eng.model = mId;
-      if (isAct) harData.active_model = mId;
-      renderEngineDetail(harData);
+      if (!mId || mId === eng.model) return;
+      const allBtns = Array.from(detail.querySelectorAll<HTMLButtonElement>("[data-pick-model]"));
+      const mark = btn.querySelector(".model-opt-mark");
+      const origMark = mark?.textContent || "";
+      allBtns.forEach((b) => { b.disabled = true; });
+      if (mark) mark.textContent = "切换中…";
       try {
-        await api("/api/harnesses/model", { name: eng.name, model: mId });
+        const res = await api("/api/harnesses/model", { name: eng.name, model: mId });
         toast(`已切换模型：${mId}`);
-        loadAll();
+        if (res.harnesses_snapshot) {
+          cachedHarnesses = res.harnesses_snapshot;
+          renderEnginesView(res.harnesses_snapshot);
+        } else {
+          await loadAll(true);
+        }
       } catch (e: any) {
-        toast(e.message);
+        toast(e.message || "切换模型失败");
+        allBtns.forEach((b) => { b.disabled = false; });
+        if (mark) mark.textContent = origMark;
       }
     })
   );
@@ -2600,57 +2610,98 @@ function renderEngineDetail(harData: any) {
   detail.querySelectorAll<HTMLButtonElement>("[data-pick-reason]").forEach((btn) =>
     btn.addEventListener("click", async () => {
       const lv = btn.dataset.pickReason || "";
-      eng.reasoning = lv;
-      renderEngineDetail(harData);
+      if (!lv || lv === eng.reasoning) return;
+      const allBtns = Array.from(detail.querySelectorAll<HTMLButtonElement>("[data-pick-reason]"));
+      const origTxt = btn.textContent || lv;
+      allBtns.forEach((b) => { b.disabled = true; });
+      btn.textContent = "保存中…";
       try {
-        await api("/api/harnesses/model", { name: eng.name, reasoning: lv });
+        const res = await api("/api/harnesses/model", { name: eng.name, reasoning: lv });
         toast(`推理强度已设为 ${lv}`);
+        if (res.harnesses_snapshot) {
+          cachedHarnesses = res.harnesses_snapshot;
+          renderEnginesView(res.harnesses_snapshot);
+        } else {
+          await loadAll(true);
+        }
       } catch (e: any) {
-        toast(e.message);
+        toast(e.message || "设置推理强度失败");
+        allBtns.forEach((b) => { b.disabled = false; });
+        btn.textContent = origTxt;
       }
     })
   );
 
-  document.getElementById("eng-btn-refresh")?.addEventListener("click", async () => {
+  document.getElementById("eng-btn-refresh")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const orig = btn.textContent || "刷新模型";
+    btn.disabled = true;
+    btn.textContent = "刷新中…";
     try {
-      await api("/api/harnesses/refresh", {});
+      const res = await api("/api/harnesses/refresh", {});
       toast("已刷新模型列表");
-      await loadAll();
+      if (res.harnesses_snapshot) {
+        cachedHarnesses = res.harnesses_snapshot;
+        renderEnginesView(res.harnesses_snapshot);
+      } else {
+        await loadAll(true);
+      }
     } catch (e: any) {
-      toast(e.message);
+      toast(e.message || "刷新失败");
+      btn.disabled = false;
+      btn.textContent = orig;
     }
   });
 
-  document.getElementById("eng-btn-use")?.addEventListener("click", async () => {
-    harData.active = eng.name;
-    harData.active_label = eng.label;
-    harData.active_model = eng.model;
-    harData.active_vision = eng.supports_vision;
-    renderEnginesView(harData);
-    toast(`已切换至 ${eng.label}`);
+  document.getElementById("eng-btn-use")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
+    const orig = btn.textContent || "设为当前引擎";
+    btn.disabled = true;
+    btn.textContent = "切换中…";
     try {
-      await api("/api/harnesses/use", { provider: eng.name });
-      loadAll();
+      const res = await api("/api/harnesses/use", { provider: eng.name });
+      toast(`已切换至 ${eng.label}`);
+      if (res.harnesses_snapshot) {
+        cachedHarnesses = res.harnesses_snapshot;
+        renderEnginesView(res.harnesses_snapshot);
+      } else {
+        await loadAll(true);
+      }
     } catch (e: any) {
-      toast(e.message);
-      loadAll();
+      toast(e.message || "切换引擎失败");
+      btn.disabled = false;
+      btn.textContent = orig;
     }
   });
 
-  document.getElementById("eng-btn-save")?.addEventListener("click", async () => {
+  document.getElementById("eng-btn-save")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
     const model = (document.getElementById("eng-in-model") as HTMLInputElement).value.trim();
     if (!model) return;
+    const orig = btn.textContent || "保存";
+    btn.disabled = true;
+    btn.textContent = "保存中…";
     try {
-      await api("/api/harnesses/model", { name: eng.name, model });
+      const res = await api("/api/harnesses/model", { name: eng.name, model });
       toast("已保存模型");
-      await loadAll();
+      if (res.harnesses_snapshot) {
+        cachedHarnesses = res.harnesses_snapshot;
+        renderEnginesView(res.harnesses_snapshot);
+      } else {
+        await loadAll(true);
+      }
     } catch (e: any) {
-      toast(e.message);
+      toast(e.message || "保存模型失败");
+      btn.disabled = false;
+      btn.textContent = orig;
     }
   });
 
-  document.getElementById("eng-btn-install")?.addEventListener("click", async () => {
+  document.getElementById("eng-btn-install")?.addEventListener("click", async (ev) => {
+    const btn = ev.currentTarget as HTMLButtonElement;
     const probe = document.getElementById("eng-probe")!;
+    btn.disabled = true;
+    btn.textContent = "安装中…";
     probe.className = "probe-out";
     probe.textContent = `正在安装 ${eng.label}…`;
     try {
@@ -2658,10 +2709,12 @@ function renderEngineDetail(harData: any) {
       probe.className = "probe-out ok";
       probe.textContent = `✓ ${res.message || "安装成功"}`;
       toast(`${eng.label} 安装成功`);
-      await loadAll();
+      await loadAll(true);
     } catch (e: any) {
       probe.className = "probe-out err";
       probe.textContent = `× ${e.message}`;
+      btn.disabled = false;
+      btn.textContent = "安装";
     }
   });
 }
@@ -2669,7 +2722,7 @@ function renderEngineDetail(harData: any) {
 // =========================================================================
 // 4. Master Refresh Loop
 // =========================================================================
-async function loadAll(force = false) {
+async function loadAll(force = true) {
   const dot = document.getElementById("conn-dot")!;
   const lbl = document.getElementById("conn-label")!;
   const isRemote = getServerUrl() !== DEFAULT_SERVER;
@@ -2705,13 +2758,29 @@ async function loadAll(force = false) {
     const isTypingInForm = Boolean(
       activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT")
     );
-    if (force || !(currentTab === "switches" && isTypingInForm && document.getElementById("pane-switches")?.contains(activeEl))) {
+    const paneBusy = (id: string) => Boolean(document.getElementById(id)?.querySelector("button:disabled, input:disabled"));
+    if (
+      force ||
+      !(
+        currentTab === "switches" &&
+        (paneBusy("pane-switches") || (isTypingInForm && document.getElementById("pane-switches")?.contains(activeEl)))
+      )
+    ) {
       renderChannelsView(outsData);
     }
-    if (force || !(currentTab === "brain" && isTypingInForm && document.getElementById("pane-brain")?.contains(activeEl))) {
+    if (
+      force ||
+      !(
+        currentTab === "brain" &&
+        (paneBusy("pane-brain") || (isTypingInForm && document.getElementById("pane-brain")?.contains(activeEl)))
+      )
+    ) {
       renderEnginesView(harData);
     }
-    if (currentTab === "settings" && (force || !(isTypingInForm && document.getElementById("pane-settings")?.contains(activeEl)))) {
+    if (
+      currentTab === "settings" &&
+      (force || !(paneBusy("pane-settings") || (isTypingInForm && document.getElementById("pane-settings")?.contains(activeEl))))
+    ) {
       renderSettingsDetail();
     }
 
@@ -2759,7 +2828,7 @@ document.getElementById("btn-save-mem")!.addEventListener("click", async (ev) =>
 
 loadAll();
 connectPetChatStream();
-window.setInterval(loadAll, 15000);
+window.setInterval(() => loadAll(false), 15000);
 
 // OpenClaw-style minimal first-launch onboarding (skip automatically for veteran users with existing data)
 function maybeShowOnboarding() {

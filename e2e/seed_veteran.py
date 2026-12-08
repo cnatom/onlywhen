@@ -32,6 +32,30 @@ def main() -> None:
 
     # Veteran user has explicitly installed the optional WeChat plugin
     store.put("installed_plugins", ["wechat"])
+    store.put("harness_override", "codex")
+    store.put(
+        "sandbox_harnesses",
+        {
+            "codex": {
+                "installed": True,
+                "default_model": "gpt-6.2-sol",
+                "default_reasoning": "low",
+                "models": [
+                    {"id": "gpt-6.2-sol", "vision": True},
+                    {"id": "gpt-6.1-sol", "vision": True},
+                    {"id": "gpt-5.6-luna", "vision": False},
+                ],
+            },
+            "opencode": {
+                "installed": True,
+                "default_model": "deepseek-v4.1-flash",
+                "default_reasoning": "",
+                "models": [
+                    {"id": "deepseek-v4.1-flash", "vision": True},
+                ],
+            },
+        },
+    )
 
     store.put(
         "email_inboxes",
