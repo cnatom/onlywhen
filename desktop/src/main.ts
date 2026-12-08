@@ -365,7 +365,10 @@ window.addEventListener("message", (ev) => {
   if (!data || typeof data !== "object") return;
   if (data.type === "onlywhen:toast") {
     if (data.message) toast(String(data.message));
-    if (data.refresh) loadAll();
+    if (data.refresh) {
+      marketplaceCache = null;
+      loadAll(true);
+    }
   } else if (data.type === "onlywhen:pet-size" && webPetFrame) {
     webPetFrame.style.width = data.expanded ? "310px" : "116px";
     webPetFrame.style.height = data.expanded ? "340px" : "116px";
@@ -2666,7 +2669,7 @@ function renderEngineDetail(harData: any) {
 // =========================================================================
 // 4. Master Refresh Loop
 // =========================================================================
-async function loadAll() {
+async function loadAll(force = false) {
   const dot = document.getElementById("conn-dot")!;
   const lbl = document.getElementById("conn-label")!;
   const isRemote = getServerUrl() !== DEFAULT_SERVER;
@@ -2699,13 +2702,16 @@ async function loadAll() {
 
     renderFeed(overview);
     const activeEl = document.activeElement;
-    if (!(currentTab === "switches" && activeEl && document.getElementById("pane-switches")?.contains(activeEl))) {
+    const isTypingInForm = Boolean(
+      activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT")
+    );
+    if (force || !(currentTab === "switches" && isTypingInForm && document.getElementById("pane-switches")?.contains(activeEl))) {
       renderChannelsView(outsData);
     }
-    if (!(currentTab === "brain" && activeEl && document.getElementById("pane-brain")?.contains(activeEl))) {
+    if (force || !(currentTab === "brain" && isTypingInForm && document.getElementById("pane-brain")?.contains(activeEl))) {
       renderEnginesView(harData);
     }
-    if (currentTab === "settings" && !(activeEl && document.getElementById("pane-settings")?.contains(activeEl))) {
+    if (currentTab === "settings" && (force || !(isTypingInForm && document.getElementById("pane-settings")?.contains(activeEl)))) {
       renderSettingsDetail();
     }
 

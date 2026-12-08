@@ -235,7 +235,34 @@ def make_handler(
 
     def _installed_plugin_ids() -> set[str]:
         from tomcat.plugins import get_installed_plugin_ids
+        from tomcat.relay import get_pairing
 
+        pairing = get_pairing(store)
+        if pairing and pairing.get("role") == "companion":
+            snap = store.get("remote_overview")
+            if isinstance(snap, dict):
+                rem_inst = snap.get("installed_plugins")
+                if isinstance(rem_inst, list):
+                    return {str(x).strip() for x in rem_inst if str(x).strip()}
+                # Backward-compat for remote brains that already have active plugin accounts
+                inferred = set(get_installed_plugin_ids(store))
+                rem_ch = snap.get("channels")
+                if isinstance(rem_ch, dict):
+                    for pname, pval in rem_ch.items():
+                        if pname in ("email", "html_digest"):
+                            continue
+                        if isinstance(pval, dict) and (pval.get("accounts") or pval.get("configured")):
+                            inferred.add(str(pname))
+                return inferred
+
+        raw_inst = store.get("installed_plugins")
+        if raw_inst is None:
+            # Auto-preserve for upgrading veteran users who already had connected accounts
+            inferred_local: set[str] = set()
+            wx_accts = store.get("wechat_accounts")
+            if isinstance(wx_accts, dict) and len(wx_accts) > 0:
+                inferred_local.add("wechat")
+            return inferred_local
         return get_installed_plugin_ids(store)
 
     def _is_plugin_installed(plugin_id: str) -> bool:
@@ -1279,6 +1306,7 @@ def make_handler(
                         "feed": feed_items,
                         "focus": companion_engine.get_status(),
                         "channels": _build_local_channels(),
+                        "installed_plugins": sorted(_installed_plugin_ids()),
                         "outputs": switchboard.list_outputs() if switchboard is not None else [],
                         "pet_messages": store.list_pet_messages(limit=80),
                         "harnesses": _build_harnesses_payload(config) if config is not None else None,
@@ -1345,9 +1373,31 @@ def make_handler(
                 body = self._read_json()
                 if path == "/api/plugins/marketplace/install":
                     from tomcat.plugins.catalog import install_marketplace_plugin
+                    from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
 
                     pid = str(body.get("id") or "").strip()
                     pkg = str(body.get("package") or "").strip()
+                    pairing = get_pairing(store)
+                    if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                        rpc_resp = get_rpc_tunnel().call(
+                            RelayClient(pairing), "POST", path, body, timeout=15.0
+                        )
+                        if not isinstance(rpc_resp, dict):
+                            self._send_json(504, {"ok": False, "error": "远程设备无响应或已离线，安装未生效"})
+                            return
+                        code = int(rpc_resp.get("status") or 502)
+                        rbody = rpc_resp.get("body") if isinstance(rpc_resp.get("body"), dict) else {"ok": False, "error": "远程响应无效"}
+                        if code == 200 and rbody.get("ok"):
+                            snap = store.get("remote_overview")
+                            if isinstance(snap, dict):
+                                r_inst = list(snap.get("installed_plugins") or [])
+                                target_id = str(rbody.get("id") or pid)
+                                if target_id and target_id not in r_inst:
+                                    r_inst.append(target_id)
+                                snap["installed_plugins"] = r_inst
+                                store.put("remote_overview", snap)
+                        self._send_json(code, rbody)
+                        return
                     code, resp = install_marketplace_plugin(
                         pid, package=pkg, store=store, plugins_dir=_plugins_dir()
                     )
@@ -1355,8 +1405,29 @@ def make_handler(
                     return
                 if path == "/api/plugins/marketplace/uninstall":
                     from tomcat.plugins.catalog import uninstall_marketplace_plugin
+                    from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
 
                     pid = str(body.get("id") or "").strip()
+                    pairing = get_pairing(store)
+                    if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                        rpc_resp = get_rpc_tunnel().call(
+                            RelayClient(pairing), "POST", path, body, timeout=15.0
+                        )
+                        if not isinstance(rpc_resp, dict):
+                            self._send_json(504, {"ok": False, "error": "远程设备无响应或已离线，卸载未生效"})
+                            return
+                        code = int(rpc_resp.get("status") or 502)
+                        rbody = rpc_resp.get("body") if isinstance(rpc_resp.get("body"), dict) else {"ok": False, "error": "远程响应无效"}
+                        if code == 200 and rbody.get("ok"):
+                            snap = store.get("remote_overview")
+                            if isinstance(snap, dict):
+                                r_inst = [str(x) for x in (snap.get("installed_plugins") or []) if str(x) != pid]
+                                snap["installed_plugins"] = r_inst
+                                if isinstance(snap.get("channels"), dict):
+                                    snap["channels"].pop(pid, None)
+                                store.put("remote_overview", snap)
+                        self._send_json(code, rbody)
+                        return
                     plug = _find_plugin(pid, require_installed=False)
                     code, resp = uninstall_marketplace_plugin(
                         pid, store=store, plugins_dir=_plugins_dir(), plugin_instance=plug
@@ -1364,11 +1435,25 @@ def make_handler(
                     self._send_json(code, resp)
                     return
                 if path.startswith("/api/plugins/"):
+                    from tomcat.relay import RelayClient, get_pairing, get_rpc_tunnel
+
                     parts = path.split("/", 4)
                     if len(parts) < 5 or not parts[4]:
                         self._send_json(404, {"ok": False, "error": "plugin action required"})
                         return
                     pid, action = parts[3], parts[4]
+                    pairing = get_pairing(store)
+                    if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
+                        rpc_resp = get_rpc_tunnel().call(
+                            RelayClient(pairing), "POST", path, body, timeout=15.0
+                        )
+                        if not isinstance(rpc_resp, dict):
+                            self._send_json(504, {"ok": False, "error": "远程设备无响应或已离线，操作未生效"})
+                            return
+                        code = int(rpc_resp.get("status") or 502)
+                        rbody = rpc_resp.get("body") if isinstance(rpc_resp.get("body"), dict) else {"ok": False, "error": "远程响应无效"}
+                        self._send_json(code, rbody)
+                        return
                     plug = _find_plugin(pid)
                     handler_fn = getattr(plug, "handle_api", None) if plug is not None else None
                     if not callable(handler_fn):

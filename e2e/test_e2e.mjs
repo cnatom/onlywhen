@@ -194,15 +194,12 @@ async function runFreshPersona(browser) {
   assert(!(await wxFrame.locator("#sw-input-wrap").isVisible()), "WeChat master switch must be hidden when 0 accounts");
   assert((await wxFrame.locator("#ingest-url").count()) === 0, "Ingest URL box must be removed");
   await page.screenshot({ path: path.join(SHOT_DIR, "fresh-04-wechat.png") });
-  // Uninstall from marketplace and verify zero residue in sidebar
+  // Uninstall from INSIDE the WeChat plugin iframe and verify sidebar + marketplace cache both clear!
+  await wxFrame.locator("#btn-uninstall-wechat").click();
+  await page.waitForFunction(() => !document.querySelector('[data-ch-id="wechat"]'), null, { timeout: 6000 });
   await page.click("#btn-open-marketplace");
-  await page.waitForSelector('[data-mkt-uninstall="wechat"]');
-  await clickWithAudit(page, page.locator('[data-mkt-uninstall="wechat"]'), "Fresh: 卸载微信插件", {
-    expectWrite: true,
-    allowRemoved: true,
-  });
-  await page.waitForFunction(() => !document.querySelector('[data-ch-id="wechat"]'), { timeout: 5000 });
-  console.log("  ✓ Day-0 default-uninstalled WeChat, install -> zero-click AI prompt -> uninstall lifecycle verified");
+  await page.waitForSelector('[data-mkt-install="wechat"]', { timeout: 5000 });
+  console.log("  ✓ Day-0 default-uninstalled WeChat, install -> zero-click AI prompt -> in-plugin uninstall & cache clear verified");
 
   // 5. Engines -> Engine Directory (no raw pip/npm install commands, refresh loading state)
   await page.click('[data-tab="brain"]');
