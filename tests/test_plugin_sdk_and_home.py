@@ -121,3 +121,35 @@ def test_wechat_account_pause_persists_and_blocks_ingest(tmp_path: Path) -> None
     # Re-enable -> ingest accepted again
     upsert_wechat_account(store, account_id="work", enabled=True)
     assert plug.on_event_ingest({"account": "work", "text": "hello"}, store=store, now=2.0) is True
+
+
+def test_npm_global_install_recovers_from_eexist_conflict(monkeypatch) -> None:
+    import subprocess
+
+    from tomcat.harness import catalog
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                stdout=b"",
+                stderr=b"npm error EEXIST: file already exists\nnpm error File exists: C:\\nodejs\\opencode",
+            )
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"added 1 package", stderr=b"")
+
+    monkeypatch.setattr(catalog.subprocess, "run", fake_run)
+    rc, out = catalog._run_npm_global_install(
+        ["npm.cmd", "install", "-g", "opencode-ai@latest"],
+        engine_name="opencode",
+    )
+    assert rc == 0
+    assert "added 1 package" in out
+    assert calls == [
+        ["npm.cmd", "install", "-g", "opencode-ai@latest"],
+        ["npm.cmd", "uninstall", "-g", "@opencode/cli"],
+        ["npm.cmd", "install", "-g", "--force", "opencode-ai@latest"],
+    ]

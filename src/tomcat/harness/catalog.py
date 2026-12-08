@@ -507,6 +507,56 @@ def discover_cli_models(engine_name: str, *, force: bool = False) -> dict[str, A
     return res
 
 
+_LEGACY_CONFLICT_NPM_PACKAGES: dict[str, list[str]] = {
+    "opencode": ["@opencode/cli"],
+}
+
+
+def _run_npm_global_install(
+    cmd: list[str],
+    *,
+    engine_name: str,
+    timeout: int = 240,
+) -> tuple[int, str]:
+    """Run an npm/CLI global install, auto-recovering from EEXIST shim conflicts (e.g. legacy @opencode/cli)."""
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        timeout=timeout,
+        **subprocess_hidden_kwargs(),
+    )
+    stdout_txt = _decode_cli_output(proc.stdout).strip()
+    stderr_txt = _decode_cli_output(proc.stderr).strip()
+    combined = "\n".join(x for x in (stderr_txt, stdout_txt) if x)
+    is_npm = bool(cmd) and Path(cmd[0]).name.lower().startswith("npm")
+    if proc.returncode != 0 and is_npm and "EEXIST" in combined:
+        # Clean up known legacy conflicting global packages (best-effort)
+        for legacy_pkg in _LEGACY_CONFLICT_NPM_PACKAGES.get(engine_name, []):
+            try:
+                subprocess.run(
+                    [cmd[0], "uninstall", "-g", legacy_pkg],
+                    capture_output=True,
+                    timeout=60,
+                    **subprocess_hidden_kwargs(),
+                )
+            except Exception:
+                pass
+        retry_cmd = list(cmd)
+        if "--force" not in retry_cmd:
+            retry_cmd.insert(len(retry_cmd) - 1, "--force")
+        proc = subprocess.run(
+            retry_cmd,
+            capture_output=True,
+            timeout=timeout,
+            **subprocess_hidden_kwargs(),
+        )
+        stdout_txt = _decode_cli_output(proc.stdout).strip()
+        stderr_txt = _decode_cli_output(proc.stderr).strip()
+        combined = "\n".join(x for x in (stderr_txt, stdout_txt) if x)
+    out = (stderr_txt or stdout_txt) if proc.returncode != 0 else (stdout_txt or stderr_txt)
+    return proc.returncode, out[-400:]
+
+
 def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
     meta = CLI_ENGINE_META.get(engine_name)
     if not meta or not meta.get("install_cmd"):
@@ -517,17 +567,11 @@ def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
         return 400, {"ok": False, "error": f"本机未检测到 {cmd[0]}，请先安装后再一键安装"}
     cmd[0] = exe
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            timeout=180,
-            **subprocess_hidden_kwargs(),
-        )
+        rc, out = _run_npm_global_install(cmd, engine_name=engine_name, timeout=180)
     except Exception as exc:
         return 500, {"ok": False, "error": str(exc)}
-    out = (_decode_cli_output(proc.stdout) or _decode_cli_output(proc.stderr)).strip()[-400:]
-    if proc.returncode != 0:
-        return 400, {"ok": False, "error": out or f"退出码 {proc.returncode}"}
+    if rc != 0:
+        return 400, {"ok": False, "error": out or f"退出码 {rc}"}
     _MODEL_CACHE.pop(engine_name, None)
     return 200, {"ok": True, "output": out, "message": f"{meta.get('label', engine_name)} 安装成功"}
 
@@ -588,16 +632,10 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
 
     def _worker() -> None:
         try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                timeout=240,
-                **subprocess_hidden_kwargs(),
-            )
-            out = (_decode_cli_output(proc.stdout) or _decode_cli_output(proc.stderr)).strip()[-400:]
-            if proc.returncode != 0:
+            rc, out = _run_npm_global_install(cmd, engine_name=engine_name, timeout=240)
+            if rc != 0:
                 job["status"] = "error"
-                job["message"] = out or f"升级失败（退出码 {proc.returncode}）"
+                job["message"] = out or f"升级失败（退出码 {rc}）"
                 return
             _MODEL_CACHE.pop(engine_name, None)
             _NPM_LATEST_CACHE.pop(NPM_PACKAGE_MAP.get(engine_name, ""), None)

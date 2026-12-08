@@ -2465,6 +2465,11 @@ function ensureUpgradePoller(engName: string, label: string) {
       window.clearInterval(tid);
       upgradePollers.delete(engName);
       upgradingEngines.delete(engName);
+      if (cachedHarnesses && Array.isArray(cachedHarnesses.harnesses)) {
+        for (const h of cachedHarnesses.harnesses) {
+          if (h.name === engName) h.upgrade_status = st.status || "idle";
+        }
+      }
       if (st.status === "done") {
         toast(st.message || `${label} 已升级完成`);
         await api("/api/harnesses/refresh", {}).catch(() => {});
