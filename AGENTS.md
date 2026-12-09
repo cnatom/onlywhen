@@ -59,4 +59,10 @@ Every feature change, UI redesign, or bug fix **must** keep the E2E suite in syn
   4. **Slow-Network First Paint, 504 Rollback & Double-Click Safety**: Views must render cached data or explicit loading state immediately (never blank for 3s); 504 errors must roll back UI state and re-enable controls.
   5. **Multi-Persona + Cross-Device Coverage**: Cover Day-0 `fresh` (`18899`), `veteran` (`18900`), and remote-host state mirroring.
   6. **Dynamic Interaction Probe**: Under simulated `POST /api/*` latency, assert no `DEAD_BUTTON`, no `MISSING_LOADING_STATE`, and no `STUCK_DISABLED`.
-- **Agentic Exploratory QA**: Run `node e2e/agentic_qa.mjs` (powered by multimodal `opencode-go/deepseek-v4.1-flash`) after major UI/workflow iterations to inspect real screenshots + probe logs against this `AGENTS.md` standard.
+- **Agentic Exploratory QA**: Run `node e2e/agentic_qa.mjs` (powered by multimodal `opencode-go/deepseek-v4.1-flash`) after major UI/workflow iterations to inspect real screenshots + probe logs against this `AGENTS.md` standard, or invoke the project-specific `.agents/skills/onlywhen-qa-explorer/SKILL.md` (`node e2e/explore_qa.mjs`) for live Playwright MCP + AI Social Theater end-to-end exploration.
+
+## 5. Code Inventory & Cross-Session Handoff
+Keep `AGENTS.md` concise; never dump transient task state or full module inventories here.
+- **Authoritative Code Inventory (`docs/CODE_INVENTORY.md`)**: Before creating any new file, module, directory, or capability, consult `docs/CODE_INVENTORY.md` and search the repo to decide **reuse / extend / create**. One concept must have one authoritative implementation; never keep `_old` / `_v1` / `_legacy` copies alongside live code.
+- **Live Handoff Board (`docs/HANDOFF.md`)**: Read `docs/HANDOFF.md` at the start of any non-trivial session. Maintain it via **overwrite** (strictly <= 120 lines) before wrapping up or committing major work—recording current baseline, `open` / `fixed-awaiting-qa` / `deferred` items, environment gotchas, and the next concrete action.
+- **Task Worklogs (`worklogs/YYYY-MM-DD_<slug>.md`)**: After major refactors, incident investigations, or QA fix rounds, record a concise 5-section handoff note (`状态 / 根因 / 改动 / 验证 / 如何继续`). `worklogs/` is an audit/handoff record, never a long-term source of truth.
