@@ -84,7 +84,7 @@ export function renderLinkSettingsSection(
   const hostsList: any[] = appState.cachedHosts?.hosts || [{ id: "local", name: "本机", kind: "local" }];
   const activeHostId = appState.cachedHosts?.active_host_id || "local";
   const lanUrl = linkInfo.lan_url || "http://127.0.0.1:18790";
-  const savedRelay = linkInfo.relay_url || "";
+  const savedRelay = linkInfo.relay_url || linkInfo.default_relay_url || "https://onlywhen-relay.atengmu.top";
   const skillUrl =
     linkInfo.remote_skill_url || "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md";
   const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare 加密中继并生成 OnlyWhen 连接码。`;
@@ -215,8 +215,8 @@ export function renderLinkSettingsSection(
     </div>
   `;
 
-  const generateShareLink = async () => {
-    const res = await api("/api/link/init", { relay_url: savedRelay.trim(), direct_url: lanUrl });
+  const generateShareLink = async (regenerate = false) => {
+    const res = await api("/api/link/init", { relay_url: savedRelay.trim(), direct_url: lanUrl, regenerate });
     appState.generatedShareUri = String(res.link_uri || "");
     const input = document.getElementById("link-generated-uri") as HTMLInputElement | null;
     if (input) input.value = appState.generatedShareUri;
@@ -380,7 +380,7 @@ export function renderLinkSettingsSection(
   });
   document.getElementById("btn-link-init")?.addEventListener("click", async () => {
     try {
-      await generateShareLink();
+      await generateShareLink(true);
       toast("已重新生成连接码");
     } catch (e: any) {
       toast(e.message || "生成失败");

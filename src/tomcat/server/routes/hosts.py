@@ -184,16 +184,22 @@ def register(router: Router, ctx: ServerContext) -> None:
 
     @router.post("/api/link/init")
     def post_link_init(req: Request) -> None:
-        from tomcat.relay import PAIRING_META_KEY
+        from tomcat.relay import DEFAULT_RELAY_URL, PAIRING_META_KEY, detect_lan_url
 
         body = req.read_json()
-        relay_url = str(body.get("relay_url") or "").strip()
-        direct_url = str(body.get("direct_url") or "").strip()
+        relay_url = str(body.get("relay_url") or "").strip().rstrip("/") or DEFAULT_RELAY_URL
+        direct_url = str(body.get("direct_url") or "").strip().rstrip("/") or detect_lan_url(ctx.effective_port())
+        regenerate = bool(body.get("regenerate"))
         if not relay_url and not direct_url:
-            req.send_json(400, {"ok": False, "error": "请填写自建中继地址或局域网直连地址"})
+            req.send_json(400, {"ok": False, "error": "请填写中继地址或局域网直连地址"})
             return
         existing_share = ctx.store.get("local_share_pairing")
-        if isinstance(existing_share, dict) and existing_share.get("room_id") and existing_share.get("secret"):
+        if (
+            not regenerate
+            and isinstance(existing_share, dict)
+            and existing_share.get("room_id")
+            and existing_share.get("secret")
+        ):
             rec = {**existing_share, "relay_url": relay_url, "direct_url": direct_url, "role": "brain"}
         else:
             rec = {

@@ -11,6 +11,7 @@ import ssl
 import struct
 import threading
 import time
+import urllib.request
 from urllib.parse import urlparse
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -37,6 +38,51 @@ class WebSocketHandshakeError(WebSocketError):
 
 class WebSocketClosedError(WebSocketError):
     """Raised when the peer closes the WebSocket connection."""
+
+
+def _resolve_http_proxy(host: str, use_tls: bool) -> tuple[str, int] | None:
+    if host in ("127.0.0.1", "localhost", "::1") or urllib.request.proxy_bypass(host):
+        return None
+    proxies = urllib.request.getproxies()
+    raw = proxies.get("https" if use_tls else "http") or proxies.get("http") or ""
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = f"http://{raw}"
+    p = urlparse(raw)
+    if p.scheme.lower() not in ("http", "https") or not p.hostname:
+        return None
+    return p.hostname, int(p.port or (443 if p.scheme.lower() == "https" else 80))
+
+
+def _open_tcp_or_proxy(host: str, port: int, *, use_tls: bool, timeout: float) -> socket.socket:
+    proxy = _resolve_http_proxy(host, use_tls)
+    if proxy is None:
+        return socket.create_connection((host, port), timeout=timeout)
+    proxy_host, proxy_port = proxy
+    sock = socket.create_connection((proxy_host, proxy_port), timeout=timeout)
+    try:
+        connect_req = f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode("ascii")
+        sock.sendall(connect_req)
+        buf = bytearray()
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise WebSocketError("HTTP proxy closed connection during CONNECT")
+            buf.extend(chunk)
+            if len(buf) > 16384:
+                raise WebSocketError("HTTP proxy CONNECT response too large")
+        status_line = bytes(buf[: buf.index(b"\r\n")]).decode("iso-8859-1", errors="replace")
+        parts = status_line.split(" ", 2)
+        if len(parts) < 2 or not parts[1].startswith("2"):
+            raise WebSocketError(f"HTTP proxy CONNECT failed: {status_line}")
+        return sock
+    except Exception:
+        try:
+            sock.close()
+        except Exception:
+            pass
+        raise
 
 
 def _mask_bytes(payload: bytes, mask_key: bytes) -> bytes:
@@ -78,7 +124,7 @@ class WSClient:
         if parsed.query:
             path = f"{path}?{parsed.query}"
 
-        raw_sock = socket.create_connection((host, port), timeout=timeout)
+        raw_sock = _open_tcp_or_proxy(host, port, use_tls=use_tls, timeout=timeout)
         raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         if use_tls:
             ssl_ctx = ssl.create_default_context()

@@ -124,7 +124,7 @@ def register(router: Router, ctx: ServerContext) -> None:
 
     @router.get("/api/channels/config")
     def get_channels_config(req: Request) -> None:
-        from tomcat.relay import RelayClient, detect_lan_url, get_pairing, get_rpc_tunnel
+        from tomcat.relay import DEFAULT_RELAY_URL, RelayClient, detect_lan_url, get_pairing, get_rpc_tunnel
 
         pairing = get_pairing(ctx.store)
         local_ch = ctx.build_local_channels()
@@ -150,7 +150,8 @@ def register(router: Router, ctx: ServerContext) -> None:
             "link": {
                 "paired": bool(pairing),
                 "role": pairing.get("role") if pairing else "",
-                "relay_url": pairing.get("relay_url") if pairing else "",
+                "relay_url": (pairing.get("relay_url") if pairing else "") or DEFAULT_RELAY_URL,
+                "default_relay_url": DEFAULT_RELAY_URL,
                 "direct_url": pairing.get("direct_url") if pairing else "",
                 "room_id": pairing.get("room_id") if pairing else "",
                 "lan_url": detect_lan_url(ctx.effective_port()),

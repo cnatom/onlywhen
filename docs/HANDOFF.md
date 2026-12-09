@@ -4,38 +4,31 @@
 
 ## 1. 当前基线（2026-12-09）
 
-- 当前基线为 `main`，包含 T3 Code 风格全双工 WebSocket E2EE 远端连接架构、全量按钮同步 RPC、远端 AI 流式对话、收件箱自动配置与微信插件 fail-closed 三层门禁。
-- Python **95/95**、Ruff 和 TypeScript/Vite 构建全部通过。
+- 当前基线为 `main`，已上线官方自托管 Go E2EE WebSocket 盲中继 `https://onlywhen-relay.atengmu.top`（部署于 `ssh google` + Caddy 自动 HTTPS，Cloudflare DNS 仅 DNS 模式）。
+- OnlyWhen 已内置默认官方中继 `DEFAULT_RELAY_URL = "https://onlywhen-relay.atengmu.top"`，实现零配置一键共享连接码；`WSClient` 自动兼容系统/环境变量 HTTP CONNECT 代理（Clash/Surge 等）。
+- Python 95/95、Ruff、Vite 构建与 `wss://onlywhen-relay.atengmu.top` 实网 E2EE RPC 压测全部通过。
 
-## 2. 本轮结果（T3 Code 风格远端连接与全量按钮体验升级）
+## 2. 本轮结果
 
-- **Cloudflare Worker 升级为 Durable Object WebSocket Hibernation**：
-  - `relay/cloudflare-worker/worker.js` 新增 `/room/:id/ws?role=brain|companion` 全双工长连接转发与 `peer_state` 在线感知；同时用 `Date.now() * 1000` 单调递增 `seq` 与 `since > this.seq` 自动重置彻底修复 DO 休眠重启后游标永久失步的 Bug。
-- **零依赖 RFC 6455 WebSocket 客户端 + 连接复用**：
-  - 新增 `src/tomcat/relay_ws.py`（纯 Python stdlib + `select`/`_io_lock` 全双工 SSL 安全读写），`src/tomcat/relay.py` 让 `RelayClient` 自动复用已建立的常驻 WSS 通道（0 额外 TLS 握手、0 短轮询等待），并在旧 Worker 上自动降级 HTTP 轮询。
-  - `context.py` `proxy_remote_rpc()` 在 WSS 确认远端离线时立即 fast-fail `503`，不再干等 15 秒。
-- **并发 RPC 派发 + 事件驱动即时快照推送**：
-  - `src/tomcat/server/relay_bridge.py` 用 `ThreadPoolExecutor(max_workers=8)` 并发执行远端 RPC，消除队头阻塞；任何远端写操作成功或 Companion 上线后立即触发快照推送（60ms 合并防抖），Companion 侧同步推送 SSE `overview_updated` 与 `peer_state`。
-- **全量后端路由与远端 AI 流式对话统一**：
-  - `pet.py`：`POST /api/pet/reply`、`/api/pet/mode`、`/api/pet/focus` 全部改为同步 RPC；Brain 侧 `_reply_worker` 将 `chat_delta` 节流 120ms 实时经 WSS 推回 Mac，最终 `bubble` 带 `engine_label`/`model` 与重试兜底。
-  - `feed.py`、`channels.py`：`decisions/{ack,unack,delete,feedback}`、`timers/{,cancel}`、`inputs/toggle` 全部走同步 RPC 并即时镜像更新 `remote_overview`（修复远端 `input_switches` 读本机的 Bug）。
-- **全量前端按钮与防卡死体验优化**：
-  - `pet_chat.ts`：新增 75 秒思考超时兜底 + 快照对账自动解除 `petThinking` + 实时 `chat_delta`/`overview_updated`/`peer_state` 响应 + 发送按钮防双击；`feed.ts`、`engines.ts`、`wechat/ui/index.html` 全面移除假乐观写入，统一为显式 loading + 失败回滚。
+- **自建 Go E2EE 盲中继 (`relay/self-hosted/`)**：
+  - 新增 `relay/self-hosted/main.go`（含每房间连接上限、2 MiB 单帧上限、60 msg/s 限频、纯内存零落盘转发）与 `Dockerfile`，已作为 `onlywhen-relay.service` + `caddy.service` 部署至 `personal-vps`（`34.3.97.249`，GCP 防火墙放行 80/443），`https://onlywhen-relay.atengmu.top/health` 正常返回 `{"ok":true,"ws":true,"protocol":2}`。
+- **零配置默认中继 + 代理穿透**：
+  - `src/tomcat/relay.py` 新增 `DEFAULT_RELAY_URL`；`hosts.py` `POST /api/link/init` 与 `channels.py` 自动默认使用该中继并支持 `regenerate` 重置连接码；`settings_hosts.ts` 开箱即可直接开启「允许其他设备连接这台电脑」生成连接码。
+  - `src/tomcat/relay_ws.py` 新增 `urllib.request.getproxies()` + HTTP `CONNECT` 代理穿透，实测经本机 Clash 代理直连 `wss://onlywhen-relay.atengmu.top` 三次 E2EE RPC 均稳定 ~630ms。
 
 ## 3. 活跃队列
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| 部署新版 Cloudflare Worker | `open` | 需在 `relay/cloudflare-worker/` 执行 `npx wrangler deploy` 上线 WebSocket Hibernation 中继。 |
-| 更新 Windows 端 OnlyWhen | `open` | Windows 端拉取最新代码并重启后即可启用双端 WSS 长连接与远端流式 `chat_delta`。 |
-| 完整 Playwright E2E | `fixed-awaiting-qa` | 双用户套件已通过，待在新版中继上线后做跨机实测。 |
+| 切换 Mac ↔ Windows 到新中继 | `open` | 需在 Windows 端拉取最新代码重启并重新生成连接码（或在 Mac 端连接新码），即可全程走 `wss://onlywhen-relay.atengmu.top` 与流式对话。 |
+| 完整 Playwright E2E | `fixed-awaiting-qa` | 双用户套件已通过，待在双机切换新中继后做跨机活体实测。 |
 | 仅支持网页登录授权的邮箱 | `deferred` | 本次收件箱走密码或授权码的加密 IMAP。OAuth2、POP 和 Exchange 需要各自的账户接入流程。 |
 
 ## 4. 环境事项
 
+- 官方默认中继：`https://onlywhen-relay.atengmu.top`（`ssh google` 上 `onlywhen-relay.service` + `caddy.service`；DNS 在 Cloudflare 通过 `flarectl` 管理）。
 - 日常实例为 `18790` 和 `~/.onlywhen`；活体 QA 默认端口 `18915` 与 `e2e/qa_real_home`。
-- 本地无 Docker 跑双用户 E2E 时需同时设置 `ONLYWHEN_SANDBOX_MODE=1` 与 `ONLYWHEN_WEB_DIST="$PWD/desktop/dist"`，并对 `fresh` 隔离 `HOME` 与 `PATH`。
 
 ## 5. 下一步
 
-1. 部署 `relay/cloudflare-worker`（`npx wrangler deploy`）并重启 Windows 端，实测 Mac ↔ Windows 的 WSS 秒级按钮响应与 AI 实时流式对话。
+1. 在 Windows 端拉取最新代码并重启 OnlyWhen，用 `onlywhen-relay.atengmu.top` 的新连接码连接 Mac，验收毫秒级按钮与实时流式 AI 对话。

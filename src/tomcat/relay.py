@@ -27,6 +27,7 @@ from tomcat.core.store import Store
 from tomcat.relay_ws import WebSocketClosedError, WebSocketError, WebSocketHandshakeError, WSClient
 
 PAIRING_META_KEY = "link_pairing"
+DEFAULT_RELAY_URL = os.environ.get("ONLYWHEN_DEFAULT_RELAY_URL", "https://onlywhen-relay.atengmu.top").strip().rstrip("/")
 
 
 def _derive_keys(secret: str, nonce: bytes) -> tuple[bytes, bytes]:
