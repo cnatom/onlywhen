@@ -49,7 +49,8 @@ OWHEN="$(command -v owhen || true)"
 
 - **若 `next_step == "ready_to_register"`**：直接跳过本步，进入步骤 3。
 - **若 `next_step == "need_key_extraction"`**：
-  1. 根据本机系统与微信版本，使用开源本地工具（如 `weflow` / `chatlog`）**仅提取一次性解密 key JSON**（若需系统权限或下载工具，先简短征得用户同意）。
+  1. 优先使用持续维护的开源工具 **`weflow-cli`**（`npm` 包 `weflow-cli`，支持微信 4.x / 4.2.x 的 `salt -> key` 扫描；**不要再尝试已停更的 `chatlog`**）**仅提取一次性解密 key JSON**。
+     - 若需下载临时工具或提升权限（如 macOS 扫描内存需要 `sudo`），先简短说明；**严禁在无 TTY 的子进程里试跑 `sudo`**，直接把单条终端命令交给用户在独立终端执行并重定向输出到 `$TMPDIR`。
   2. 立即通过固定 CLI 校验并导入到插件目录（`--db-dir` 会当场试解密验证，禁止自己手写 Python 试解密脚本）：
 
 ```bash
