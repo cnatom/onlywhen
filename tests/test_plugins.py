@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from tomcat.core.store import Store
-from tomcat.plugins.cert import CertPlugin
 from tomcat.plugins.github_trending import GitHubTrendingPlugin, parse_github_trending
-from tomcat.plugins.wangda import WangdaPlugin
 from tomcat.plugins.wechat import WeChatPlugin
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_example_plugin(name: str) -> Any:
+    path = _REPO_ROOT / "examples" / "plugins" / name / "plugin.py"
+    spec = importlib.util.spec_from_file_location(f"example_plugin_{name}", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.Plugin()
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -45,7 +56,7 @@ def test_wangda_plugin_collect_and_render(store: Store, tmp_path: Path) -> None:
         json.dumps({"status": "stalled", "course": "网络安全", "remaining_hours": 3.5, "message": "需要重新登录"}),
         encoding="utf-8",
     )
-    plugin = WangdaPlugin()
+    plugin = _load_example_plugin("wangda")
     now = dt.datetime(2026, 12, 4, 15, 0, tzinfo=TZ)
     assert plugin.collect(store, now, {"enabled": True, "state_dir": str(state_dir)}) == 1
     _rep, evs = store.next_report(now=now.timestamp())
@@ -55,7 +66,7 @@ def test_wangda_plugin_collect_and_render(store: Store, tmp_path: Path) -> None:
 
 
 def test_cert_plugin_collects_active_exams(store: Store) -> None:
-    plugin = CertPlugin()
+    plugin = _load_example_plugin("cert")
     now = dt.datetime(2026, 12, 4, 20, 0, tzinfo=TZ)
     cfg = {
         "enabled": True,
@@ -81,3 +92,43 @@ def test_wechat_plugin_filters_signal_words(store: Store, tmp_path: Path) -> Non
     _rep, evs = store.next_report(now=now.timestamp())
     assert len(evs[0]["data"]["messages"]) == 1
     assert "评审" in evs[0]["data"]["messages"][0]["content"]
+
+
+def test_store_v1_to_v2_receipts_migration(tmp_path: Path) -> None:
+    """Legacy telegram_receipt / weixin_receipt columns migrate cleanly into generic receipts JSON."""
+    db_path = tmp_path / "legacy.sqlite3"
+    con = sqlite3.connect(db_path)
+    con.execute(
+        """
+        CREATE TABLE reports (
+            id TEXT PRIMARY KEY,
+            created REAL NOT NULL,
+            body TEXT,
+            subject TEXT,
+            email_receipt TEXT,
+            telegram_receipt TEXT,
+            weixin_receipt TEXT,
+            done INTEGER NOT NULL DEFAULT 0,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            retry_at REAL NOT NULL DEFAULT 0,
+            last_error TEXT
+        )
+        """
+    )
+    con.execute(
+        "INSERT INTO reports(id, created, body, subject, telegram_receipt, weixin_receipt) VALUES (?,?,?,?,?,?)",
+        ("rep-1", 1000.0, "hi", "sub", "tg:42", "wx:99"),
+    )
+    con.execute("PRAGMA user_version = 1")
+    con.commit()
+    con.close()
+
+    migrated = Store(db_path)
+    assert migrated.schema_version() == 2
+    with migrated.connect() as db:
+        cols = {r["name"] for r in db.execute("PRAGMA table_info(reports)")}
+        assert "receipts" in cols
+        assert "telegram_receipt" not in cols
+        assert "weixin_receipt" not in cols
+        row = db.execute("SELECT receipts FROM reports WHERE id='rep-1'").fetchone()
+        assert json.loads(row["receipts"]) == {"telegram": "tg:42", "weixin": "wx:99"}

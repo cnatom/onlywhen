@@ -8,7 +8,6 @@ import smtplib
 from typing import Any
 
 from tomcat.agent.runner import ModelRunner
-from tomcat.channels.base import Notifier
 from tomcat.config import Config
 from tomcat.core.store import Store
 from tomcat.mail.actions import ActionTokenService, inject_buttons
@@ -99,7 +98,7 @@ def run_doctor(
     runner: ModelRunner | None = None,
     calendar: CalendarProvider | None = None,
     plugins: list[CollectorPlugin] | None = None,
-    notifiers: list[Notifier] | None = None,
+    outputs: list[dict[str, Any]] | None = None,
     verify: bool = False,
 ) -> dict[str, Any]:
     report: dict[str, Any] = {
@@ -113,7 +112,7 @@ def run_doctor(
         "enabled_plugins": [
             p.name for p in (plugins or []) if p.is_enabled(config.plugins.get(p.name, {}))
         ],
-        "channels": {n.name: n.is_configured() for n in (notifiers or [])},
+        "outputs": {o["name"]: bool(o.get("configured")) for o in (outputs or [])},
         "health": check_health(config),
         "update": store.get("update_last_status"),
     }

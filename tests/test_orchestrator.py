@@ -34,7 +34,7 @@ def test_orchestrator_end_to_end_dual_reminder_and_mail_delivery(tmp_path: Path)
             )
         ]
     )
-    orch = Orchestrator(cfg, runner=runner, mail=mail, calendar=cal, notifiers=(), plugins=())
+    orch = Orchestrator(cfg, runner=runner, mail=mail, calendar=cal, plugins=())
 
     # Create a dual-channel reminder at 18:00 with 15m lead -> due at 17:45
     assert orch.reminders is not None

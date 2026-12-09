@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "cert",
+  "name": "考证复习提醒",
+  "version": "1.0.0",
+  "min_onlywhen_version": "0.3.0",
+  "description": "按考试日期每天提醒今晚复习哪门、距考试还有几天",
+  "author": "cnatom",
+  "homepage": "https://github.com/cnatom/onlywhen/tree/main/examples/plugins/cert",
+  "capabilities": [
+    "input"
+  ],
+  "permissions": [
+    "storage.plugin"
+  ],
+  "entry": "plugin.py:Plugin"
+}

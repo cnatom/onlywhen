@@ -48,7 +48,7 @@ def build_demo_environment(
     mail = MemoryMailTransport()
 
     # Pre-seed an open loop so action buttons reference a real loop id
-    tmp_orch = Orchestrator(cfg, runner=FakeRunner([]), mail=mail, calendar=cal, notifiers=(), plugins=())
+    tmp_orch = Orchestrator(cfg, runner=FakeRunner([]), mail=mail, calendar=cal, plugins=())
     loop_id = tmp_orch.store.upsert_loop(
         {
             "owner": "me",
@@ -134,11 +134,10 @@ def build_demo_environment(
         runner=FakeRunner(handler=_demo_decide),
         mail=mail,
         calendar=cal,
-        notifiers=(),
         plugins=(),
     )
 
-    # Enqueue 3 demo events and run one cycle
+    # Enqueue 3 demo events as separate ticks so demo stays decoupled from plugin hooks
     orch.store.enqueue(
         "mail:demo-1",
         "mail",
@@ -154,19 +153,22 @@ def build_demo_environment(
         },
         now=now.timestamp(),
     )
+    orch.run_once(now=now, spawn_dream=False)
+
     orch.store.enqueue(
         "wechat:demo-2",
         "wechat",
         {"messages": [{"chat": "Team", "sender": "Mike", "content": "Haha anyone up for ramen at lunch?"}]},
         now=now.timestamp() + 1,
     )
+    orch.run_once(now=now, spawn_dream=False)
+
     orch.store.enqueue(
         "wechat:demo-3",
         "wechat",
         {"messages": [{"chat": "Ops Group", "sender": "David", "content": "Contract sign-off moved up to 17:00 today — need your confirmation."}]},
         now=now.timestamp() + 2,
     )
-
     orch.run_once(now=now, spawn_dream=False)
     return orch, mail
 

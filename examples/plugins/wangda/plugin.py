@@ -8,17 +8,18 @@ import json
 from pathlib import Path
 from typing import Any
 
-from tomcat.core.store import Store
 
-
-class WangdaPlugin:
+class Plugin:
     name = "wangda"
     deterministic_kinds = frozenset({"wangda"})
+    singleton_kinds = frozenset({"wangda"})
 
     def is_enabled(self, plugin_cfg: dict[str, Any]) -> bool:
         return bool(plugin_cfg.get("enabled", False) and plugin_cfg.get("state_dir"))
 
-    def collect(self, store: Store, now: dt.datetime, plugin_cfg: dict[str, Any]) -> int:
+    def collect(self, store: Any, now: dt.datetime, plugin_cfg: dict[str, Any]) -> int:
+        if not plugin_cfg.get("state_dir"):
+            return 0
         state_file = Path(str(plugin_cfg["state_dir"])).expanduser() / "status.json"
         if not state_file.is_file():
             return 0
@@ -26,11 +27,7 @@ class WangdaPlugin:
             data = json.loads(state_file.read_text(encoding="utf-8", errors="replace"))
         except Exception:
             return 0
-        ping_min = max(15, int(plugin_cfg.get("ping_min") or 60))
-        last_ts = float(store.get("wangda_last_notify", 0) or 0)
         status = str(data.get("status") or "")
-        if status not in ("stalled", "error", "done") and (now.timestamp() - last_ts) < ping_min * 60:
-            return 0
         if status not in ("stalled", "error", "done"):
             return 0
         event_id = f"wangda:{status}:{now.strftime('%Y%m%d%H')}"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from tomcat.config import Config
@@ -12,6 +12,10 @@ from tomcat.mail.transport import DeliveryUnknown
 from tomcat.outputs.base import OutputAdapter, OutputDelivery, OutputMessage, urgency_meets
 
 SWITCH_META_KEY = "output_switches"
+
+# Returns the outputs contributed by currently installed plugins (resolved on every call,
+# so installing / uninstalling a plugin takes effect without restarting the server).
+PluginOutputProvider = Callable[[], Sequence[OutputAdapter]]
 
 
 class OutputSwitchboard:
@@ -23,12 +27,23 @@ class OutputSwitchboard:
         store: Store,
         adapters: Sequence[OutputAdapter],
         *,
+        plugin_outputs: PluginOutputProvider | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         self.config = config
         self.store = store
-        self.adapters: dict[str, OutputAdapter] = {a.name: a for a in adapters}
+        self._core: dict[str, OutputAdapter] = {a.name: a for a in adapters}
+        self._plugin_outputs = plugin_outputs
         self.logger = logger
+
+    @property
+    def adapters(self) -> dict[str, OutputAdapter]:
+        """Core outputs followed by outputs of installed plugins (core names win on collision)."""
+        merged = dict(self._core)
+        if self._plugin_outputs is not None:
+            for adapter in self._plugin_outputs():
+                merged.setdefault(adapter.name, adapter)
+        return merged
 
     def _runtime_overrides(self) -> dict[str, bool]:
         raw = self.store.get(SWITCH_META_KEY)
@@ -47,7 +62,6 @@ class OutputSwitchboard:
         adapter = self.adapters.get(name)
         if adapter is None:
             return False
-        # Backward compatibility: if an output has default_enabled=True, require it to be configured
         return bool(adapter.default_enabled)
 
     def set_enabled(self, name: str, enabled: bool) -> dict[str, Any]:
@@ -60,7 +74,10 @@ class OutputSwitchboard:
         return self.describe_one(name)
 
     def describe_one(self, name: str) -> dict[str, Any]:
-        adapter = self.adapters[name]
+        return self._describe(self.adapters[name])
+
+    def _describe(self, adapter: OutputAdapter) -> dict[str, Any]:
+        name = adapter.name
         cfg_entry = self.config.outputs.get(name)
         min_urg = cfg_entry.min_urgency if cfg_entry else adapter.min_urgency
         return {
@@ -69,10 +86,33 @@ class OutputSwitchboard:
             "enabled": self.is_enabled(name),
             "configured": adapter.is_configured(),
             "min_urgency": min_urg,
+            "plugin": str(getattr(adapter, "plugin", "") or ""),
         }
 
     def list_outputs(self) -> list[dict[str, Any]]:
-        return [self.describe_one(name) for name in self.adapters]
+        return [self._describe(a) for a in self.adapters.values()]
+
+    def send_test(self, name: str, *, now_ts: float) -> str:
+        """Send a live test signal to one output, bypassing switches and urgency thresholds.
+
+        Raises ``KeyError`` for an unknown output and ``RuntimeError`` when it is not configured.
+        """
+        adapter = self.adapters.get(name)
+        if adapter is None:
+            raise KeyError(f"unknown output: {name}")
+        if not adapter.is_configured():
+            raise RuntimeError(f"output {name!r} is not configured")
+        text = "This is a live test signal from OnlyWhen."
+        msg = OutputMessage(
+            report_id=f"test-{int(now_ts)}",
+            subject="OnlyWhen Test Signal",
+            body_markdown=text,
+            html_body="<p>This is a live test signal from <strong>OnlyWhen</strong>.</p>",
+            text_body=text,
+            urgency="urgent",
+            timestamp=now_ts,
+        )
+        return adapter.send(msg)
 
     def dispatch(
         self,

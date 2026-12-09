@@ -11,9 +11,6 @@ from tomcat.agent.converse import ConversationEngine
 from tomcat.agent.dream import DreamCycle
 from tomcat.agent.judge import Judge
 from tomcat.agent.runner import ModelRunner
-from tomcat.channels.base import Notifier
-from tomcat.channels.telegram import TelegramNotifier
-from tomcat.channels.weixin import WeixinNotifier
 from tomcat.config import Config
 from tomcat.core.lock import ProcessLock
 from tomcat.core.store import Store
@@ -23,8 +20,9 @@ from tomcat.mail.actions import ActionTokenService
 from tomcat.mail.guard import guard_tick
 from tomcat.mail.transport import MailTransport, SMTPTransport
 from tomcat.outputs.switchboard import OutputSwitchboard
-from tomcat.plugins import discover_plugins
+from tomcat.plugins import active_plugins, discover_plugins, plugin_outputs
 from tomcat.plugins.base import CollectorPlugin
+from tomcat.plugins.hooks import PluginHooks
 from tomcat.runtime.dispatcher import Dispatcher, build_default_switchboard
 from tomcat.scheduling.calendar_caldav import CalDAVCalendarProvider, CalendarProvider, is_reminder_event
 from tomcat.scheduling.reminders import ReminderService
@@ -120,7 +118,6 @@ class Orchestrator:
         runner: ModelRunner | None = None,
         mail: MailTransport | None = None,
         calendar: CalendarProvider | None = None,
-        notifiers: Sequence[Notifier] | None = None,
         plugins: Sequence[CollectorPlugin] | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
@@ -144,17 +141,25 @@ class Orchestrator:
             else None
         )
         self.tokens = ActionTokenService(self.store, base_url=config.mail.actions_base_url)
-        self.plugins = list(discover_plugins() if plugins is None else plugins)
-        self.notifiers = list(
-            (TelegramNotifier(config.channels), WeixinNotifier(config.channels))
-            if notifiers is None
-            else notifiers
+        self.plugins = list(
+            discover_plugins(plugins_dir=config.paths.plugins_dir) if plugins is None else plugins
         )
+        self.hooks = PluginHooks(self.plugins)
         self.switchboard: OutputSwitchboard = build_default_switchboard(
-            config, self.store, self.mail, notifiers=self.notifiers, logger=self.logger
+            config,
+            self.store,
+            self.mail,
+            plugin_outputs=lambda: plugin_outputs(self.plugins, self.config, self.store),
+            logger=self.logger,
         )
         self.judge = Judge(
-            config, self.store, self.runner, self.timers, self.reminders, logger=self.logger
+            config,
+            self.store,
+            self.runner,
+            self.timers,
+            self.reminders,
+            hooks=self.hooks,
+            logger=self.logger,
         )
         self.dispatcher = Dispatcher(
             config,
@@ -162,8 +167,7 @@ class Orchestrator:
             self.judge,
             self.mail,
             self.tokens,
-            notifiers=self.notifiers,
-            plugins=self.plugins,
+            hooks=self.hooks,
             switchboard=self.switchboard,
             logger=self.logger,
         )
@@ -210,7 +214,7 @@ class Orchestrator:
             plugin_added = 0
             input_overrides = self.store.get("input_switches")
             input_map = input_overrides if isinstance(input_overrides, dict) else {}
-            for plugin in self.plugins:
+            for plugin in active_plugins(self.plugins, self.store):
                 p_cfg = self.config.plugins.get(plugin.name, {})
                 if plugin.name in input_map:
                     if not bool(input_map[plugin.name]):

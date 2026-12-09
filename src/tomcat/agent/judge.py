@@ -19,7 +19,6 @@ from typing import Any
 from tomcat.agent.prompts import (
     HTML_MAIL_RULES,
     JUDGE_RULES,
-    build_cert_prompt,
     build_digest_prompt,
     build_nap_prompt,
     build_proactive_prompt,
@@ -27,11 +26,12 @@ from tomcat.agent.prompts import (
 from tomcat.agent.runner import ModelRunner
 from tomcat.config import Config
 from tomcat.core.store import Store
+from tomcat.plugins.hooks import PluginHooks
 from tomcat.scheduling.calendar_caldav import is_reminder_event
 from tomcat.scheduling.reminders import ReminderService
 from tomcat.scheduling.timers import TimerService
 
-MUST_KINDS = frozenset({"mail", "nightly", "nap", "cert"})
+MUST_KINDS = frozenset({"mail", "nightly", "nap"})
 MAX_TOOL_ROUNDS = 3
 MAX_ACTIONS = 5
 ALLOWED_ACTIONS = (
@@ -47,9 +47,10 @@ ALLOWED_ACTIONS = (
 SUBJECT_LINE_RE = re.compile(r"^\s*(?:主题|标题|subject)\s*[:：]\s*(.+?)\s*$", re.I)
 
 
-def must_speak(events: list[dict[str, Any]]) -> bool:
+def must_speak(events: list[dict[str, Any]], extra_kinds: frozenset[str] = frozenset()) -> bool:
+    """True when ``events`` must reach the user; ``extra_kinds`` come from ``PluginHooks``."""
     for event in events:
-        if event["kind"] in MUST_KINDS:
+        if event["kind"] in MUST_KINDS or event["kind"] in extra_kinds:
             return True
         if event["kind"] == "upcoming" and is_reminder_event(event["data"]):
             return True
@@ -81,7 +82,13 @@ def event_digest_for_prompt(
     return slim
 
 
-def derive_subject(events: list[dict[str, Any]], body: str = "", bot_name: str = "汤姆猫") -> str:
+def derive_subject(
+    events: list[dict[str, Any]],
+    body: str = "",
+    bot_name: str = "汤姆猫",
+    *,
+    hooks: PluginHooks | None = None,
+) -> str:
     mails = [i for e in events if e["kind"] == "mail" for i in e["data"].get("items", [])]
     if mails:
         if len(mails) == 1:
@@ -91,13 +98,9 @@ def derive_subject(events: list[dict[str, Any]], body: str = "", bot_name: str =
         return "晚间小结"
     if any(e["kind"] == "nap" for e in events):
         return "午休后"
-    if any(e["kind"] == "cert" for e in events):
-        payload = next(e["data"] for e in events if e["kind"] == "cert")
-        active = payload.get("active") or []
-        if active:
-            return ("今晚复习：" + active[0]["name"])[:48]
-        nxt = payload.get("next_exam") or {}
-        return f"距考试 {nxt.get('days_left', '')} 天"[:48]
+    plugin_subject = hooks.subject(events) if hooks is not None else None
+    if plugin_subject:
+        return plugin_subject[:48]
     for event in events:
         if event["kind"] == "upcoming":
             summary = event["data"].get("summary") or "日程"
@@ -139,6 +142,7 @@ class Judge:
         timers: TimerService,
         reminders: ReminderService | None = None,
         *,
+        hooks: PluginHooks | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
         self.config = config
@@ -146,6 +150,7 @@ class Judge:
         self.runner = runner
         self.timers = timers
         self.reminders = reminders
+        self.hooks = hooks if hooks is not None else PluginHooks()
         self.logger = logger
 
     def _iso(self, ts: float) -> str:
@@ -166,18 +171,7 @@ class Judge:
             return build_digest_prompt(p)
         if "nap" in kinds:
             return build_nap_prompt(p)
-        if "cert" in kinds:
-            return build_cert_prompt(p)
-        from tomcat.plugins import discover_plugins
-
-        for plug in discover_plugins(plugins_dir=self.config.paths.plugins_dir):
-            if plug.name in kinds:
-                hint_fn = getattr(plug, "judge_prompt_hint", None)
-                if callable(hint_fn):
-                    hint = hint_fn(p)
-                    if hint:
-                        return str(hint)
-        return build_proactive_prompt(p)
+        return self.hooks.prompt_hint(kinds, p) or build_proactive_prompt(p)
 
     def _system_prompt(self, events: list[dict[str, Any]]) -> str:
         kinds = {e["kind"] for e in events}
@@ -233,7 +227,7 @@ class Judge:
             "last_decisions": decisions,
             "timers": self.timers.list(status="active", limit=20),
             "guardrails": {
-                "must_speak": must_speak(events),
+                "must_speak": must_speak(events, self.hooks.must_speak_kinds),
                 "allowed_actions": list(ALLOWED_ACTIONS),
             },
             "profile": {"name": self.config.persona.bot_name},
@@ -338,7 +332,7 @@ class Judge:
             html = ""
         reason = str(data.get("reason") or "").strip()[:500]
         if not subject:
-            subject = derive_subject(events, html, self.config.persona.bot_name)
+            subject = derive_subject(events, html, self.config.persona.bot_name, hooks=self.hooks)
         return {
             "decision": decision,
             "reason": reason,
@@ -450,7 +444,7 @@ class Judge:
     def _fallback_compose(self, events: list[dict[str, Any]], why: str) -> str:
         if self.logger:
             self.logger.warning("judge_fallback reason=%s", why)
-        subject = derive_subject(events, "", self.config.persona.bot_name)
+        subject = derive_subject(events, "", self.config.persona.bot_name, hooks=self.hooks)
         prompt = (
             self._base_prompt({e["kind"] for e in events})
             + "\n\n第一行输出「主题：……」，空一行后输出正文 HTML。\n\n"
@@ -529,7 +523,7 @@ class Judge:
             return self._fallback_compose(events, "normalize")
 
         results = self._execute_actions(envelope["actions"], ref)
-        if must_speak(events) and (envelope["decision"] == "silent" or not envelope["html"]):
+        if must_speak(events, self.hooks.must_speak_kinds) and (envelope["decision"] == "silent" or not envelope["html"]):
             logged = dict(envelope)
             logged["decision"] = "forced_speak"
             self._log_decision(
@@ -558,7 +552,7 @@ class Judge:
             "error": error,
             "tool_rounds": rounds,
             "elapsed_ms": int((time.monotonic() - started) * 1000),
-            "must_speak": must_speak(events),
+            "must_speak": must_speak(events, self.hooks.must_speak_kinds),
         }
         if envelope_raw is not None:
             try:

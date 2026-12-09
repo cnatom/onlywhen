@@ -240,21 +240,12 @@ class ServerContext:
                             inferred.add(str(pname))
                 return inferred
 
-        raw_inst = self.store.get("installed_plugins")
-        if raw_inst is None:
-            inferred_local: set[str] = set()
-            wx_accts = self.store.get("wechat_accounts")
-            if isinstance(wx_accts, dict) and len(wx_accts) > 0:
-                inferred_local.add("wechat")
-            return inferred_local
         return get_installed_plugin_ids(self.store)
 
     def is_plugin_installed(self, plugin_id: str) -> bool:
-        from tomcat.plugins import OPTIONAL_CHANNEL_PLUGINS, PRIVATE_SCHEDULER_PLUGINS
+        from tomcat.plugins import is_plugin_active
 
-        if plugin_id in OPTIONAL_CHANNEL_PLUGINS or plugin_id in PRIVATE_SCHEDULER_PLUGINS:
-            return plugin_id in self.installed_plugin_ids()
-        return True
+        return is_plugin_active(plugin_id, self.installed_plugin_ids())
 
     def find_plugin(self, plugin_id: str, *, require_installed: bool = True) -> Any | None:
         if require_installed and not self.is_plugin_installed(plugin_id):

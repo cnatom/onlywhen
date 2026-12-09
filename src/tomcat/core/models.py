@@ -7,10 +7,9 @@ from typing import Any
 
 SENT_FOLLOWUP_SOURCE = "sent_followup"
 
-# Event kinds that are never merged into a multi-event report.
-SINGLETON_EVENT_KINDS = frozenset(
-    {"mail", "wangda", "github_trending", "wechat", "weekly", "timer"}
-)
+# Core event kinds that are never merged into a multi-event report.
+# Plugins add their own via ``singleton_kinds`` (see ``tomcat.plugins.hooks``).
+SINGLETON_EVENT_KINDS = frozenset({"mail", "weekly", "timer"})
 
 
 @dataclass
@@ -28,8 +27,7 @@ class Report:
     body: str | None = None
     subject: str | None = None
     email_receipt: str | None = None
-    telegram_receipt: str | None = None
-    weixin_receipt: str | None = None
+    receipts: dict[str, str] = field(default_factory=dict)
     done: int = 0
     attempts: int = 0
     retry_at: float = 0.0

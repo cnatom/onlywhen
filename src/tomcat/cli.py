@@ -123,11 +123,11 @@ def build_parser() -> argparse.ArgumentParser:
     o_sub = p_out.add_subparsers(dest="output_cmd", required=True)
     o_sub.add_parser("list", help="List all output surfaces and their independent switch states")
     o_en = o_sub.add_parser("enable", help="Turn an output surface ON")
-    o_en.add_argument("name", help="Output name (html, email, telegram, weixin, webhook)")
+    o_en.add_argument("name", help="Output name (see `owhen output list`)")
     o_dis = o_sub.add_parser("disable", help="Turn an output surface OFF")
-    o_dis.add_argument("name", help="Output name (html, email, telegram, weixin, webhook)")
+    o_dis.add_argument("name", help="Output name (see `owhen output list`)")
     o_test = o_sub.add_parser("test", help="Send a test signal through a specific output surface")
-    o_test.add_argument("name", help="Output name (html, email, telegram, weixin, webhook)")
+    o_test.add_argument("name", help="Output name (see `owhen output list`)")
 
     p_svc = sub.add_parser("service", help="Install, inspect, or remove OS background services")
     s_sub = p_svc.add_subparsers(dest="service_cmd", required=True)
@@ -185,16 +185,10 @@ def _try_dispatch_dynamic_plugin_cli(argv_list: list[str]) -> int | None:
             rest = argv_list[idx + 2 :]
             cfg = load_config(cfg_arg, home=home_arg)
             from tomcat.core.store import Store
-            from tomcat.plugins import (
-                OPTIONAL_CHANNEL_PLUGINS,
-                PRIVATE_SCHEDULER_PLUGINS,
-                discover_plugins,
-                get_installed_plugin_ids,
-            )
+            from tomcat.plugins import discover_plugins, get_installed_plugin_ids, is_plugin_active
 
             store = Store(cfg.paths.db_path)
-            installed = get_installed_plugin_ids(store)
-            if (pid in OPTIONAL_CHANNEL_PLUGINS or pid in PRIVATE_SCHEDULER_PLUGINS) and pid not in installed:
+            if not is_plugin_active(pid, get_installed_plugin_ids(store)):
                 _dump({"ok": False, "error": f"插件「{pid}」尚未安装，请先运行 owhen plugin install {pid}"})
                 return 1
             plug = next(
@@ -375,32 +369,16 @@ def _cmd_output(args: argparse.Namespace, cfg: Config, orch: Orchestrator) -> in
             _dump({"ok": False, "error": str(exc)})
             return 1
     if args.output_cmd == "test":
-        from tomcat.outputs.base import OutputMessage
-
-        adapter = orch.switchboard.adapters.get(args.name)
-        if adapter is None:
-            _dump({"ok": False, "error": f"Unknown output: {args.name}"})
-            return 1
-        if not adapter.is_configured():
-            _dump({"ok": False, "error": f"Output {args.name!r} is not configured"})
-            return 1
-        now_ts = dt.datetime.now(cfg.tz).timestamp()
-        msg = OutputMessage(
-            report_id=f"test-{int(now_ts)}",
-            subject="OnlyWhen Test Signal",
-            body_markdown="This is a live test signal from OnlyWhen.",
-            html_body="<p>This is a live test signal from <strong>OnlyWhen</strong>.</p>",
-            text_body="This is a live test signal from OnlyWhen.",
-            urgency="urgent",
-            timestamp=now_ts,
-        )
         try:
-            receipt = adapter.send(msg)
-            _dump({"ok": True, "output": args.name, "receipt": receipt})
-            return 0
+            receipt = orch.switchboard.send_test(args.name, now_ts=dt.datetime.now(cfg.tz).timestamp())
+        except (KeyError, RuntimeError) as exc:
+            _dump({"ok": False, "error": str(exc).strip("'")})
+            return 1
         except Exception as exc:
             _dump({"ok": False, "output": args.name, "error": f"{type(exc).__name__}: {exc}"})
             return 1
+        _dump({"ok": True, "output": args.name, "receipt": receipt})
+        return 0
     return 1
 
 
@@ -467,12 +445,7 @@ def _cmd_action_server(args: argparse.Namespace, cfg: Config, orch: Orchestrator
 
 
 def _cmd_plugin(args: argparse.Namespace, cfg: Config, orch: Orchestrator) -> int:
-    from tomcat.plugins import (
-        OPTIONAL_CHANNEL_PLUGINS,
-        PRIVATE_SCHEDULER_PLUGINS,
-        discover_plugins,
-        get_installed_plugin_ids,
-    )
+    from tomcat.plugins import discover_plugins, get_installed_plugin_ids, is_plugin_active
     from tomcat.plugins.catalog import install_marketplace_plugin, uninstall_marketplace_plugin
     from tomcat.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
 
@@ -490,7 +463,7 @@ def _cmd_plugin(args: argparse.Namespace, cfg: Config, orch: Orchestrator) -> in
             },
         ]
         for p in discover_plugins(plugins_dir=cfg.paths.plugins_dir):
-            if (p.name in OPTIONAL_CHANNEL_PLUGINS or p.name in PRIVATE_SCHEDULER_PLUGINS) and p.name not in installed_ids:
+            if not is_plugin_active(p.name, installed_ids):
                 continue
             items.append(
                 {
@@ -560,7 +533,7 @@ def _cmd_doctor(args: argparse.Namespace, cfg: Config, orch: Orchestrator) -> in
         runner=orch.runner,
         calendar=orch.calendar,
         plugins=orch.plugins,
-        notifiers=orch.notifiers,
+        outputs=orch.switchboard.list_outputs(),
         verify=args.verify,
     )
     if args.send_welcome:

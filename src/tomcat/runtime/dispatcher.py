@@ -4,24 +4,22 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections.abc import Sequence
-from typing import Any
 
 from tomcat.agent.judge import Judge, derive_subject, must_speak
-from tomcat.channels.base import Notifier
 from tomcat.config import Config
+from tomcat.core.models import SINGLETON_EVENT_KINDS
 from tomcat.core.store import Store
 from tomcat.mail.actions import ActionTokenService, inject_buttons, parse_actions
 from tomcat.mail.render import email_html, html_to_text, split_subject
 from tomcat.mail.transport import MailTransport
 from tomcat.outputs.base import OutputAdapter, OutputMessage
-from tomcat.outputs.channels_out import NotifierOutput
 from tomcat.outputs.email_out import EmailOutput
 from tomcat.outputs.html_feed import HtmlFeedOutput
 from tomcat.outputs.pet_out import PetOutput
-from tomcat.outputs.switchboard import OutputSwitchboard
+from tomcat.outputs.switchboard import OutputSwitchboard, PluginOutputProvider
+from tomcat.outputs.telegram import TelegramOutput
 from tomcat.outputs.webhook import WebhookOutput
-from tomcat.plugins.base import CollectorPlugin
+from tomcat.plugins.hooks import PluginHooks
 
 AMBIGUOUS_PARK_SEC = 7 * 86400
 RETRY_BACKOFF_SEC = 300
@@ -32,13 +30,14 @@ def build_default_switchboard(
     store: Store,
     mail: MailTransport,
     *,
-    notifiers: Sequence[Notifier] = (),
+    plugin_outputs: PluginOutputProvider | None = None,
     logger: logging.Logger | None = None,
 ) -> OutputSwitchboard:
-    """Assemble the default set of independently switchable OutputAdapters."""
+    """Assemble the core switchable outputs; installed plugins contribute more via ``plugin_outputs``."""
     html_cfg = config.outputs.get("html")
     pet_cfg = config.outputs.get("pet")
     email_cfg = config.outputs.get("email")
+    tg_cfg = config.outputs.get("telegram")
     wh_cfg = config.outputs.get("webhook")
 
     adapters: list[OutputAdapter] = [
@@ -56,23 +55,17 @@ def build_default_switchboard(
             config.mail,
             min_urgency=email_cfg.min_urgency if email_cfg else "normal",
         ),
-    ]
-    for notifier in notifiers:
-        n_cfg = config.outputs.get(notifier.name)
-        adapters.append(
-            NotifierOutput(
-                notifier,
-                min_urgency=n_cfg.min_urgency if n_cfg else "normal",
-            )
-        )
-    adapters.append(
+        TelegramOutput(
+            config.channels,
+            min_urgency=tg_cfg.min_urgency if tg_cfg else "normal",
+        ),
         WebhookOutput(
             url=wh_cfg.url if wh_cfg else "",
             headers=wh_cfg.headers if wh_cfg else None,
             min_urgency=wh_cfg.min_urgency if wh_cfg else "normal",
-        )
-    )
-    return OutputSwitchboard(config, store, adapters, logger=logger)
+        ),
+    ]
+    return OutputSwitchboard(config, store, adapters, plugin_outputs=plugin_outputs, logger=logger)
 
 
 class Dispatcher:
@@ -84,8 +77,7 @@ class Dispatcher:
         mail: MailTransport,
         tokens: ActionTokenService,
         *,
-        notifiers: Sequence[Notifier] = (),
-        plugins: Sequence[CollectorPlugin] = (),
+        hooks: PluginHooks | None = None,
         switchboard: OutputSwitchboard | None = None,
         logger: logging.Logger | None = None,
     ) -> None:
@@ -94,27 +86,16 @@ class Dispatcher:
         self.judge = judge
         self.mail = mail
         self.tokens = tokens
-        self.notifiers = list(notifiers)
-        self.plugins = list(plugins)
+        self.hooks = hooks if hooks is not None else PluginHooks()
+        self.singleton_kinds = SINGLETON_EVENT_KINDS | self.hooks.singleton_kinds
         self.logger = logger
-        self.switchboard = switchboard or build_default_switchboard(
-            config, store, mail, notifiers=self.notifiers, logger=logger
-        )
-
-    def _try_deterministic(self, events: list[dict[str, Any]]) -> tuple[str, str] | None:
-        kinds = {e["kind"] for e in events}
-        for plugin in self.plugins:
-            if kinds & plugin.deterministic_kinds:
-                rendered = plugin.render(events)
-                if rendered is not None:
-                    return rendered
-        return None
+        self.switchboard = switchboard or build_default_switchboard(config, store, mail, logger=logger)
 
     def dispatch_one(self, *, now: dt.datetime | None = None) -> tuple[bool, bool]:
         """Process one pending report.  Returns ``(had_work, delivered_message)``."""
         ref = now or dt.datetime.now(self.config.tz)
         ts = ref.timestamp()
-        report, events = self.store.next_report(now=ts)
+        report, events = self.store.next_report(now=ts, singleton_kinds=self.singleton_kinds)
         if not report or not events:
             return False, False
 
@@ -123,7 +104,7 @@ class Dispatcher:
         body = report.get("body") or ""
 
         if not body:
-            det = self._try_deterministic(events)
+            det = self.hooks.render(events)
             if det is not None:
                 subject, body = det
             else:
@@ -132,12 +113,15 @@ class Dispatcher:
                     self.store.update_report(rep_id, body="[SILENT]", done=1)
                     return True, False
                 parsed_subj, parsed_body = split_subject(raw)
-                subject = parsed_subj or derive_subject(events, parsed_body, self.config.persona.bot_name)
+                subject = parsed_subj or derive_subject(
+                    events, parsed_body, self.config.persona.bot_name, hooks=self.hooks
+                )
                 body = parsed_body
             self.store.update_report(rep_id, subject=subject, body=body)
 
         clean_body, actions = parse_actions(body)
-        if not must_speak(events) and len(actions) < 3:
+        speak = must_speak(events, self.hooks.must_speak_kinds)
+        if not speak and len(actions) < 3:
             latest = self.store.recent_decisions(1)
             if latest and latest[0].get("id"):
                 actions.append(
@@ -152,7 +136,7 @@ class Dispatcher:
         final_html = inject_buttons(doc_html, btn_html)
         plain_text = html_to_text(doc_html) + (f"\n\n{btn_plain}" if btn_plain else "")
 
-        urgency = "urgent" if must_speak(events) else "normal"
+        urgency = "urgent" if speak else "normal"
         msg = OutputMessage(
             report_id=rep_id,
             subject=subject,
@@ -165,13 +149,10 @@ class Dispatcher:
             actions=actions,
         )
 
-        already_sent: set[str] = set()
+        # Never re-deliver to an output that already succeeded on a previous (retried) attempt.
+        already_sent = set(report.get("receipts") or {})
         if report.get("email_receipt"):
             already_sent.add("email")
-        if report.get("telegram_receipt"):
-            already_sent.add("telegram")
-        if report.get("weixin_receipt"):
-            already_sent.add("weixin")
 
         deliveries = self.switchboard.dispatch(msg, already_sent=already_sent)
 
@@ -184,10 +165,8 @@ class Dispatcher:
                 delivered_outputs.append((res.output_name, res.receipt))
                 if res.output_name == "email":
                     self.store.update_report(rep_id, email_receipt=res.receipt)
-                elif res.output_name == "telegram":
-                    self.store.update_report(rep_id, telegram_receipt=res.receipt)
-                elif res.output_name == "weixin":
-                    self.store.update_report(rep_id, weixin_receipt=res.receipt)
+                else:
+                    self.store.add_report_receipt(rep_id, res.output_name, res.receipt)
             elif not res.delivered and res.output_name == "email" and res.error:
                 if res.ambiguous:
                     email_ambiguous = True

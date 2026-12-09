@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "wangda",
+  "name": "网大课程进度",
+  "version": "1.0.0",
+  "min_onlywhen_version": "0.3.0",
+  "description": "读取本地刷课脚本的 status.json，课程卡住、出错或完成时提醒",
+  "author": "cnatom",
+  "homepage": "https://github.com/cnatom/onlywhen/tree/main/examples/plugins/wangda",
+  "capabilities": [
+    "input"
+  ],
+  "permissions": [
+    "storage.plugin"
+  ],
+  "entry": "plugin.py:Plugin"
+}

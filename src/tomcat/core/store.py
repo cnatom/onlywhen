@@ -25,7 +25,7 @@ from typing import Any
 
 from tomcat.core.models import SENT_FOLLOWUP_SOURCE, SINGLETON_EVENT_KINDS
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS events (
@@ -40,8 +40,7 @@ CREATE TABLE IF NOT EXISTS reports (
     body TEXT,
     subject TEXT,
     email_receipt TEXT,
-    telegram_receipt TEXT,
-    weixin_receipt TEXT,
+    receipts TEXT NOT NULL DEFAULT '{}',
     done INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0,
     retry_at REAL NOT NULL DEFAULT 0,
@@ -141,13 +140,20 @@ _REPORT_FIELDS = frozenset(
         "body",
         "subject",
         "email_receipt",
-        "telegram_receipt",
-        "weixin_receipt",
+        "receipts",
         "done",
         "attempts",
         "retry_at",
     }
 )
+
+
+def _loads_receipts(raw: Any) -> dict[str, str]:
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return {}
+    return {str(k): str(v) for k, v in parsed.items()} if isinstance(parsed, dict) else {}
 
 
 class Store:
@@ -163,8 +169,7 @@ class Store:
             db.executescript(SCHEMA_SQL)
             # Forward-compatible column migrations for existing DBs
             rep_cols = {r["name"] for r in db.execute("PRAGMA table_info(reports)")}
-            if "weixin_receipt" not in rep_cols:
-                db.execute("ALTER TABLE reports ADD COLUMN weixin_receipt TEXT")
+            self._migrate_report_receipts(db, rep_cols)
             if "subject" not in rep_cols:
                 db.execute("ALTER TABLE reports ADD COLUMN subject TEXT")
             if "created" not in rep_cols:
@@ -180,6 +185,25 @@ class Store:
             cur_ver = int(db.execute("PRAGMA user_version").fetchone()[0])
             if cur_ver < SCHEMA_VERSION:
                 db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    @staticmethod
+    def _migrate_report_receipts(db: sqlite3.Connection, rep_cols: set[str]) -> None:
+        """v1 -> v2: fold per-channel receipt columns into the generic ``receipts`` JSON map."""
+        if "receipts" not in rep_cols:
+            db.execute("ALTER TABLE reports ADD COLUMN receipts TEXT NOT NULL DEFAULT '{}'")
+        legacy = [c for c in ("telegram_receipt", "weixin_receipt") if c in rep_cols]
+        if not legacy:
+            return
+        rows = db.execute(f"SELECT id, {', '.join(legacy)} FROM reports").fetchall()
+        for row in rows:
+            receipts = {col.removesuffix("_receipt"): row[col] for col in legacy if row[col]}
+            if receipts:
+                db.execute(
+                    "UPDATE reports SET receipts=? WHERE id=?",
+                    (json.dumps(receipts, ensure_ascii=False), row["id"]),
+                )
+        for col in legacy:
+            db.execute(f"ALTER TABLE reports DROP COLUMN {col}")
 
     def schema_version(self) -> int:
         with self.connect() as db:
@@ -259,7 +283,12 @@ class Store:
         with self.connect() as db:
             db.execute("UPDATE events SET report_id=? WHERE id=?", (marker, event_id))
 
-    def next_report(self, *, now: float | None = None) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    def next_report(
+        self,
+        *,
+        now: float | None = None,
+        singleton_kinds: frozenset[str] = SINGLETON_EVENT_KINDS,
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         ts = time.time() if now is None else now
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -274,7 +303,7 @@ class Store:
                 ).fetchall()
                 if not events:
                     return None, []
-                if events[0]["kind"] in SINGLETON_EVENT_KINDS:
+                if events[0]["kind"] in singleton_kinds:
                     events = events[:1]
                 key = hashlib.sha256("\n".join(e["id"] for e in events).encode()).hexdigest()[:24]
                 if db.execute("SELECT 1 FROM reports WHERE id=?", (key,)).fetchone():
@@ -289,14 +318,32 @@ class Store:
                 "SELECT * FROM events WHERE report_id=? ORDER BY created",
                 (report["id"],),
             ).fetchall()
+        report_dict = dict(report)
+        report_dict["receipts"] = _loads_receipts(report_dict.get("receipts"))
         return (
-            dict(report),
+            report_dict,
             [{"id": e["id"], "kind": e["kind"], "data": json.loads(e["payload"])} for e in ev_rows],
         )
+
+    def add_report_receipt(self, key: str, output_name: str, receipt: str) -> None:
+        """Record one output's delivery receipt on a report (atomic read-modify-write)."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT receipts FROM reports WHERE id=?", (key,)).fetchone()
+            if row is None:
+                return
+            receipts = _loads_receipts(row["receipts"])
+            receipts[output_name] = receipt
+            db.execute(
+                "UPDATE reports SET receipts=? WHERE id=?",
+                (json.dumps(receipts, ensure_ascii=False), key),
+            )
 
     def update_report(self, key: str, **values: Any) -> None:
         if not values or not values.keys() <= _REPORT_FIELDS:
             raise ValueError(f"invalid report fields: {set(values) - _REPORT_FIELDS}")
+        if isinstance(values.get("receipts"), dict):
+            values["receipts"] = json.dumps(values["receipts"], ensure_ascii=False)
         cols = ",".join(f"{k}=?" for k in values)
         with self.connect() as db:
             db.execute(f"UPDATE reports SET {cols} WHERE id=?", (*values.values(), key))

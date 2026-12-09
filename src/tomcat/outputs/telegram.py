@@ -1,4 +1,4 @@
-"""Telegram Bot API mirror adapter (zero external dependencies)."""
+"""Telegram Bot API output (zero external dependencies)."""
 
 from __future__ import annotations
 
@@ -8,22 +8,31 @@ from typing import Any
 
 from tomcat.config import ChannelsConfig
 from tomcat.mail.render import plain_for_chat
+from tomcat.outputs.base import OutputMessage
 
 
-class TelegramNotifier:
+class TelegramOutput:
+    """Sends the plain-text body of a signal to one Telegram chat (optionally a forum thread)."""
+
     name = "telegram"
+    label = "Telegram"
+    default_enabled = True  # Active only when configured AND the switch is ON
 
-    def __init__(self, config: ChannelsConfig) -> None:
+    def __init__(self, config: ChannelsConfig, *, min_urgency: str = "normal") -> None:
         self.config = config
+        self.min_urgency = min_urgency
 
     def is_configured(self) -> bool:
         return bool(self.config.telegram_token and self.config.telegram_chat)
 
-    def send(self, subject: str, text: str) -> str:
+    def send(self, msg: OutputMessage) -> str:
         if not self.is_configured():
-            raise RuntimeError("Telegram notifier is not configured")
+            raise RuntimeError("Telegram output is not configured")
         url = f"https://api.telegram.org/bot{self.config.telegram_token}/sendMessage"
-        body_text = f"【{subject}】\n{plain_for_chat(text, limit=3400)}" if subject else plain_for_chat(text, limit=3500)
+        if msg.subject:
+            body_text = f"【{msg.subject}】\n{plain_for_chat(msg.text_body, limit=3400)}"
+        else:
+            body_text = plain_for_chat(msg.text_body, limit=3500)
         payload: dict[str, Any] = {
             "chat_id": self.config.telegram_chat,
             "text": body_text,
@@ -32,11 +41,10 @@ class TelegramNotifier:
         if self.config.telegram_thread:
             payload["message_thread_id"] = self.config.telegram_thread
 
+        proxy = self.config.telegram_proxy
         opener = (
-            urllib.request.build_opener(
-                urllib.request.ProxyHandler({"https": self.config.telegram_proxy, "http": self.config.telegram_proxy})
-            )
-            if self.config.telegram_proxy
+            urllib.request.build_opener(urllib.request.ProxyHandler({"https": proxy, "http": proxy}))
+            if proxy
             else urllib.request.build_opener()
         )
         req = urllib.request.Request(

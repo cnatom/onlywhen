@@ -70,7 +70,7 @@ def test_feedback_button_injected_on_non_must_speak_and_fed_to_dream(tmp_path: P
             )
         ]
     )
-    orch = Orchestrator(cfg, runner=runner, mail=mail, notifiers=(), plugins=())
+    orch = Orchestrator(cfg, runner=runner, mail=mail, plugins=())
     orch.store.enqueue("wechat:100", "wechat", {"messages": [{"sender": "A", "content": "周五约饭"}]}, now=now.timestamp())
 
     res = orch.run_once(now=now, spawn_dream=False)

@@ -49,6 +49,7 @@ def parse_github_trending(page_html: str, top_n: int = 10) -> list[dict[str, Any
 class GitHubTrendingPlugin:
     name = "github_trending"
     deterministic_kinds = frozenset({"github_trending"})
+    singleton_kinds = frozenset({"github_trending"})
 
     def is_enabled(self, plugin_cfg: dict[str, Any]) -> bool:
         return bool(plugin_cfg.get("enabled", False))

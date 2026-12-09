@@ -56,12 +56,11 @@ def register(router: Router, ctx: ServerContext) -> None:
 
         outs = ctx.switchboard.list_outputs() if ctx.switchboard is not None else []
         if isinstance(remote_ch, dict):
-            rem_email_ok = bool((remote_ch.get("email") or {}).get("configured"))
-            rem_wx_ok = bool((remote_ch.get("wechat") or {}).get("configured"))
+            # Mirror the remote device's readiness: an output owned by a channel (core email or a
+            # plugin such as wechat) counts as configured when that channel is configured remotely.
             for o in outs:
-                if o.get("name") == "email" and rem_email_ok:
-                    o["configured"] = True
-                if o.get("name") == "weixin" and rem_wx_ok:
+                owner = str(o.get("plugin") or o.get("name") or "")
+                if bool((remote_ch.get(owner) or {}).get("configured")):
                     o["configured"] = True
 
         in_ov = ctx.store.get("input_switches")
@@ -247,31 +246,18 @@ def register(router: Router, ctx: ServerContext) -> None:
 
     @router.post("/api/outputs/test")
     def post_output_test(req: Request) -> None:
-        from tomcat.outputs.base import OutputMessage
-
         if ctx.switchboard is None:
             req.send_json(400, {"ok": False, "error": "switchboard not configured"})
             return
-        body = req.read_json()
-        name = str(body.get("name") or "")
-        adapter = ctx.switchboard.adapters.get(name)
-        if adapter is None:
+        name = str(req.read_json().get("name") or "")
+        try:
+            receipt = ctx.switchboard.send_test(name, now_ts=dt.datetime.now(ctx.tz).timestamp())
+        except KeyError:
             req.send_json(404, {"ok": False, "error": f"unknown output: {name}"})
             return
-        if not adapter.is_configured():
-            req.send_json(400, {"ok": False, "error": f"output {name!r} is not configured"})
+        except RuntimeError as exc:
+            req.send_json(400, {"ok": False, "error": str(exc)})
             return
-        now_ts = dt.datetime.now(ctx.tz).timestamp()
-        msg = OutputMessage(
-            report_id=f"test-{int(now_ts)}",
-            subject="OnlyWhen Test Signal",
-            body_markdown="This is a live test signal from OnlyWhen.",
-            html_body="<p>This is a live test signal from <strong>OnlyWhen</strong>.</p>",
-            text_body="This is a live test signal from OnlyWhen.",
-            urgency="urgent",
-            timestamp=now_ts,
-        )
-        receipt = adapter.send(msg)
         req.send_json(200, {"ok": True, "output": name, "receipt": receipt})
 
     @router.post("/api/inputs/toggle")
