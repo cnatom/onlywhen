@@ -150,6 +150,35 @@ class CodexHarness:
         path = find_best_cli_binary("codex")[0] if self.binary == "codex" else shutil.which(self.binary)
         if not path:
             raise HarnessError("Codex CLI not found on PATH")
+        target_model = model or self.model
+        prompt = combine_prompt(system_prompt, user_text)
+
+        # Fast path: use persistent `codex app-server` for real token-level streaming (~1-2s warm)
+        # when running text turns (images fall back to `codex exec -i ...`).
+        if not images and os.environ.get("ONLYWHEN_CODEX_DISABLE_APP_SERVER") != "1":
+            effort = ""
+            for idx, arg in enumerate(self.extra_args):
+                if arg == "-c" and idx + 1 < len(self.extra_args):
+                    val = self.extra_args[idx + 1]
+                    if "model_reasoning_effort" in val and "=" in val:
+                        effort = val.split("=", 1)[1].strip().strip('"').strip("'")
+            try:
+                from tomcat.harness.codex_app_server import get_codex_app_server
+
+                return get_codex_app_server(path).run_turn(
+                    prompt,
+                    model=target_model,
+                    sandbox=self.sandbox,
+                    effort=effort,
+                    timeout=max(15, int(budget)),
+                    on_delta=on_delta,
+                )
+            except Exception as app_exc:
+                # If the persistent server timed out, surface immediately rather than hanging again.
+                if "timed out" in str(app_exc).lower():
+                    raise
+                # Otherwise gracefully fall back to one-shot `codex exec` for older Codex CLIs.
+
         cmd: list[str] = [
             path,
             "exec",
@@ -163,7 +192,6 @@ class CodexHarness:
             cmd.append("--ephemeral")
         if "--ignore-user-config" in opt_flags:
             cmd.append("--ignore-user-config")
-        target_model = model or self.model
         if target_model:
             cmd.extend(["-m", target_model])
         for img in images or []:
@@ -171,7 +199,6 @@ class CodexHarness:
         cmd.extend(self.extra_args)
         cmd.append("-")
 
-        prompt = combine_prompt(system_prompt, user_text)
         try:
             rc, stdout, stderr = run_streaming_cli(
                 cmd,

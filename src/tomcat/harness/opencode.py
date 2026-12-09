@@ -139,17 +139,34 @@ class OpenCodeHarness:
         path, _ = resolve_cli_binary(self.binary, "opencode")
         if not path:
             raise HarnessError("OpenCode CLI not found on PATH")
+        target_model = model or self.model
+        prompt = combine_prompt(system_prompt, user_text)
+
+        # Fast path: persistent `opencode serve` v2 HTTP + SSE streaming (mirrors T3 Code)
+        if not images and os.environ.get("ONLYWHEN_OPENCODE_DISABLE_SERVE") != "1":
+            try:
+                from tomcat.harness.opencode_server import get_opencode_server
+
+                return get_opencode_server(path, external_url=self.server_url).run_turn(
+                    prompt,
+                    model=target_model,
+                    timeout=max(15, int(budget)),
+                    on_delta=on_delta,
+                )
+            except Exception as srv_exc:
+                if "timed out" in str(srv_exc).lower():
+                    raise
+                # Gracefully fall back to one-shot `opencode run` for older OpenCode 1.x CLIs.
+
         cmd: list[str] = [path, "run", "--format", "json"]
         if self.server_url:
             cmd.extend(["--attach", self.server_url])
-        target_model = model or self.model
         if target_model:
             cmd.extend(["-m", target_model])
         for img in images or []:
             cmd.extend(["-f", img])
         cmd.extend(self.extra_args)
 
-        prompt = combine_prompt(system_prompt, user_text)
         try:
             rc, stdout, stderr = run_streaming_cli(
                 cmd,

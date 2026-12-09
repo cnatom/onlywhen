@@ -15,6 +15,32 @@ from tomcat.harness.base import (
 )
 
 
+def _extract_claude_stream_delta(line: str) -> str:
+    """Extract incremental text deltas from ``claude -p --output-format stream-json --include-partial-messages``."""
+    s = (line or "").strip()
+    if not s:
+        return ""
+    try:
+        ev = json.loads(s)
+    except json.JSONDecodeError:
+        return ""
+    if not isinstance(ev, dict):
+        return ""
+    ev_type = str(ev.get("type") or "")
+    if ev_type == "stream_event":
+        inner = ev.get("event")
+        if isinstance(inner, dict) and inner.get("type") == "content_block_delta":
+            delta = inner.get("delta")
+            if isinstance(delta, dict) and delta.get("type") == "text_delta" and delta.get("text"):
+                return str(delta["text"])
+        return ""
+    if ev_type == "content_block_delta":
+        delta = ev.get("delta")
+        if isinstance(delta, dict) and delta.get("text"):
+            return str(delta["text"])
+    return ""
+
+
 def _extract_claude_text(stdout: str) -> str:
     """Extract assistant response from ``claude -p --output-format stream-json`` JSONL."""
     chunks: list[str] = []
@@ -122,6 +148,8 @@ class ClaudeCodeHarness:
             "--tools",
             "",
         ]
+        if on_delta is not None:
+            cmd.append("--include-partial-messages")
         target_model = model or self.model
         if target_model:
             cmd.extend(["--model", target_model])
@@ -136,7 +164,7 @@ class ClaudeCodeHarness:
                 cmd,
                 input_text=payload_text,
                 timeout=max(15, int(budget)),
-                line_parser=_extract_claude_text,
+                line_parser=_extract_claude_stream_delta,
                 on_delta=on_delta,
             )
         except subprocess.TimeoutExpired as exc:

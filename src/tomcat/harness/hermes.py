@@ -17,6 +17,25 @@ from tomcat.harness.base import (
 )
 
 
+def _extract_hermes_stream_delta(line: str) -> str:
+    """Extract only incremental text deltas from ``hermes chat --format stream-json``."""
+    s = (line or "").strip()
+    if not s or not s.startswith("{"):
+        return ""
+    try:
+        ev = json.loads(s)
+    except json.JSONDecodeError:
+        return ""
+    if not isinstance(ev, dict):
+        return ""
+    ev_type = str(ev.get("type") or "")
+    if ev_type in ("text", "delta") and isinstance(ev.get("text"), str) and ev["text"]:
+        return ev["text"]
+    if isinstance(ev.get("delta"), str) and ev["delta"]:
+        return ev["delta"]
+    return ""
+
+
 def _extract_hermes_text(stdout: str) -> str:
     """Extract assistant response from ``hermes chat --format stream-json`` JSONL output."""
     chunks: list[str] = []
@@ -25,6 +44,8 @@ def _extract_hermes_text(stdout: str) -> str:
     for raw in stdout.splitlines():
         line = raw.strip()
         if not line:
+            continue
+        if line.startswith(("Session:", "session_id:")):
             continue
         try:
             ev = json.loads(line)
@@ -36,7 +57,9 @@ def _extract_hermes_text(stdout: str) -> str:
         ev_type = str(ev.get("type") or "")
         if ev.get("final_response"):
             final_response = str(ev["final_response"])
-        elif ev_type == "result" and isinstance(ev.get("result"), str):
+        elif ev_type == "result" and isinstance(ev.get("text"), str) and ev["text"].strip():
+            final_response = ev["text"]
+        elif ev_type == "result" and isinstance(ev.get("result"), str) and ev["result"].strip():
             final_response = ev["result"]
         elif ev_type in ("text", "delta", "assistant") and ev.get("text"):
             chunks.append(str(ev["text"]))
@@ -138,7 +161,15 @@ class HermesHarness:
         prompt = combine_prompt(system_prompt, user_text)
         if images:
             prompt += "\n\nAttached image files:\n" + "\n".join(f"- {p}" for p in images)
-        cmd: list[str] = [path, "chat", "-q", prompt, "--format", "stream-json"]
+        cmd: list[str] = [
+            path,
+            "chat",
+            "--query-file",
+            "-",
+            "--oneshot",
+            "--format",
+            "stream-json",
+        ]
         target_model = model or self.model
         if target_model:
             cmd.extend(["-m", target_model])
@@ -147,8 +178,9 @@ class HermesHarness:
         try:
             rc, stdout, stderr = run_streaming_cli(
                 cmd,
+                input_text=prompt,
                 timeout=max(15, int(budget)),
-                line_parser=_extract_hermes_text,
+                line_parser=_extract_hermes_stream_delta,
                 on_delta=on_delta,
             )
         except subprocess.TimeoutExpired as exc:

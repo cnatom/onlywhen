@@ -503,6 +503,17 @@ function connectStream() {
         expectingReply = false;
         playState(msg.state || "waving", Math.max(3000, (msg.ttl_sec || 12) * 1000));
         showBubble(msg.title || "OnlyWhen", msg.text || "", msg.ttl_sec || 12, msg.quote);
+      } else if (msg.type === "chat_delta" && msg.text) {
+        if (dndActive && !expectingReply) return;
+        hasRealBubble = true;
+        document.getElementById("b-title")!.textContent = "OnlyWhen";
+        document.getElementById("b-text")!.textContent = String(msg.text);
+        quoteBox.classList.remove("show");
+        if (!bubbleEl.classList.contains("show")) {
+          bubbleEl.classList.add("show");
+          syncWindowSize(true);
+        }
+        if (bubbleTimer) window.clearTimeout(bubbleTimer);
       } else if (msg.type === "state") {
         playState(msg.state || "idle", msg.state === "idle" ? 0 : 4000);
       }

@@ -107,7 +107,7 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
     ? `${appState.cachedHarnesses.active_label} 思考中…`
     : "思考中…";
   const thinkingHtml = appState.petStreamingText
-    ? `<div class="msg-row pet"><div class="msg-pet-wrap"><div class="msg-pet-text">${esc(appState.petStreamingText)}</div></div></div>`
+    ? `<div class="msg-row pet"><div class="msg-pet-wrap"><div class="msg-pet-text">${esc(appState.petStreamingText)}<span class="streaming-cursor" aria-hidden="true"></span></div></div></div>`
     : appState.petThinking
     ? `<div class="msg-row pet"><div class="msg-thinking">${esc(thinkingLabel)}</div></div>`
     : "";

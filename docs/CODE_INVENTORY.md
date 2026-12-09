@@ -21,7 +21,7 @@
 | HTTP 领域路由 | `src/tomcat/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
 | 后端领域服务（气泡上下文/引擎聚合/设备通道） | `src/tomcat/server/services/{pet_context,harnesses,hosts_channels}.py` | Python | HTTP 路由 | active |
 | CLI 入口、参数解析与插件子命令 | `src/tomcat/cli.py`、`src/tomcat/cli_parser.py`、`src/tomcat/cli_plugins.py`（`owhen` / `onlywhen` / `tomcat`） | Python | 用户 / AI 助手 | active |
-| 本地 LLM CLI 引擎目录、环境还原、状态缓存与鉴权 | `src/tomcat/harness/{shell_env,status_manager,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
+| 本地 LLM CLI 引擎目录、环境还原、状态缓存、常驻流式与鉴权 | `src/tomcat/harness/{shell_env,status_manager,codex_app_server,opencode_server,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
 | 通用插件协议与 SDK | `src/tomcat/plugins/{base,sdk,catalog}.py` | Python | 所有可选通道插件 | active |
 | 微信可选通道插件（含独立 UI 与 CLI） | `src/tomcat/plugins/wechat/` | Python + HTML | 按需安装 | active |
 | 桌面端核心层（类型/状态/API/DOM/平台抽象） | `desktop/src/core/{types,state,api,dom,platform}.ts` | TypeScript | Desktop / Web UI | active |

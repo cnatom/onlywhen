@@ -200,3 +200,180 @@ def test_pet_message_persists_engine_model_without_polluting_quote(tmp_path: Pat
     assert loaded[0]["quote"] is None
 
 
+def test_claude_stream_delta_parser() -> None:
+    from tomcat.harness.claude import _extract_claude_stream_delta
+
+    line = '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"你好"}}}'
+    assert _extract_claude_stream_delta(line) == "你好"
+    assert _extract_claude_stream_delta('{"type":"result","result":"done"}') == ""
+
+
+def test_codex_app_server_client_streams_deltas_with_mock_server(tmp_path: Path) -> None:
+    import sys
+
+    from tomcat.harness.codex_app_server import CodexAppServerClient
+
+    fake_codex = tmp_path / "fake_codex"
+    fake_codex.write_text(
+        f"""#!{sys.executable}
+import json, sys
+
+for raw in sys.stdin:
+    msg = json.loads(raw)
+    method = msg.get("method")
+    rid = msg.get("id")
+    if method == "initialize":
+        print(json.dumps({{"id": rid, "result": {{"userAgent": "mock"}}}}), flush=True)
+    elif method == "thread/start":
+        print(json.dumps({{"id": rid, "result": {{"thread": {{"id": "thr_1"}}}}}}), flush=True)
+    elif method == "turn/start":
+        print(json.dumps({{"id": rid, "result": {{"turn": {{"id": "turn_1"}}}}}}), flush=True)
+        for ch in ("你", "好", "呀"):
+            print(json.dumps({{"method": "item/agentMessage/delta", "params": {{"threadId": "thr_1", "delta": ch}}}}), flush=True)
+        print(json.dumps({{"method": "turn/completed", "params": {{"threadId": "thr_1", "turn": {{"id": "turn_1", "status": "completed"}}}}}}), flush=True)
+""",
+        encoding="utf-8",
+    )
+    fake_codex.chmod(0o755)
+
+    client = CodexAppServerClient(str(fake_codex))
+    seen: list[str] = []
+    try:
+        out = client.run_turn("hi", model="gpt-6.2-sol", effort="low", timeout=15, on_delta=seen.append)
+        assert out == "你好呀"
+        assert seen == ["你", "好", "呀"]
+        # Second turn reuses warm process and cached thread
+        seen2: list[str] = []
+        out2 = client.run_turn("again", model="gpt-6.2-sol", effort="low", timeout=15, on_delta=seen2.append)
+        assert out2 == "你好呀"
+        assert seen2 == ["你", "好", "呀"]
+    finally:
+        client.close()
+
+
+def test_hermes_stream_delta_and_noise_filtering() -> None:
+    from tomcat.harness.hermes import _extract_hermes_stream_delta, _extract_hermes_text
+
+    assert _extract_hermes_stream_delta('{"type":"text","text":"你好"}') == "你好"
+    assert _extract_hermes_stream_delta('{"type":"result","text":"你好世界"}') == ""
+    assert _extract_hermes_stream_delta("Session: local-abc123") == ""
+    assert _extract_hermes_stream_delta("session_id: local-abc123") == ""
+
+    raw = "\n".join(
+        [
+            '{"type":"system","subtype":"init"}',
+            "Session: local-abc123",
+            '{"type":"text","text":"你好，"}',
+            '{"type":"text","text":"世界"}',
+            '{"type":"result","text":"你好，世界"}',
+            "session_id: local-abc123",
+        ]
+    )
+    assert _extract_hermes_text(raw) == "你好，世界"
+
+
+def test_opencode_server_client_streams_sse_with_mock_http() -> None:
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from tomcat.harness.opencode_server import OpenCodeServerClient
+
+    sse_ready = threading.Event()
+    sse_queue: list[dict[str, Any]] = []
+    sse_cond = threading.Condition()
+    seen_model: list[dict[str, Any]] = []
+
+    class _MockOpenCodeHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_GET(self) -> None:
+            if self.path == "/api/info":
+                body = json.dumps({"version": "2.4.3"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/api/event":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(b'data: {"type":"server.connected"}\n\n')
+                self.wfile.flush()
+                sse_ready.set()
+                idx = 0
+                while True:
+                    with sse_cond:
+                        while idx >= len(sse_queue):
+                            if not sse_cond.wait(timeout=1.0):
+                                return
+                        ev = sse_queue[idx]
+                        idx += 1
+                    if ev.get("_stop"):
+                        return
+                    self.wfile.write(f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode())
+                    self.wfile.flush()
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or "0")
+            raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+            payload = json.loads(raw) if raw else {}
+            if self.path == "/api/session":
+                body = json.dumps({"data": {"id": "ses_mock_1"}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/api/session/ses_mock_1/model":
+                seen_model.append(payload)
+                self.send_response(204)
+                self.end_headers()
+                return
+            if self.path == "/api/session/ses_mock_1/prompt":
+                body = json.dumps({"data": {"id": "msg_1"}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                with sse_cond:
+                    for ch in ("早", "上", "好"):
+                        sse_queue.append(
+                            {"type": "session.text.delta", "data": {"sessionID": "ses_mock_1", "delta": ch}}
+                        )
+                    sse_queue.append({"type": "session.execution.succeeded", "data": {"sessionID": "ses_mock_1"}})
+                    sse_cond.notify_all()
+                return
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockOpenCodeHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    client = OpenCodeServerClient("opencode", external_url=f"http://127.0.0.1:{port}")
+    deltas: list[str] = []
+    try:
+        out = client.run_turn(
+            "hi",
+            model="opencode-go/deepseek-v4.1-flash",
+            timeout=15,
+            on_delta=deltas.append,
+        )
+        assert out == "早上好"
+        assert deltas == ["早", "上", "好"]
+        assert seen_model == [{"model": {"providerID": "opencode-go", "id": "deepseek-v4.1-flash"}}]
+    finally:
+        with sse_cond:
+            sse_queue.append({"_stop": True})
+            sse_cond.notify_all()
+        client.close()
+        srv.shutdown()
+        srv.server_close()
+
+
+
+
