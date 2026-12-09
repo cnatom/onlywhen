@@ -1,11 +1,14 @@
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const E2E_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const FRESH_URL = process.env.E2E_FRESH_URL || "http://127.0.0.1:18899";
 const VETERAN_URL = process.env.E2E_VETERAN_URL || "http://127.0.0.1:18900";
-const SHOT_DIR = path.resolve("e2e/screenshots");
-const AUDIT_PATH = path.resolve("e2e/interaction_audit.json");
+const SHOT_DIR = path.join(E2E_DIR, "screenshots");
+const AUDIT_PATH = path.join(E2E_DIR, "interaction_audit.json");
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 const auditLog = [];

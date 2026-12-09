@@ -41,3 +41,5 @@ e2e/explorer_runs/
 e2e/explorer_memory/
 e2e/explorer_report.md
 e2e/qa_real_home/
+e2e/interaction_audit.json
+e2e/qa_report.md

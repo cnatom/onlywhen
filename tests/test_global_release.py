@@ -12,10 +12,10 @@ from tomcat.agent.prompts import build_proactive_prompt
 from tomcat.config import PersonaConfig
 from tomcat.core.store import Store
 from tomcat.demo import build_demo_environment
-from tomcat.mail.action_server import serve_actions
 from tomcat.plugins import discover_plugins
 from tomcat.plugins.github_inbox import parse_notifications
 from tomcat.plugins.rss_digest import parse_feed
+from tomcat.server.app import serve_actions
 
 
 def test_bilingual_proactive_prompts() -> None:

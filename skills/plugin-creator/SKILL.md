@@ -8,7 +8,7 @@ description: 创建、校验、本地挂载与发布 OnlyWhen 通道插件。当
 严格遵循以下 **固定 6 步流程**。禁止手工发明目录结构，禁止修改 OnlyWhen Core 代码。
 
 ## 红线原则
-1. **零 Core 耦合**：插件代码禁止 import `tomcat.mail.action_server`、`tomcat.agent.judge`、`tomcat.cli` 等核心模块。
+1. **零 Core 耦合**：插件代码禁止 import `tomcat.server`、`tomcat.agent.judge`、`tomcat.cli` 等核心模块。
 2. **完整可卸载**：卸载后必须从 OnlyWhen 侧边栏、API、CLI 中彻底消失，不留残影。
 3. **CLI + Skill 分工**：所有操作 App 本身的动作收口到插件自己的 `owhen plugin <id> <subcmd>`；如果插件需要复杂的本地环境接入，提供固定步骤的 `SKILL.md`。
 4. **遵循极简 UI 规范**：默认视图 0 个填空表单，所有写操作必须有显式 Loading 状态，禁用技术黑话（详见 [references/plugin-contract.md](references/plugin-contract.md)）。

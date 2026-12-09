@@ -17,10 +17,10 @@ from typing import Any
 
 from tomcat.agent.runner import FakeRunner
 from tomcat.config import CalendarConfig, Config, MailConfig, PersonaConfig
-from tomcat.mail.action_server import serve_actions
 from tomcat.mail.transport import MemoryMailTransport
 from tomcat.runtime.orchestrator import Orchestrator
 from tomcat.scheduling.calendar_caldav import MemoryCalendarProvider
+from tomcat.server.app import serve_actions
 
 
 def build_demo_environment(
