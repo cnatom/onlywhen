@@ -1,7 +1,7 @@
 /** Built-in Email channel configuration view (Inboxes, Notification Targets, and Live Preview). */
 
 import { api, getServerUrl, toast } from "../core/api";
-import { esc, withButtonLoading } from "../core/dom";
+import { armInlineConfirm, esc, withButtonLoading } from "../core/dom";
 import { appState, reloadAll } from "../core/state";
 import type { ChannelsConfigResponse, InputChannel, OutputSurface } from "../core/types";
 
@@ -303,7 +303,7 @@ export async function renderEmailChannel(
   );
   detail.querySelectorAll<HTMLButtonElement>("[data-inbox-del]").forEach((b) =>
     b.addEventListener("click", async () => {
-      if (!window.confirm("确定删除该收件箱？删除后将停止监听此邮箱来信。")) return;
+      if (!armInlineConfirm(b, "确认删除？")) return;
       try {
         await withButtonLoading(b, "删除中…", async () => {
           await api("/api/channels/email/inboxes/delete", { id: b.dataset.inboxDel });
@@ -339,7 +339,7 @@ export async function renderEmailChannel(
   );
   detail.querySelectorAll<HTMLButtonElement>("[data-target-del]").forEach((b) =>
     b.addEventListener("click", async () => {
-      if (!window.confirm("确定删除该提醒邮箱？")) return;
+      if (!armInlineConfirm(b, "确认删除？")) return;
       try {
         await withButtonLoading(b, "删除中…", async () => {
           await api("/api/channels/email/targets/delete", { id: b.dataset.targetDel });

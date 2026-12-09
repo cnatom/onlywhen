@@ -313,6 +313,7 @@ class ServerContext:
             "accounts": accounts,
             "home": self.home,
             "relay_control": self.relay_control,
+            "companion_engine": self.companion_engine,
             "focus": focus_st,
             "pet_mode": str(self.store.get("pet_mode") or "silent"),
             "input_enabled": input_enabled,

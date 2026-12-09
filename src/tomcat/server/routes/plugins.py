@@ -137,6 +137,11 @@ def register(router: Router, ctx: ServerContext) -> None:
         code, resp = uninstall_marketplace_plugin(
             pid, store=ctx.store, plugins_dir=ctx.plugins_dir(), plugin_instance=plug
         )
+        if code == 200 and resp.get("ok"):
+            try:
+                ctx.companion_engine.set_focus("", paused=False)
+            except Exception:
+                pass
         req.send_json(code, resp)
 
     @router.post_prefix("/api/plugins/")

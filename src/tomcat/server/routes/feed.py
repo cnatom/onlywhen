@@ -61,6 +61,18 @@ def register(router: Router, ctx: ServerContext) -> None:
             "urgent": bool(body.get("urgent")),
         }
 
+        # L1: Reject events for known optional/uninstalled channel plugins (fail-closed)
+        if not ctx.is_plugin_installed(source):
+            req.send_json(200, {"ok": True, "ignored": True, "reason": "plugin_not_installed"})
+            return
+
+        # L2: Respect channel-level input switch before delegating to plugin
+        in_sw = ctx.store.get("input_switches")
+        if isinstance(in_sw, dict) and in_sw.get(source) is False:
+            req.send_json(200, {"ok": True, "ignored": True, "reason": "channel_disabled"})
+            return
+
+        # L3: Plugin-level allowlist & enrichment hook (fail-closed on False or error)
         src_plug = ctx.find_plugin(source)
         on_ingest = getattr(src_plug, "on_event_ingest", None) if src_plug is not None else None
         if callable(on_ingest):
@@ -70,7 +82,9 @@ def register(router: Router, ctx: ServerContext) -> None:
                     req.send_json(200, {"ok": True, "ignored": True, "reason": "account_disabled"})
                     return
             except Exception:
-                pass
+                log.exception("plugin_on_event_ingest_failed", extra={"source": source})
+                req.send_json(200, {"ok": True, "ignored": True, "reason": "plugin_error"})
+                return
         urgent = bool(payload["urgent"])
 
         pairing = get_pairing(ctx.store)

@@ -66,6 +66,46 @@ export async function withButtonLoading<T>(
   }
 }
 
+/**
+ * Inline two-step confirmation helper (never use window.confirm in Tauri WKWebView).
+ * First click arms the button with `confirmText` and auto-resets after `timeoutMs`;
+ * second click within the window returns `true` so the caller proceeds immediately.
+ */
+export function armInlineConfirm(
+  btn: HTMLButtonElement,
+  confirmText: string,
+  timeoutMs = 4000
+): boolean {
+  if (btn.dataset.confirmArmed === "1") {
+    const prevTimer = Number(btn.dataset.confirmTimer || "0");
+    if (prevTimer) window.clearTimeout(prevTimer);
+    delete btn.dataset.confirmArmed;
+    delete btn.dataset.confirmTimer;
+    const orig = btn.dataset.confirmOrig;
+    if (orig !== undefined) {
+      btn.textContent = orig;
+      delete btn.dataset.confirmOrig;
+    }
+    return true;
+  }
+  const origText = btn.textContent || "";
+  btn.dataset.confirmArmed = "1";
+  btn.dataset.confirmOrig = origText;
+  btn.textContent = confirmText;
+  const tid = window.setTimeout(() => {
+    if (btn.dataset.confirmArmed === "1") {
+      delete btn.dataset.confirmArmed;
+      delete btn.dataset.confirmTimer;
+      if (!btn.disabled && btn.dataset.confirmOrig !== undefined) {
+        btn.textContent = btn.dataset.confirmOrig;
+      }
+      delete btn.dataset.confirmOrig;
+    }
+  }, timeoutMs);
+  btn.dataset.confirmTimer = String(tid);
+  return false;
+}
+
 export function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

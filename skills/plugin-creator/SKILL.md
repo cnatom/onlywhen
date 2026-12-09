@@ -37,8 +37,8 @@ owhen plugin init <plugin-id> --dir . --name "<显示名称>"
 ## 步骤 3：按契约实现插件
 按需阅读 [references/plugin-contract.md](references/plugin-contract.md)，补全：
 - `plugin.json`：填写准确的 `description`、`author`、`homepage`、`permissions`、`min_onlywhen_version`
-- `plugin.py`：实现 `handle_api`、`on_event_ingest`、`register_cli`（至少提供 `doctor`）以及可选 `judge_prompt_hint`、`on_uninstall`
-- `ui/index.html`：遵循渐进式披露、亮/暗色同步、显式 Loading 状态和卸载入口
+- `plugin.py`：实现 `handle_api`、`on_event_ingest`、`on_uninstall`（必填，卸载时清理本插件自有状态）、`register_cli`（至少提供 `doctor`）以及可选 `judge_prompt_hint`
+- `ui/index.html`：遵循渐进式披露、亮/暗色同步、显式 Loading 状态和卸载入口（严禁使用 `window.confirm/alert/prompt`，请使用内联二次确认）
 - `SKILL.md`：若需 AI 接入，编写基于 `owhen plugin <id> ...` 的固定步骤剧本
 
 ## 步骤 4：本地确定性校验

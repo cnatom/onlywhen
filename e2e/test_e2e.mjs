@@ -208,7 +208,10 @@ async function runFreshPersona(browser) {
   console.log(`\n=== [Persona 1] Day-0 Fresh User (${FRESH_URL}) ===`);
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await context.newPage();
-  page.on("dialog", (d) => d.accept());
+  page.on("dialog", (d) => {
+    d.dismiss().catch(() => {});
+    throw new Error(`Forbidden native browser dialog triggered: ${d.type()} - ${d.message()}`);
+  });
   const pageErrors = [];
   const consoleErrors = [];
   page.on("pageerror", (e) => pageErrors.push(String(e)));
@@ -293,12 +296,25 @@ async function runFreshPersona(browser) {
   assert(!(await wxFrame.locator("#sw-input-wrap").isVisible()), "WeChat master switch must be hidden when 0 accounts");
   assert((await wxFrame.locator("#ingest-url").count()) === 0, "Ingest URL box must be removed");
   await page.screenshot({ path: path.join(SHOT_DIR, "fresh-04-wechat.png") });
-  // Uninstall from INSIDE the WeChat plugin iframe and verify sidebar + marketplace cache both clear!
-  await wxFrame.locator("#btn-uninstall-wechat").click();
+  // Uninstall from INSIDE the WeChat plugin iframe (inline two-step confirm, no window.confirm)
+  const wxUninstBtn = wxFrame.locator("#btn-uninstall-wechat");
+  await wxUninstBtn.click();
+  await wxFrame.locator('#btn-uninstall-wechat:has-text("确认卸载？")').waitFor({ state: "visible", timeout: 3000 });
+  await wxUninstBtn.click();
   await page.waitForFunction(() => !document.querySelector('[data-ch-id="wechat"]'), null, { timeout: 6000 });
+  // Fail-closed L1 gate: ingesting WeChat events while plugin is uninstalled MUST be ignored
+  const uninstIngest = await (
+    await page.request.post(`${FRESH_URL}/api/events/ingest`, {
+      data: { source: "wechat", account: "work", chat: "测试群", sender: "张三", text: "卸载后不应收到" },
+    })
+  ).json();
+  assert(
+    uninstIngest.ignored === true && uninstIngest.reason === "plugin_not_installed",
+    `Uninstalled WeChat plugin must reject ingest, got: ${JSON.stringify(uninstIngest)}`
+  );
   await page.click("#btn-open-marketplace");
   await page.waitForSelector('[data-mkt-install="wechat"]', { timeout: 5000 });
-  console.log("  ✓ Day-0 default-uninstalled WeChat, install -> zero-click AI prompt -> in-plugin uninstall & cache clear verified");
+  console.log("  ✓ Day-0 default-uninstalled WeChat, install -> zero-click AI prompt -> inline uninstall & fail-closed ingest verified");
 
   // 5. Engines -> Engine Directory (no raw pip/npm install commands, refresh loading state)
   await page.click('[data-tab="brain"]');
@@ -360,7 +376,9 @@ async function runFreshPersona(browser) {
     await page.click("#btn-settings");
     await page.click('[data-set-section="link"]');
     await auditLayoutGeometry(page, "Fresh: 直连设备列表");
-    await page.locator(`[data-rm-host="${remoteId}"]`).click();
+    const rmHostBtn = page.locator(`[data-rm-host="${remoteId}"]`);
+    await rmHostBtn.click();
+    await rmHostBtn.click();
     await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent.startsWith("本机"));
     await page.click('[data-tab="memory"]');
     await page.waitForFunction((memory) => document.querySelector("#mem-text")?.value === memory, localOverview.memory);
@@ -382,7 +400,10 @@ async function runVeteranPersona(browser) {
   console.log(`\n=== [Persona 2] Veteran User + Full Button Probe + Dark Mode (${VETERAN_URL}) ===`);
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await context.newPage();
-  page.on("dialog", (d) => d.accept());
+  page.on("dialog", (d) => {
+    d.dismiss().catch(() => {});
+    throw new Error(`Forbidden native browser dialog triggered: ${d.type()} - ${d.message()}`);
+  });
   const pageErrors = [];
   const consoleErrors = [];
   const unexpectedHttpErrors = [];
@@ -501,7 +522,9 @@ async function runVeteranPersona(browser) {
   injectToggleFault = false;
   allowHttpFault = false;
 
-  await clickWithAudit(page, targetRow.locator('[data-inbox-del="inbox:icloud_demo"]'), "Veteran: 删除个人收件箱", {
+  const delInboxBtn = targetRow.locator('[data-inbox-del="inbox:icloud_demo"]');
+  await delInboxBtn.click();
+  await clickWithAudit(page, delInboxBtn, "Veteran: 删除个人收件箱", {
     expectWrite: true,
     allowRemoved: true,
   });

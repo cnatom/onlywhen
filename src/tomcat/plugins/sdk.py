@@ -187,6 +187,17 @@ def validate_plugin_dir(plugin_dir: Path, *, strict: bool = False) -> tuple[bool
                 if pat.search(src):
                     errors.append(f"{py_file.name} 包含本机绝对路径，禁止发布")
 
+    # Static UI checks: forbid blocking browser dialogs (broken in Tauri WKWebView iframes)
+    forbidden_ui_re = re.compile(r"\b(?:window\.)?(?:confirm|alert|prompt)\s*\(")
+    for ui_file in sorted(pdir.rglob("*")):
+        if not ui_file.is_file() or ui_file.suffix.lower() not in (".html", ".js", ".mjs"):
+            continue
+        ui_src = ui_file.read_text(encoding="utf-8", errors="replace")
+        if forbidden_ui_re.search(ui_src):
+            errors.append(
+                f"{ui_file.relative_to(pdir)} 禁止使用 window.confirm/alert/prompt（Tauri WKWebView 静默拦截），请改用内联二次确认"
+            )
+
     if strict:
         for extra in ("author", "permissions", "capabilities"):
             if not manifest.get(extra):
@@ -199,7 +210,7 @@ def validate_plugin_dir(plugin_dir: Path, *, strict: bool = False) -> tuple[bool
             if inst is None:
                 errors.append("无法加载插件入口实例")
             else:
-                for required_attr in ("name", "is_enabled", "collect", "render"):
+                for required_attr in ("name", "is_enabled", "collect", "render", "on_uninstall"):
                     if not hasattr(inst, required_attr):
                         errors.append(f"插件实例缺少协议方法/属性：{required_attr}")
         except Exception as exc:
@@ -297,8 +308,13 @@ class Plugin:
         del events
         return None
 
-    def on_event_ingest(self, payload: dict[str, Any], *, store: Any, now: float) -> None:
+    def on_event_ingest(self, payload: dict[str, Any], *, store: Any, now: float) -> bool:
         del payload, store, now
+        return True
+
+    def on_uninstall(self, store: Any) -> None:
+        """Clean up plugin-owned keys in ``store`` when uninstalled."""
+        del store
 
     def handle_api(self, action: str, method: str, body: dict[str, Any], ctx: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         del body

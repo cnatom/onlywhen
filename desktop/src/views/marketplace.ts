@@ -1,7 +1,7 @@
 /** Plugin Marketplace view: catalog grid, search/category filters, plugin details, install/uninstall. */
 
 import { api, toast } from "../core/api";
-import { esc, withButtonLoading } from "../core/dom";
+import { armInlineConfirm, esc, withButtonLoading } from "../core/dom";
 import { copyText } from "../core/platform";
 import { appState, reloadAll } from "../core/state";
 import type { MarketplacePlugin } from "../core/types";
@@ -104,8 +104,8 @@ export async function renderMarketplace(
       }
     });
     document.getElementById("mkt-btn-do-uninstall")?.addEventListener("click", async (ev) => {
-      if (!window.confirm(`确定卸载「${p.name}」？已接入的账号配置也将一并移除。`)) return;
       const btn = ev.currentTarget as HTMLButtonElement;
+      if (!armInlineConfirm(btn, "确认卸载？")) return;
       try {
         await withButtonLoading(btn, "卸载中…", async () => {
           const res = await api("/api/plugins/marketplace/uninstall", { id: p.id });
@@ -215,7 +215,7 @@ export async function renderMarketplace(
     root.querySelectorAll<HTMLButtonElement>("[data-mkt-uninstall]").forEach((btn) =>
       btn.addEventListener("click", async () => {
         const pid = btn.dataset.mktUninstall || "";
-        if (!window.confirm("确定卸载该插件？已接入的账号配置也将一并移除。")) return;
+        if (!armInlineConfirm(btn, "确认卸载？")) return;
         try {
           await withButtonLoading(btn, "卸载中…", async () => {
             const res = await api("/api/plugins/marketplace/uninstall", { id: pid });

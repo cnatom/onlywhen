@@ -1,7 +1,7 @@
 /** Cross-device connection, topbar host switcher, and local sharing settings view. */
 
 import { api, DEFAULT_SERVER, getServerToken, localApi, toast } from "../core/api";
-import { esc } from "../core/dom";
+import { armInlineConfirm, esc } from "../core/dom";
 import { appState, navigateTab, reloadAll } from "../core/state";
 import { resetEnginePollers } from "./engines";
 import { connectPetChatStream } from "./pet_chat";
@@ -237,7 +237,7 @@ export function renderLinkSettingsSection(
   detail.querySelectorAll<HTMLButtonElement>("[data-rm-host]").forEach((b) =>
     b.addEventListener("click", async () => {
       const hid = b.dataset.rmHost || "";
-      if (!window.confirm("确定移除该远程设备？")) return;
+      if (!armInlineConfirm(b, "确认移除？")) return;
       b.disabled = true;
       b.textContent = "移除中…";
       try {

@@ -4,25 +4,30 @@
 
 ## 1. 当前基线（2026-12-09）
 
-- 当前基线为 `main`，包含 C1–C4 架构债清零、核心模块拆分、实时伴聊闲聊误入待办修复，以及本轮对标 T3 Code 的引擎稳定性重构（P0+P1）。
-- `scripts/build_desktop.sh` 已完成 `owhen-engine` sidecar 与 `OnlyWhen.app` 联编。
-- 验证全绿：Python **81/81**、Ruff **0 错误**、TypeScript/Vite 构建通过。
+- 当前基线为 `main`，包含微信插件 fail-closed 三层门禁、内联二次确认替代 `window.confirm()`、插件内置只读增量监听器与确定性 3 步 CLI/Skill 重构。
+- `scripts/build_desktop.sh` 已完成 `owhen-engine` sidecar 与 `OnlyWhen.app` 联编并重启上线（`http://127.0.0.1:18790/health` 正常）。
+- 验证全绿：Python **91/91**、Ruff **0 错误**、TypeScript/Vite 构建通过。
 
 ## 2. 本轮结果
 
-- **C1–C4 与核心文件拆分**：多账号邮箱真正接入 `MailWatcher`/`EmailOutput`；`RelayBridgeManager` 支持运行时热重载；删除 `action_server.py`、`e2e/agentic_qa.mjs` 与根目录 `.pyc` 幽灵目录；拆分 `channels.py`、`cli.py`、`engines.ts`、`settings.ts`。
-- **实时伴聊闲聊不污染待办**：`feed.py` `_emit_pet(record_signal=is_urg)` 仅紧急消息落库待处理信号，普通吐槽仅保留在宠物对话与桌面气泡。
-- **引擎稳定性重构（P0+P1，对标 T3 Code）**：
-  - 新增 `src/tomcat/harness/shell_env.py`：`action-server` 启动与全量重扫时通过「Login Shell 哨兵 → macOS `launchctl` → 常见 CLI 目录」还原进程 `PATH`（含 `ONLYWHEN_SANDBOX_MODE=1` 守卫）。
-  - 全部 5 个 CLI 引擎统一走 `resolve_cli_binary()` + 文件指纹版本缓存（`probe_version_cached`）。
-  - 新增 `src/tomcat/harness/status_manager.py`：内存 + 磁盘原子持久化快照（`harness_status_cache.json`），常规读取与切换 0 子进程；按引擎局部刷新；`active` 有效性守卫（未安装/损坏自动回退到可用引擎）+ 推理档位校验 + 原子 `harness_selection`（兼容旧 key）。
+- **微信账号删除与卸载 Fail-Closed**：
+  - `feed.py` `POST /api/events/ingest` 建立 L1（插件安装）/ L2（通道总开关）/ L3（账号白名单，异常默认拒收）三层 fail-closed 门禁；移除旧 tombstone 机制（`wechat_deleted_accounts`），改为硬删除 + 严格白名单，彻底杜绝已删账号被外部推送复活。
+  - `WeChatPlugin.on_uninstall()` 停止内置监听线程并清空 `wechat_*` 键以及 `plugins/wechat/keys/` 与 `plugins/wechat/runtime/`；卸载与删号同步清理 `companion_engine` 焦点。
+  - `sdk.py` 与 `skills/plugin-creator` 校验器强制要求实现 `on_uninstall` 且静态禁止 `window.confirm/alert/prompt`。
+- **WKWebView 卸载/删除按钮失效修复**：
+  - 全面移除桌面端与插件 UI 中 6 处 `window.confirm()`，统一改为 4 秒自动复位的内联二次确认（`armInlineConfirm`）；`e2e/test_e2e.mjs` 同步改为遇原生弹窗即失败。
+- **微信插件内置只读增量监听 + 确定性 CLI/Skill**：
+  - 新增 `src/tomcat/plugins/wechat/reader.py`（零第三方依赖，macOS 原生 `CommonCrypto` 解密 SQLCipher4 + WAL 尾事务）。
+  - `owhen plugin wechat` 固化 `doctor`（仅探测 `plugins/wechat/keys/` 为唯一 key 源）、`import-key`、`register`（注册即启动进程内 5 秒轮询线程）、`verify`（返回 `watcher_running` 与 `source_probe`）。
+  - 重写 `src/tomcat/plugins/wechat/SKILL.md`（禁止 AI 自建监听脚本/LaunchAgent/外部目录），优化 `wechat/ui/index.html` 持续 3 秒静默轮询 + 窗口获焦即刻刷新。
 
 ## 3. 活跃队列
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
+| 新版微信 `SKILL.md` OpenCode 实测 | `fixed-awaiting-qa` | 已推送至 `origin/main` 并重启 `OnlyWhen.app`，待用户用 OpenCode 复测端到端接入速度与零残留。 |
+| 完整 Playwright E2E 复跑 | `open` | 已更新 `e2e/test_e2e.mjs` 内联二次确认与 fail-closed 断言，待完整复跑 6 道门禁。 |
 | Windows OpenCode 实机修复 | `open` | 需 Windows 端恢复在线后，从新版 Mac 桌面包执行修复并验证实际启动。 |
-| 上轮 23 项修复逐条复验 | `fixed-awaiting-qa` | 确定性 E2E 已全绿，剩余活体探索条目待逐条证据核销。 |
 | 真实 Cloudflare 中继与跨设备连接码 | `deferred` | 热重载已就绪，待部署真实外网中继并完成跨机实测。 |
 
 ## 4. 环境事项
@@ -32,5 +37,5 @@
 
 ## 5. 下一步
 
-1. 重启 `OnlyWhen.app` 验收重启后 Codex / OpenCode / Claude Code 全部自动可见且切模型秒响应。
-2. 审阅并提交工作区改动；Windows 在线后完成 OpenCode 实机验收与 Cloudflare 中继跨机实测。
+1. 用 OpenCode 实测线上最新版微信 `SKILL.md` 接入流程（确认无外部监听残留且 App 端即刻出现账号）。
+2. 运行完整 Playwright E2E 套件验证全部 6 道门禁。

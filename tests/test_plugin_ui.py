@@ -6,11 +6,12 @@ from pathlib import Path
 
 from tomcat.core.store import Store
 from tomcat.plugins.base import plugin_metadata, plugin_ui_dir
-from tomcat.plugins.wechat import WeChatPlugin, record_wechat_account_seen
+from tomcat.plugins.wechat import WeChatPlugin, record_wechat_account_seen, upsert_wechat_account
 
 
 def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:
     store = Store(tmp_path / "state.sqlite3")
+    upsert_wechat_account(store, account_id="work", label="工作号", device="mac")
     record_wechat_account_seen(store, account_id="work", label="工作号", device="mac")
     plug = WeChatPlugin()
 
@@ -39,7 +40,10 @@ def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:
     assert data["local_skill_url"] == "/plugins/wechat/skill.md"
     skill_text = plug.get_skill_path().read_text(encoding="utf-8")
     assert "解码" in skill_text
-    assert "owhen plugin wechat ingest" in skill_text
+    assert "plugin wechat doctor" in skill_text
+    assert "plugin wechat import-key" in skill_text
+    assert "plugin wechat register" in skill_text
+    assert "plugin wechat verify" in skill_text
     assert data["accounts"][0]["label"] == "工作号"
 
     # Account CRUD via plugin API

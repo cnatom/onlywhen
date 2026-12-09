@@ -391,6 +391,7 @@
     }
 
     let lastRenderSig = "";
+    let lastFocusRefreshAt = 0;
     async function load(fresh = false) {
       const url = fresh ? "/api/plugins/wechat/config?fresh=1" : "/api/plugins/wechat/config";
       const res = await fetch(url);
@@ -405,6 +406,7 @@
       document.getElementById("prompt-line").textContent = setupPromptText;
       document.getElementById("sw-input").checked = Boolean(data.input_enabled);
       const prevCount = accountsCache.length;
+      const hadRendered = Boolean(lastRenderSig);
       accountsCache = data.accounts || [];
       if (prevCount === 0 && accountsCache.length > 0) {
         document.getElementById("add-skill-panel").classList.remove("open");
@@ -414,32 +416,49 @@
         renderAccounts();
         renderFocus(data.focus || {}, data.pet_mode || "silent");
       }
+      if (hadRendered && accountsCache.length > prevCount) {
+        notifyHost("检测到新接入的微信账号", true);
+      }
+      syncAutoPoll();
+    }
+
+    function syncAutoPoll() {
+      const panelOpen = document.getElementById("add-skill-panel").classList.contains("open");
+      const shouldPoll = accountsCache.length === 0 || panelOpen;
+      if (shouldPoll && !pollTimer) {
+        pollTimer = setInterval(() => {
+          if (document.hidden) return;
+          load(true).catch(() => {});
+        }, 3000);
+      } else if (!shouldPoll && pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
     }
 
     function startWaitPoll() {
-      if (pollTimer) clearInterval(pollTimer);
-      let ticks = 0;
-      pollTimer = setInterval(async () => {
-        ticks += 1;
-        if (ticks > 30) { clearInterval(pollTimer); pollTimer = null; return; }
-        const before = accountsCache.length;
-        try {
-          await load();
-          if (accountsCache.length > before) {
-            clearInterval(pollTimer);
-            pollTimer = null;
-            notifyHost("检测到新接入的微信账号", true);
-          }
-        } catch {}
-      }, 4000);
+      syncAutoPoll();
     }
+
+    function refreshOnReturn() {
+      const now = Date.now();
+      if (now - lastFocusRefreshAt < 1200) return;
+      lastFocusRefreshAt = now;
+      load(true).catch(() => {});
+    }
+    window.addEventListener("focus", refreshOnReturn);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshOnReturn();
+    });
 
     document.getElementById("btn-add-acct").addEventListener("click", () => {
       document.getElementById("acct-editor").classList.remove("open");
       document.getElementById("add-skill-panel").classList.toggle("open");
+      syncAutoPoll();
     });
     document.getElementById("btn-close-add").addEventListener("click", () => {
       document.getElementById("add-skill-panel").classList.remove("open");
+      syncAutoPoll();
     });
     document.getElementById("btn-copy-prompt").addEventListener("click", async (ev) => {
       const btn = ev.currentTarget;
@@ -527,9 +546,23 @@
       }
     });
 
+    let uninstallArmTimer = null;
     document.getElementById("btn-uninstall-wechat").addEventListener("click", async (ev) => {
-      if (!window.confirm("确定卸载微信插件？已接入的账号与跟进状态将一并移除。")) return;
       const btn = ev.currentTarget;
+      if (btn.dataset.confirmArmed !== "1") {
+        btn.dataset.confirmArmed = "1";
+        btn.textContent = "确认卸载？";
+        if (uninstallArmTimer) clearTimeout(uninstallArmTimer);
+        uninstallArmTimer = setTimeout(() => {
+          if (btn.dataset.confirmArmed === "1") {
+            delete btn.dataset.confirmArmed;
+            if (!btn.disabled) btn.textContent = "卸载微信插件";
+          }
+        }, 4000);
+        return;
+      }
+      if (uninstallArmTimer) { clearTimeout(uninstallArmTimer); uninstallArmTimer = null; }
+      delete btn.dataset.confirmArmed;
       btn.disabled = true;
       btn.textContent = "卸载中…";
       try {

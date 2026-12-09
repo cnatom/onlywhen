@@ -15,7 +15,7 @@ from tomcat.core.store import Store
 from tomcat.mail.actions import ActionTokenService
 from tomcat.outputs.base import OutputMessage
 from tomcat.outputs.pet_out import PetEventBroker, PetOutput, discover_codex_pets
-from tomcat.plugins.wechat import WeChatPlugin
+from tomcat.plugins.wechat import WeChatPlugin, upsert_wechat_account
 from tomcat.relay import get_pairing, init_pairing, join_pairing, open_envelope, seal_envelope
 from tomcat.server.app import serve_actions
 
@@ -89,6 +89,8 @@ def test_e2ee_envelope_seal_open_and_tamper_detection(tmp_path: Path) -> None:
 
 def test_realtime_ingest_and_pet_endpoints(tmp_path: Path) -> None:
     store = Store(tmp_path / "rt.sqlite3")
+    store.put("installed_plugins", ["wechat"])
+    upsert_wechat_account(store, account_id="default", label="默认号")
     rec = init_pairing(store, direct_url="https://actions.example.com")
     tokens = ActionTokenService(store, base_url="http://127.0.0.1:0")
     server = serve_actions("127.0.0.1", 0, store, tokens, home=tmp_path)
@@ -138,6 +140,7 @@ def test_realtime_ingest_and_pet_endpoints(tmp_path: Path) -> None:
 def test_wechat_urgent_mentions_respect_quiet_mode_dnd_and_input_switch(tmp_path: Path) -> None:
     store = Store(tmp_path / "rt.sqlite3")
     store.put("installed_plugins", ["wechat"])
+    upsert_wechat_account(store, account_id="work", label="工作号")
     server = serve_actions(
         "127.0.0.1", 0, store, ActionTokenService(store, base_url="http://127.0.0.1"),
         home=tmp_path, plugins=[WeChatPlugin()],
@@ -180,6 +183,7 @@ def test_wechat_urgent_mentions_respect_quiet_mode_dnd_and_input_switch(tmp_path
 def test_companion_chatter_does_not_pollute_pending_signals_while_urgent_does(tmp_path: Path) -> None:
     store = Store(tmp_path / "rt.sqlite3")
     store.put("installed_plugins", ["wechat"])
+    upsert_wechat_account(store, account_id="work", label="工作号")
     store.put("pet_mode", "companion")
     server = serve_actions(
         "127.0.0.1", 0, store, ActionTokenService(store, base_url="http://127.0.0.1"),
