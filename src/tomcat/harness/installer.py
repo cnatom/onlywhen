@@ -188,7 +188,7 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
         _UPGRADE_JOBS[engine_name] = job
         initial_pub = {"ok": True, **job}
 
-    before_path, before_ver = find_best_cli_binary(engine_name)
+    _, before_ver = find_best_cli_binary(engine_name)
     before_sem = parse_semver(before_ver)
     with _UPGRADE_LOCK:
         job["version"] = format_semver(before_ver)
@@ -198,15 +198,19 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
         try:
             rc, out = _run_npm_global_install(cmd, engine_name=engine_name, timeout=240)
             if rc != 0:
-                job["status"] = "error"
-                job["message"] = out or f"升级失败（退出码 {rc}）"
+                with _UPGRADE_LOCK:
+                    job.update(status="error", message=out or f"升级失败（退出码 {rc}）")
                 return
             invalidate_model_cache(engine_name)
             invalidate_npm_cache(engine_name)
             after_path, after_ver = find_best_cli_binary(engine_name)
+            if not after_path or not after_ver:
+                with _UPGRADE_LOCK:
+                    job.update(status="error", version="", message=f"{meta['label']} 仍无法在此设备上启动")
+                return
             after_sem = parse_semver(after_ver)
             after_norm = format_semver(after_ver)
-            if engine_name == "codex" and after_path and (not before_sem or (after_sem and after_sem > before_sem)):
+            if engine_name == "codex" and (not before_sem or (after_sem and after_sem > before_sem)):
                 try:
                     subprocess.run(
                         [after_path, "login", "status"],
@@ -216,22 +220,21 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
                     )
                 except Exception:
                     pass
-            job["status"] = "done"
-            job["version"] = after_norm
-            job["binary_path"] = after_path or before_path or ""
-            job["message"] = (
-                f"{meta.get('label', engine_name)} 已升级至 {after_norm}"
-                if after_norm
-                else f"{meta.get('label', engine_name)} 已升级完成"
-            )
+            with _UPGRADE_LOCK:
+                job.update(
+                    status="done",
+                    version=after_norm,
+                    binary_path=after_path,
+                    message=f"{meta['label']} 已升级至 {after_norm}" if after_norm else f"{meta['label']} 已升级完成",
+                )
             if callable(on_complete):
                 try:
                     on_complete()
                 except Exception:
                     pass
         except Exception as exc:
-            job["status"] = "error"
-            job["message"] = str(exc)[:240]
+            with _UPGRADE_LOCK:
+                job.update(status="error", message=str(exc)[:240])
 
     threading.Thread(target=_worker, daemon=True).start()
     return 200, initial_pub

@@ -6,6 +6,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -100,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_as = sub.add_parser("action-server", help="Run local Headless API & SSE server for OnlyWhen Desktop")
     p_as.add_argument("--host", default="", help="Override bind host (e.g. 0.0.0.0)")
     p_as.add_argument("--port", type=int, default=0, help="Override bind port (e.g. 18790)")
+    p_as.add_argument("--desktop-owned", action="store_true", help=argparse.SUPPRESS)
 
     p_link = sub.add_parser("link", help="Pair two machines (Brain + Companion/Pet) without Tailscale or open ports")
     l_sub = p_link.add_subparsers(dest="link_cmd", required=True)
@@ -459,10 +461,20 @@ def _cmd_action_server(args: argparse.Namespace, cfg: Config, orch: Orchestrator
     local_base = f"http://127.0.0.1:{bind_port}"
     start_relay_bridge_if_paired(orch.store, local_base, logger=orch.logger)
     orch.logger.info("action_server_listening %s/health", local_base)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
+    if args.desktop_owned:
+        def _stop_on_desktop_exit() -> None:
+            try:
+                if sys.stdin is not None:
+                    sys.stdin.read()
+            finally:
+                server.shutdown()
+
+        threading.Thread(target=_stop_on_desktop_exit, daemon=True).start()
+    with server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
     return 0
 
 

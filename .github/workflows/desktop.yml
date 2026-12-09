@@ -37,6 +37,10 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           python scripts/build_sidecar.py
 
+      - name: Verify sidecar lifecycle and upgrade route
+        shell: bash
+        run: node e2e/test_e2e.mjs --frozen-engine desktop/src-tauri/binaries/owhen-engine-*
+
       - name: Install frontend dependencies & build
         working-directory: desktop
         run: npm install && npm run build

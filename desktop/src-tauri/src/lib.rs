@@ -42,6 +42,15 @@ impl EngineGuard {
     fn shutdown(&self) {
         if let Ok(mut slot) = self.0.lock() {
             if let Some(mut child) = slot.take() {
+                // EOF lets the Python server exit and its PyInstaller parent reap it.
+                drop(child.stdin.take());
+                for _ in 0..100 {
+                    match child.try_wait() {
+                        Ok(Some(_)) => return,
+                        Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                        Err(_) => break,
+                    }
+                }
                 let _ = child.kill();
                 let _ = child.wait();
             }
@@ -100,8 +109,13 @@ fn spawn_embedded_engine(app: &tauri::App) -> Option<Child> {
     let _ = std::fs::create_dir_all(&home_dir);
 
     let mut cmd = Command::new(&bin);
-    cmd.args(["--home", &home_dir.to_string_lossy(), "action-server"])
-        .stdin(Stdio::null())
+    cmd.args([
+        "--home",
+        &home_dir.to_string_lossy(),
+        "action-server",
+        "--desktop-owned",
+    ]);
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 

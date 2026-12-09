@@ -60,6 +60,10 @@ def main() -> int:
         "--noconfirm",
         "--clean",
         "--onefile",
+        # Extract Python modules at launch so lazy imports keep working if a
+        # desktop rebuild replaces the executable at its original path.
+        "--debug",
+        "noarchive",
         "--name",
         out_name,
         "--distpath",

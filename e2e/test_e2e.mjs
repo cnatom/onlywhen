@@ -1,12 +1,13 @@
-import { chromium } from "playwright-core";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const FRESH_URL = process.env.E2E_FRESH_URL || "http://127.0.0.1:18899";
 const VETERAN_URL = process.env.E2E_VETERAN_URL || "http://127.0.0.1:18900";
 const SHOT_DIR = path.resolve("e2e/screenshots");
 const AUDIT_PATH = path.resolve("e2e/interaction_audit.json");
-fs.mkdirSync(SHOT_DIR, { recursive: true });
+const frozenEngineCheck = process.argv[2] === "--frozen-engine";
 
 const auditLog = [];
 const discoveredE2E = new Set();
@@ -51,6 +52,65 @@ function assert(cond, msg) {
 
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+async function verifyFrozenEngineAfterReplacement(binaryPath) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "onlywhen-frozen-e2e-"));
+  const executable = path.join(home, process.platform === "win32" ? "owhen-engine.exe" : "owhen-engine");
+  fs.copyFileSync(binaryPath, executable);
+  fs.writeFileSync(path.join(home, "config.toml"), "[mail]\naction_port = 0\n");
+  const child = spawn(executable, ["--home", home, "action-server", "--host", "127.0.0.1", "--desktop-owned"], {
+    env: { ...process.env, ONLYWHEN_SANDBOX_MODE: "1" },
+    stdio: ["pipe", "ignore", "pipe"],
+  });
+  let spawnError;
+  child.on("error", (error) => { spawnError = error; });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr = (stderr + chunk).slice(-2000); });
+  const closed = new Promise((resolve) => child.once("close", (code) => resolve(code)));
+  try {
+    const runtime = path.join(home, "runtime.json");
+    for (let attempt = 0; attempt < 100 && !fs.existsSync(runtime); attempt++) {
+      if (spawnError) throw spawnError;
+      assert(child.exitCode === null, `Frozen engine exited during startup (${child.exitCode})\n${stderr}`);
+      await sleep(100);
+    }
+    assert(fs.existsSync(runtime), "Frozen engine never advertised a listening address");
+    const { base_url: baseUrl } = JSON.parse(fs.readFileSync(runtime, "utf8"));
+    const health = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(5000) });
+    assert(health.ok, `Frozen engine health returned ${health.status}`);
+
+    if (process.platform !== "win32") {
+      // Replace the path without touching the running process, as rebuilding the app does on macOS.
+      const replacement = path.join(home, "replacement");
+      fs.writeFileSync(replacement, "replacement executable");
+      fs.renameSync(replacement, executable);
+    }
+    const status = await fetch(`${baseUrl}/api/harnesses/upgrade/status?name=opencode`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = await status.json();
+    assert(status.ok && body.status === "idle", `Frozen engine upgrade status returned ${status.status}: ${body.error || body.status}`);
+
+    // Closing this pipe is the same release operation as quitting the desktop app.
+    child.stdin.end();
+    for (let attempt = 0; attempt < 50 && child.exitCode === null; attempt++) await sleep(100);
+    assert(child.exitCode === 0, `Frozen engine did not exit cleanly after desktop closed stdin (${child.exitCode})`);
+    assert(!fs.existsSync(runtime), "Frozen engine left stale runtime metadata after exit");
+    const stillListening = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(500) }).then(
+      () => true,
+      (error) => {
+        if (error.cause?.code === "ECONNREFUSED") return false;
+        throw error;
+      },
+    );
+    assert(!stillListening, "Frozen engine left an HTTP listener after the desktop exited");
+    console.log("  ✓ Bundled engine serves the upgrade route and releases its port on desktop exit");
+  } finally {
+    child.kill();
+    await closed;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 }
 
 /**
@@ -600,6 +660,13 @@ async function runVeteranPersona(browser) {
 }
 
 async function main() {
+  if (frozenEngineCheck) {
+    assert(process.argv[3], "--frozen-engine requires a path to the bundled engine");
+    await verifyFrozenEngineAfterReplacement(process.argv[3]);
+    return;
+  }
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+  const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({
     headless: true,
     executablePath:
@@ -624,7 +691,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  fs.writeFileSync(AUDIT_PATH, JSON.stringify(auditLog, null, 2), "utf-8");
+  if (!frozenEngineCheck) fs.writeFileSync(AUDIT_PATH, JSON.stringify(auditLog, null, 2), "utf-8");
   console.error(err);
   process.exit(1);
 });

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from unittest import mock
 
 from tomcat.config import Config, HarnessConfig, ModelConfig, load_config
+from tomcat.harness import installer
 from tomcat.harness.claude import ClaudeCodeHarness, _extract_claude_text
 from tomcat.harness.codex import CodexHarness, _extract_codex_text
 from tomcat.harness.hermes import HermesHarness, _extract_hermes_text
@@ -175,3 +177,29 @@ min_urgency = "urgent"
     assert cfg.outputs["webhook"].url == "https://example.com/hook"
     assert cfg.outputs["webhook"].min_urgency == "urgent"
     assert build_harness("codex", cfg).name == "codex"
+
+
+def test_opencode_repair_reports_failure_until_cli_can_start(monkeypatch) -> None:
+    monkeypatch.delenv("ONLYWHEN_SANDBOX_MODE", raising=False)
+    monkeypatch.setattr(installer, "_UPGRADE_JOBS", {})
+    monkeypatch.setattr(installer.shutil, "which", lambda _name: "npm.cmd")
+    monkeypatch.setattr(installer, "_run_npm_global_install", lambda *args, **kwargs: (0, "up to date"))
+    binary = r"C:\nodejs\opencode.cmd"
+    probes = iter([(binary, ""), (binary, ""), (binary, ""), (binary, "1.2.3")])
+    monkeypatch.setattr(installer, "find_best_cli_binary", lambda _name: next(probes))
+
+    for expected_status in ("error", "done"):
+        code, started = installer.upgrade_cli_engine("opencode")
+        assert code == 200 and started["status"] == "running"
+        deadline = time.monotonic() + 2
+        result = installer.get_engine_upgrade_status("opencode")
+        while result["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.01)
+            result = installer.get_engine_upgrade_status("opencode")
+        assert result["status"] == expected_status
+        if expected_status == "error":
+            assert result["version"] == ""
+            assert "仍无法在此设备上启动" in result["message"]
+        else:
+            assert result["version"] == "1.2.3"
+            assert result["binary_path"] == binary
