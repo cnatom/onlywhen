@@ -88,7 +88,9 @@ export function renderLinkSettingsSection(
   const skillUrl =
     linkInfo.remote_skill_url || "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md";
   const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare 加密中继并生成 OnlyWhen 连接码。`;
-  const aiServerPrompt = `请阅读 ${skillUrl} ，帮我把 OnlyWhen 部署到我的远程电脑或 Linux 服务器，并配置好安全连接。`;
+  const installCmdWin = "irm https://onlywhen.atengmu.top/install.ps1 | iex";
+  const installCmdUnix = "curl -fsSL https://onlywhen.atengmu.top/install.sh | bash";
+  const activeInstallCmd = appState.addDeviceCmdPlatform === "unix" ? installCmdUnix : installCmdWin;
 
   const hostRowsHtml = hostsList
     .map((h) => {
@@ -137,6 +139,23 @@ export function renderLinkSettingsSection(
                   <div class="field-lbl">连接码</div>
                   <input class="field-in" id="link-smart-input" value="${esc(appState.addDeviceDraft.raw)}" placeholder="粘贴另一台设备的连接码" autocomplete="off">
                 </div>
+                <div style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);">
+                  <div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px;">获取另一台设备的连接码</div>
+                  <div style="font-size:12px;color:var(--muted);line-height:1.6;">
+                    <div>1. <strong style="color:var(--text);font-weight:500;">已安装 OnlyWhen</strong>：在对方电脑打开「共享这台电脑」复制连接码</div>
+                    <div style="margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <span>2. <strong style="color:var(--text);font-weight:500;">全新电脑一键安装并生成连接码</strong>：在终端运行下方命令</span>
+                      <div class="mode-seg" style="transform:scale(0.92);transform-origin:right center;">
+                        <button class="mode-opt ${appState.addDeviceCmdPlatform === "win" ? "active" : ""}" data-cmd-plat="win" type="button">Windows</button>
+                        <button class="mode-opt ${appState.addDeviceCmdPlatform === "unix" ? "active" : ""}" data-cmd-plat="unix" type="button">macOS / Linux</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:8px;margin-top:8px;">
+                    <input class="field-in" id="link-install-cmd" value="${esc(activeInstallCmd)}" readonly style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;">
+                    <button class="btn sm" id="btn-copy-install-cmd" type="button" style="flex-shrink:0;">复制命令</button>
+                  </div>
+                </div>
                 <div>
                   <button class="btn sm" id="btn-toggle-add-adv" type="button" style="border:0;background:transparent;padding:2px 0;color:var(--muted);">
                     ${appState.showAddDeviceAdvanced ? "▾" : "▸"} 高级选项（可选）
@@ -152,11 +171,6 @@ export function renderLinkSettingsSection(
                             <div class="field-lbl">访问密钥（可选）</div>
                             <input class="field-in" id="link-smart-token" type="password" value="${esc(appState.addDeviceDraft.token || getServerToken())}" placeholder="留空表示无需密钥">
                           </div>
-                        </div>
-                        <div style="margin-top:8px;">
-                          <button class="btn sm" id="btn-copy-ai-server" type="button" style="border:0;background:transparent;padding:2px 0;color:var(--muted);">
-                            需要部署到远程设备？复制 AI 配置指令 →
-                          </button>
                         </div>`
                       : ""
                   }
@@ -279,9 +293,16 @@ export function renderLinkSettingsSection(
     appState.showAddDeviceAdvanced = !appState.showAddDeviceAdvanced;
     rerender();
   });
-  document.getElementById("btn-copy-ai-server")?.addEventListener("click", () => {
-    navigator.clipboard.writeText(aiServerPrompt);
-    toast("已复制，发给你的 AI 助手即可");
+  detail.querySelectorAll<HTMLButtonElement>("[data-cmd-plat]").forEach((b) =>
+    b.addEventListener("click", () => {
+      captureAddDeviceDraft();
+      appState.addDeviceCmdPlatform = b.dataset.cmdPlat === "unix" ? "unix" : "win";
+      rerender();
+    })
+  );
+  document.getElementById("btn-copy-install-cmd")?.addEventListener("click", () => {
+    navigator.clipboard.writeText(activeInstallCmd);
+    toast("已复制安装命令");
   });
   document.getElementById("btn-submit-add-dev")?.addEventListener("click", async (ev) => {
     captureAddDeviceDraft();

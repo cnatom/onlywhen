@@ -23,6 +23,7 @@ export interface AppState {
   activeSettingSection: SettingSection;
   showAddDevicePanel: boolean;
   showAddDeviceAdvanced: boolean;
+  addDeviceCmdPlatform: "win" | "unix";
   showSharePanel: boolean;
   sharePromptCopied: boolean;
   generatedShareUri: string;
@@ -66,6 +67,7 @@ export const appState: AppState = {
   activeSettingSection: "general",
   showAddDevicePanel: false,
   showAddDeviceAdvanced: false,
+  addDeviceCmdPlatform: "win",
   showSharePanel: false,
   sharePromptCopied: false,
   generatedShareUri: "",
