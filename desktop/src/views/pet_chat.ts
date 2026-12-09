@@ -1,9 +1,9 @@
 /** Desktop Pet Chat view, SSE message stream, image attachments, and quote replies. */
 
 import { api, getServerUrl, toast } from "../core/api";
-import { compressImageFile, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICON_REPLY } from "../core/dom";
+import { compressImageFile, engineIcon, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICON_REPLY } from "../core/dom";
 import { appState, reloadAll } from "../core/state";
-import type { PetMessage, PetQuote } from "../core/types";
+import type { HarnessItem, PetMessage, PetQuote } from "../core/types";
 
 export function mergePetMessages(incoming: PetMessage[]): void {
   const map = new Map<string, PetMessage>();
@@ -86,12 +86,14 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
               </div>
             </div>`;
           }
+          const engineTag = [m.engine_label, m.model].filter(Boolean).join(" · ");
+          const petMeta = [tStr, engineTag].filter(Boolean).join(" · ");
           return `<div class="msg-row pet">
             <div class="msg-pet-wrap">
               ${quoteHtml}
               ${imgsHtml}
               <div class="msg-pet-text">${esc(m.text)}</div>
-              <div class="msg-foot">${tStr ? `<span class="msg-meta">${esc(tStr)}</span>` : ""}${actsHtml}</div>
+              <div class="msg-foot">${petMeta ? `<span class="msg-meta">${esc(petMeta)}</span>` : ""}${actsHtml}</div>
             </div>
           </div>`;
         })
@@ -101,10 +103,13 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
         <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息、粘贴截图或直接回复悬浮气泡。</div>
       </div>`;
 
+  const thinkingLabel = appState.cachedHarnesses?.active_label
+    ? `${appState.cachedHarnesses.active_label} 思考中…`
+    : "思考中…";
   const thinkingHtml = appState.petStreamingText
     ? `<div class="msg-row pet"><div class="msg-pet-wrap"><div class="msg-pet-text">${esc(appState.petStreamingText)}</div></div></div>`
     : appState.petThinking
-    ? `<div class="msg-row pet"><div class="msg-thinking">思考中…</div></div>`
+    ? `<div class="msg-row pet"><div class="msg-thinking">${esc(thinkingLabel)}</div></div>`
     : "";
   thread.innerHTML = `${msgHtml}${thinkingHtml}`;
 
@@ -171,10 +176,204 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
     imgBtn.title = "添加图片";
   }
 
+  renderComposerEnginePill();
+
   if (scrollToBottom) {
     const sc = document.getElementById("chat-scroll");
     if (sc) sc.scrollTop = sc.scrollHeight;
   }
+}
+
+let _enginePopoverOpen = false;
+let _previewEngineName = "";
+
+function renderComposerEnginePill(): void {
+  const slot = document.getElementById("chat-engine-slot");
+  if (!slot) return;
+  const har = appState.cachedHarnesses;
+  const activeName = String(har?.active || "");
+  const activeLabel = String(har?.active_label || activeName || "未选择引擎");
+  const activeModel = String(har?.active_model || "");
+  const readyList: HarnessItem[] = (har?.harnesses || []).filter(
+    (h) => h.installed && h.state !== "broken" && h.visible_in_sidebar !== false
+  );
+  const pillText = activeModel ? `${activeLabel} · ${activeModel}` : activeLabel;
+
+  if (!_previewEngineName || !readyList.some((h) => h.name === _previewEngineName)) {
+    _previewEngineName = readyList.some((h) => h.name === activeName)
+      ? activeName
+      : readyList[0]?.name || activeName;
+  }
+
+  let popHtml = "";
+  if (_enginePopoverOpen) {
+    const previewEng = readyList.find((h) => h.name === _previewEngineName) || readyList[0] || null;
+    const leftRows = readyList.length
+      ? readyList
+          .map((h) => {
+            const isAct = h.name === activeName;
+            const isPrev = h.name === _previewEngineName;
+            return `<button class="chat-eng-side-item ${isPrev ? "selected" : ""}" data-preview-eng="${esc(h.name)}" type="button">
+              <span class="chat-eng-ico">${engineIcon(h.name)}</span>
+              <span class="chat-eng-side-name">${esc(h.label)}</span>
+              ${isAct ? `<span class="chat-eng-live-dot" title="当前使用中"></span>` : ""}
+            </button>`;
+          })
+          .join("")
+      : `<div class="chat-eng-empty">暂无引擎</div>`;
+
+    let rightBody = `<div class="chat-eng-empty">请先在引擎页安装或启用本地引擎</div>`;
+    let rightFoot = "";
+    if (previewEng) {
+      const models = previewEng.models || [];
+      const isActEng = previewEng.name === activeName;
+      if (models.length) {
+        rightBody = models
+          .map((m) => {
+            const mid = String(m.id || "");
+            const isPicked = isActEng && mid === activeModel;
+            const isDefault = !isActEng && mid === previewEng.model;
+            return `<button class="chat-eng-model-opt ${isPicked ? "active" : ""}" data-pick-eng="${esc(previewEng.name)}" data-pick-model="${esc(mid)}" type="button">
+              <span class="chat-eng-model-id">${esc(mid)}</span>
+              ${isPicked ? `<span class="chat-eng-check">✓</span>` : isDefault ? `<span class="chat-eng-def">默认</span>` : ""}
+            </button>`;
+          })
+          .join("");
+      } else {
+        rightBody = `<div class="chat-eng-empty" style="padding:16px 10px;">
+          <div style="margin-bottom:8px;">暂无可用模型列表</div>
+          <button class="btn sm primary" data-pick-eng="${esc(previewEng.name)}" data-pick-model="" type="button">使用 ${esc(previewEng.label)}</button>
+        </div>`;
+      }
+      const rLevels = previewEng.reasoning_levels || [];
+      if (previewEng.supports_reasoning && rLevels.length) {
+        rightFoot = `<div class="chat-eng-reason-bar">
+          <span class="chat-eng-reason-lbl">推理</span>
+          <div class="chat-eng-reason-pills">${rLevels
+            .map(
+              (lv) =>
+                `<button class="chat-eng-reason-btn ${lv === previewEng.reasoning ? "active" : ""}" data-quick-reason-eng="${esc(previewEng.name)}" data-quick-reason="${esc(lv)}" type="button">${esc(lv)}</button>`
+            )
+            .join("")}</div>
+        </div>`;
+      }
+    }
+
+    popHtml = `<div class="chat-engine-popover dual" id="chat-engine-popover">
+      <div class="chat-eng-col-left">
+        <div class="chat-eng-col-head">引擎</div>
+        <div class="chat-eng-side-list">${leftRows}</div>
+        <div class="chat-eng-foot">
+          <button class="chat-eng-manage" id="btn-chat-goto-engines" type="button">引擎设置…</button>
+        </div>
+      </div>
+      <div class="chat-eng-col-right">
+        <div class="chat-eng-col-head">${esc(previewEng ? previewEng.label : "模型")}${previewEng?.models?.length ? ` (${previewEng.models.length})` : ""}</div>
+        <div class="chat-eng-models-list">${rightBody}</div>
+        ${rightFoot}
+      </div>
+    </div>`;
+  }
+
+  slot.innerHTML = `<div class="chat-composer-meta">
+    <div class="chat-engine-anchor">
+      ${popHtml}
+      <button class="chat-engine-pill" id="btn-chat-engine-picker" type="button" title="当前引擎与模型（点击快速切换）">
+        <span class="chat-eng-ico">${engineIcon(activeName)}</span>
+        <span class="chat-engine-pill-txt">${esc(pillText)}</span>
+        <span class="chat-engine-caret">▾</span>
+      </button>
+    </div>
+  </div>`;
+
+  document.getElementById("chat-engine-popover")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+  });
+
+  document.getElementById("btn-chat-engine-picker")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    _enginePopoverOpen = !_enginePopoverOpen;
+    if (_enginePopoverOpen) _previewEngineName = activeName;
+    renderComposerEnginePill();
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-preview-eng]").forEach((btn) =>
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const target = btn.dataset.previewEng || "";
+      if (target && target !== _previewEngineName) {
+        _previewEngineName = target;
+        renderComposerEnginePill();
+      }
+    })
+  );
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-pick-eng]").forEach((btn) =>
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const engName = btn.dataset.pickEng || "";
+      const modelId = btn.dataset.pickModel || "";
+      if (!engName) return;
+      if (engName === activeName && (!modelId || modelId === activeModel)) {
+        _enginePopoverOpen = false;
+        renderComposerEnginePill();
+        return;
+      }
+      const allBtns = Array.from(slot.querySelectorAll<HTMLButtonElement>("[data-pick-eng]"));
+      allBtns.forEach((b) => { b.disabled = true; });
+      try {
+        let snap: any = null;
+        if (engName !== activeName) {
+          const r1 = await api("/api/harnesses/use", { provider: engName });
+          snap = r1.harnesses_snapshot || snap;
+        }
+        if (modelId) {
+          const r2 = await api("/api/harnesses/model", { name: engName, model: modelId });
+          snap = r2.harnesses_snapshot || snap;
+        }
+        if (snap) {
+          appState.cachedHarnesses = snap;
+        }
+        _enginePopoverOpen = false;
+        updatePetChatDynamic(false);
+        const lbl = appState.cachedHarnesses?.active_label || engName;
+        const mod = appState.cachedHarnesses?.active_model || modelId;
+        toast(mod ? `已切换：${lbl} · ${mod}` : `已切换引擎：${lbl}`);
+      } catch (e: any) {
+        toast(e.message || "切换失败");
+        allBtns.forEach((b) => { b.disabled = false; });
+      }
+    })
+  );
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-quick-reason]").forEach((btn) =>
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const engName = btn.dataset.quickReasonEng || "";
+      const lv = btn.dataset.quickReason || "";
+      if (!engName || !lv) return;
+      btn.disabled = true;
+      try {
+        const res = await api("/api/harnesses/model", { name: engName, reasoning: lv });
+        if (res.harnesses_snapshot) {
+          appState.cachedHarnesses = res.harnesses_snapshot;
+        }
+        renderComposerEnginePill();
+        toast(`推理强度已设为 ${lv}`);
+      } catch (e: any) {
+        toast(e.message || "设置推理强度失败");
+        btn.disabled = false;
+      }
+    })
+  );
+
+  document.getElementById("btn-chat-goto-engines")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    _enginePopoverOpen = false;
+    if (_previewEngineName) appState.activeEngineId = _previewEngineName;
+    renderComposerEnginePill();
+    document.querySelector<HTMLButtonElement>('.tab-pill[data-tab="brain"]')?.click();
+  });
 }
 
 export function renderPetChat(scrollToBottom = false): void {
@@ -197,9 +396,23 @@ export function renderPetChat(scrollToBottom = false): void {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
             </button>
           </form>
+          <div id="chat-engine-slot"></div>
         </div>
       </div>
     `;
+
+    document.addEventListener("click", () => {
+      if (_enginePopoverOpen) {
+        _enginePopoverOpen = false;
+        renderComposerEnginePill();
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && _enginePopoverOpen) {
+        _enginePopoverOpen = false;
+        renderComposerEnginePill();
+      }
+    });
 
     const input = document.getElementById("chat-input") as HTMLTextAreaElement;
     const fileIn = document.getElementById("chat-file-in") as HTMLInputElement;

@@ -15,7 +15,34 @@ from tomcat.harness.base import (
     combine_prompt,
     probe_version,
     run_streaming_cli,
+    subprocess_hidden_kwargs,
 )
+
+_CODEX_EXEC_FLAGS_CACHE: dict[str, set[str]] = {}
+
+
+def _codex_supported_exec_flags(binary_path: str) -> set[str]:
+    """Detect optional speedup flags supported by this Codex CLI build (cached per path)."""
+    cached = _CODEX_EXEC_FLAGS_CACHE.get(binary_path)
+    if cached is not None:
+        return cached
+    supported: set[str] = set()
+    try:
+        proc = subprocess.run(
+            [binary_path, "exec", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            **subprocess_hidden_kwargs(),
+        )
+        help_txt = (proc.stdout or "") + (proc.stderr or "")
+        for flag in ("--ephemeral", "--ignore-user-config"):
+            if flag in help_txt:
+                supported.add(flag)
+    except Exception:
+        pass
+    _CODEX_EXEC_FLAGS_CACHE[binary_path] = supported
+    return supported
 
 
 def _extract_codex_text(stdout: str) -> str:
@@ -131,6 +158,11 @@ class CodexHarness:
             self.sandbox,
             "--skip-git-repo-check",
         ]
+        opt_flags = _codex_supported_exec_flags(path)
+        if "--ephemeral" in opt_flags:
+            cmd.append("--ephemeral")
+        if "--ignore-user-config" in opt_flags:
+            cmd.append("--ignore-user-config")
         target_model = model or self.model
         if target_model:
             cmd.extend(["-m", target_model])

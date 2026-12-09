@@ -50,6 +50,9 @@ def start_engine_device_auth(engine_name: str) -> tuple[int, dict[str, Any]]:
             except Exception:
                 pass
 
+        from tomcat.harness.shell_env import sync_system_proxy_env
+
+        sync_system_proxy_env()
         try:
             proc = subprocess.Popen(
                 [binary, "login", "--device-auth"],

@@ -15,32 +15,31 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 统一数据目录、配置与环境解析 | `src/tomcat/config.py` | Python | CLI / Server / Desktop | active |
 | SQLite 持久化与原子元数据更新 | `src/tomcat/core/store.py`（`SCHEMA_VERSION = 1`、`update_meta`、`list_open_loops`） | Python | 全后端 | active |
+| 多账号邮箱收件箱与提醒目标解析 | `src/tomcat/mail/accounts.py`（`list_email_inboxes`、`resolve_active_inboxes`、`list_email_targets`、`resolve_active_targets`） | Python | API / `MailWatcher` / `EmailOutput` | active |
 | HTTP 控制面路由与请求/CORS 校验 | `src/tomcat/server/http.py`、`src/tomcat/server/app.py` | Python | Desktop / Web / Companion | active |
-| 服务依赖容器与远程 E2EE RPC 代理 | `src/tomcat/server/context.py`、`src/tomcat/server/relay_bridge.py` | Python | 全路由 / 中继 | active |
-| HTTP 领域路由 | `src/tomcat/server/routes/{system,feed,harnesses,channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
+| 服务依赖容器与远程 E2EE 热重载桥接 | `src/tomcat/server/context.py`、`src/tomcat/server/relay_bridge.py`（`RelayBridgeManager`） | Python | 全路由 / 中继 | active |
+| HTTP 领域路由 | `src/tomcat/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
 | 后端领域服务（气泡上下文/引擎聚合/设备通道） | `src/tomcat/server/services/{pet_context,harnesses,hosts_channels}.py` | Python | HTTP 路由 | active |
-| 旧 `action_server` 兼容门面 | `src/tomcat/mail/action_server.py`（33 行薄转发） | Python | 历史导入兼容 | deprecated |
-| CLI 入口与子命令分发 | `src/tomcat/cli.py`（`owhen` / `onlywhen` / `tomcat`） | Python | 用户 / AI 助手 | active |
-| 本地 LLM CLI 引擎目录、发现、安装与鉴权 | `src/tomcat/harness/{versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
+| CLI 入口、参数解析与插件子命令 | `src/tomcat/cli.py`、`src/tomcat/cli_parser.py`、`src/tomcat/cli_plugins.py`（`owhen` / `onlywhen` / `tomcat`） | Python | 用户 / AI 助手 | active |
+| 本地 LLM CLI 引擎目录、环境还原、状态缓存与鉴权 | `src/tomcat/harness/{shell_env,status_manager,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
 | 通用插件协议与 SDK | `src/tomcat/plugins/{base,sdk,catalog}.py` | Python | 所有可选通道插件 | active |
 | 微信可选通道插件（含独立 UI 与 CLI） | `src/tomcat/plugins/wechat/` | Python + HTML | 按需安装 | active |
 | 桌面端核心层（类型/状态/API/DOM/平台抽象） | `desktop/src/core/{types,state,api,dom,platform}.ts` | TypeScript | Desktop / Web UI | active |
 | 桌面端协调入口与样式 | `desktop/src/main.ts`、`desktop/src/styles.css` | TypeScript + CSS | Desktop / Web UI | active |
-| 桌面端业务视图 | `desktop/src/views/{feed,pet_chat,channels,email_channel,marketplace,engines,settings,onboarding}.ts` | TypeScript | Desktop / Web UI | active |
+| 桌面端业务视图 | `desktop/src/views/{feed,pet_chat,channels,email_channel,marketplace,engines,engine_detail,engine_pollers,settings,settings_hosts,onboarding}.ts` | TypeScript | Desktop / Web UI | active |
 | 桌面端与 Sidecar 联编构建 | `scripts/build_desktop.sh`（PyInstaller `owhen-engine` + Tauri `OnlyWhen.app`） | Bash | 本地构建与部署 | active |
 | 确定性 E2E 6 条硬门禁 | `e2e/test_e2e.mjs`、`e2e/run_e2e.sh`（Docker `fresh:18899` + `veteran:18900`） | Node + Playwright | CI / 回归门禁 | active |
-| 离线多模态视觉审计 | `e2e/agentic_qa.mjs` | Node + OpenCode | 按需视觉走查 | active |
-| 物理机全真活体探索 QA 测试员 | `e2e/explore_qa.mjs`、`.agents/skills/onlywhen-qa-explorer/SKILL.md` | Node + OpenCode + Playwright MCP | 黑盒探索式 QA | active |
+| 物理机全真活体探索 QA 测试员 | `e2e/explore_qa.mjs`、`.agents/skills/onlywhen-qa-explorer/SKILL.md` | Node + OpenCode + Playwright MCP | 黑盒探索式 QA 与视觉巡逻 | active |
 | AI 社交剧场（虚拟 IM 多人聊天模拟器） | `e2e/im_theater.mjs`（零工具 LLM + 微信 `ingest` 协议） | Node + OpenCode | 活体探索 Stage 2 | active |
 
 ## 2. 已知待收敛项 / 技术债登记
 
 | 编号 | 项目 | 现状与目标 | 状态 |
 | :--- | :--- | :--- | :--- |
-| C1 | 多账号邮箱监听与提醒发送 | `email_inboxes` / `email_targets` 已持久化在 SQLite `meta`，但 `watch.py` 与 `email_out.py` 仍主要读取主 `config.toml` 邮箱配置；后续应收敛为统一遍历 SQLite 多账号列表。 | candidate |
-| C2 | 运行时中继桥接热重载 | `src/tomcat/server/relay_bridge.py` 在服务启动时绑定配对态，运行时切换配对需重启服务；后续可补充动态热重载。 | candidate |
-| C3 | `e2e/agentic_qa.mjs` 与 `e2e/explore_qa.mjs` | 离线看图审计与活体 Playwright MCP 探索目前并存；待活体探索稳定覆盖视觉巡逻后，可评估是否退役离线版。 | candidate |
-| C4 | `src/tomcat/mail/action_server.py` 门面 | 仅保留 33 行兼容导出供历史引用；确认外部与测试零引用后可移除。 | deprecated |
+| C1 | 多账号邮箱监听与提醒发送 | 已收敛到单一权威解析层 `src/tomcat/mail/accounts.py`，`MailWatcher` 与 `EmailOutput` 已统一遍历 SQLite + 主配置启用的多账号。 | retired |
+| C2 | 运行时中继桥接热重载 | 已在 `src/tomcat/server/relay_bridge.py` 实现线程安全的 `RelayBridgeManager.sync()`，由 `hosts.py` 配对路由自动触发热切换并在服务关闭时回收。 | retired |
+| C3 | `e2e/agentic_qa.mjs` 与 `e2e/explore_qa.mjs` | 离线版 `e2e/agentic_qa.mjs` 已退役删除，统一由 `e2e/explore_qa.mjs` 承担活体探索与视觉审计。 | retired |
+| C4 | `src/tomcat/mail/action_server.py` 门面 | 已将全仓引用迁移至 `tomcat.server.app` 并删除 `action_server.py` 门面。 | retired |
 
 ## 3. 非事实源目录保留策略
 

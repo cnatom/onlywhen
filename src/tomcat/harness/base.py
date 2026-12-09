@@ -119,6 +119,9 @@ def run_streaming_cli(
 
     When ``on_delta`` is omitted, uses ``subprocess.run`` directly for minimal overhead.
     """
+    from tomcat.harness.shell_env import sync_system_proxy_env
+
+    sync_system_proxy_env()
     if on_delta is None:
         proc_r = subprocess.run(
             cmd,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +13,6 @@ from tomcat.harness.base import (
     HarnessError,
     HarnessInfo,
     combine_prompt,
-    probe_version,
     run_streaming_cli,
 )
 
@@ -80,7 +78,9 @@ class HermesHarness:
             return False
 
     def detect(self) -> HarnessInfo:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, version = resolve_cli_binary(self.binary, "hermes")
         in_proc = self._has_in_process()
         if not path and not in_proc:
             return HarnessInfo(
@@ -90,7 +90,7 @@ class HermesHarness:
                 authenticated=False,
                 detail="Not found on PATH (see https://hermes-agent.nousresearch.com)",
             )
-        version = probe_version(path) if path else "in-process"
+        version = version if path else "in-process"
         hermes_home = Path.home() / ".hermes"
         local_hermes = Path.home() / "AppData" / "Local" / "hermes"
         has_profile = hermes_home.is_dir() or local_hermes.is_dir() or in_proc
@@ -119,9 +119,12 @@ class HermesHarness:
         images: list[str] | None = None,
         on_delta: Callable[[str], None] | None = None,
     ) -> str:
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, _ = resolve_cli_binary(self.binary, "hermes")
         # Prefer in-process HermesRunner when running inside Hermes's own Python environment
         # (preserves 100% compatibility with existing Windows Hermes setups).
-        if self._has_in_process() and not shutil.which(self.binary):
+        if self._has_in_process() and not path:
             out = HermesRunner(self.model_config).run(
                 system_prompt, user_text, budget=budget, model=model or self.model or None
             )
@@ -129,7 +132,6 @@ class HermesHarness:
                 on_delta(out)
             return out
 
-        path = shutil.which(self.binary)
         if not path:
             raise HarnessError("Hermes CLI not found on PATH")
 

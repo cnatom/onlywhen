@@ -12,12 +12,12 @@ from pathlib import Path
 import pytest
 
 from tomcat.core.store import Store
-from tomcat.mail.action_server import serve_actions
 from tomcat.mail.actions import ActionTokenService
 from tomcat.outputs.base import OutputMessage
 from tomcat.outputs.pet_out import PetEventBroker, PetOutput, discover_codex_pets
 from tomcat.plugins.wechat import WeChatPlugin
 from tomcat.relay import get_pairing, init_pairing, join_pairing, open_envelope, seal_envelope
+from tomcat.server.app import serve_actions
 
 
 def test_discover_codex_pets_v1_and_v2(tmp_path: Path) -> None:
@@ -172,6 +172,65 @@ def test_wechat_urgent_mentions_respect_quiet_mode_dnd_and_input_switch(tmp_path
         while not store.recent_decisions() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert [(d["decision"], d["reason"]) for d in store.recent_decisions()] == [("speak", text)]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_companion_chatter_does_not_pollute_pending_signals_while_urgent_does(tmp_path: Path) -> None:
+    store = Store(tmp_path / "rt.sqlite3")
+    store.put("installed_plugins", ["wechat"])
+    store.put("pet_mode", "companion")
+    server = serve_actions(
+        "127.0.0.1", 0, store, ActionTokenService(store, base_url="http://127.0.0.1"),
+        home=tmp_path, plugins=[WeChatPlugin()],
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+
+    def ingest(key: str, text: str, *, urgent: bool = False, is_self: bool = False) -> dict:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/events/ingest",
+            data=json.dumps(
+                {
+                    "source": "wechat",
+                    "account": "work",
+                    "chat": "李虎",
+                    "sender": "我" if is_self else "李虎",
+                    "ev_key": key,
+                    "text": text,
+                    "urgent": urgent,
+                    "is_self": is_self,
+                    "no_ai": True,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.load(response)
+
+    try:
+        # Establish active chat focus with an outgoing user message first.
+        ingest("focus-0", "在吗", is_self=True)
+
+        # 1. Casual chatter in companion mode: pet reacts in chat/bubble, NOT pending signals.
+        casual = ingest("casual-1", "最近不知道他怎么回事")
+        assert casual["reacted"] is True and casual["pet_mode"] == "companion"
+        deadline = time.monotonic() + 3.5
+        while not store.list_pet_messages() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert len(store.list_pet_messages()) == 1
+        assert store.recent_decisions() == []
+
+        # 2. Urgent message in companion mode: still creates a pending speak signal.
+        urg_text = "紧急 @我：线上支付异常，立刻处理"
+        urg = ingest("urgent-1", urg_text, urgent=True)
+        assert urg["reacted"] is True
+        deadline = time.monotonic() + 2.0
+        while not store.recent_decisions() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert [(d["decision"], d["reason"]) for d in store.recent_decisions()] == [("speak", urg_text)]
     finally:
         server.shutdown()
         server.server_close()

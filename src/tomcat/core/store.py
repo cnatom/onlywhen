@@ -554,6 +554,8 @@ class Store:
         title: str = "",
         quote: dict[str, Any] | None = None,
         images: list[str] | None = None,
+        engine_label: str = "",
+        model: str = "",
         ts: float | None = None,
         msg_id: str | None = None,
     ) -> dict[str, Any]:
@@ -561,16 +563,23 @@ class Store:
         mid = (msg_id or "").strip() or f"pm_{int(now_ts * 1000)}_{hashlib.sha1(f'{role}:{text}:{now_ts}'.encode()).hexdigest()[:6]}"
         q_clean: dict[str, Any] | None = dict(quote) if isinstance(quote, dict) and quote else None
         img_list = [str(u) for u in (images or []) if str(u).strip()]
-        if img_list:
+        eng_clean = (engine_label or "").strip()
+        mod_clean = (model or "").strip()
+        if img_list or eng_clean or mod_clean:
             q_clean = dict(q_clean or {})
-            q_clean["_images"] = img_list
+            if img_list:
+                q_clean["_images"] = img_list
+            if eng_clean:
+                q_clean["_engine"] = eng_clean
+            if mod_clean:
+                q_clean["_model"] = mod_clean
         q_json = json.dumps(q_clean, ensure_ascii=False) if q_clean else None
         with self.connect() as db:
             db.execute(
                 "INSERT OR IGNORE INTO pet_messages(id, role, text, title, ts, quote) VALUES(?,?,?,?,?,?)",
                 (mid, role, text, title or "", now_ts, q_json),
             )
-        ret_quote = {k: v for k, v in (q_clean or {}).items() if k != "_images"} or None
+        ret_quote = {k: v for k, v in (q_clean or {}).items() if k not in ("_images", "_engine", "_model")} or None
         return {
             "id": mid,
             "role": role,
@@ -579,6 +588,8 @@ class Store:
             "ts": now_ts,
             "quote": ret_quote,
             "images": img_list,
+            "engine_label": eng_clean,
+            "model": mod_clean,
         }
 
     def list_pet_messages(self, limit: int = 100) -> list[dict[str, Any]]:
@@ -592,6 +603,8 @@ class Store:
             q_raw = r["quote"]
             q_obj = None
             imgs: list[str] = []
+            eng_lbl = ""
+            mod_id = ""
             if q_raw:
                 try:
                     parsed = json.loads(q_raw)
@@ -599,6 +612,8 @@ class Store:
                         raw_imgs = parsed.pop("_images", None)
                         if isinstance(raw_imgs, list):
                             imgs = [str(x) for x in raw_imgs if str(x).strip()]
+                        eng_lbl = str(parsed.pop("_engine", "") or "").strip()
+                        mod_id = str(parsed.pop("_model", "") or "").strip()
                         q_obj = parsed or None
                 except Exception:
                     q_obj = None
@@ -611,6 +626,8 @@ class Store:
                     "ts": float(r["ts"]),
                     "quote": q_obj,
                     "images": imgs,
+                    "engine_label": eng_lbl,
+                    "model": mod_id,
                 }
             )
         return out

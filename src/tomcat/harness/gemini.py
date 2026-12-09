@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +12,6 @@ from tomcat.harness.base import (
     HarnessError,
     HarnessInfo,
     combine_prompt,
-    probe_version,
     subprocess_hidden_kwargs,
 )
 
@@ -68,7 +66,9 @@ class GeminiHarness:
         self.extra_args = list(extra_args or [])
 
     def detect(self) -> HarnessInfo:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, version = resolve_cli_binary(self.binary, "gemini")
         if not path:
             return HarnessInfo(
                 name=self.name,
@@ -77,7 +77,6 @@ class GeminiHarness:
                 authenticated=False,
                 detail="未安装（npm install -g @google/gemini-cli）",
             )
-        version = probe_version(path)
         gdir = Path.home() / ".gemini"
         authed = gdir.is_dir() or bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
         detail = "已登录" if authed else "请运行 gemini 完成登录"
@@ -101,7 +100,9 @@ class GeminiHarness:
         images: list[str] | None = None,
         on_delta: Callable[[str], None] | None = None,
     ) -> str:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, _ = resolve_cli_binary(self.binary, "gemini")
         if not path:
             raise HarnessError("Gemini CLI 未安装")
         chosen_model = (model or self.model or "").strip()
@@ -112,6 +113,9 @@ class GeminiHarness:
         if chosen_model and chosen_model != "default":
             cmd.extend(["-m", chosen_model])
         cmd.extend(self.extra_args)
+        from tomcat.harness.shell_env import sync_system_proxy_env
+
+        sync_system_proxy_env()
         try:
             proc = subprocess.run(
                 cmd,

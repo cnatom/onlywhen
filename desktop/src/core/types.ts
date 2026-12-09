@@ -66,6 +66,8 @@ export interface PetMessage {
   ts?: number;
   quote?: PetQuote | null;
   images?: string[];
+  engine_label?: string;
+  model?: string;
 }
 
 export interface OverviewResponse {

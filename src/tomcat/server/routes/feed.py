@@ -117,25 +117,29 @@ def register(router: Router, ctx: ServerContext) -> None:
             state_s: str,
             urg_s: str,
             quote_obj: dict[str, Any] | None = None,
+            *,
+            record_signal: bool = False,
         ) -> None:
             saved_p = ctx.store.add_pet_message("pet", msg_s, title=title_s, quote=quote_obj)
-            dec_id = f"rt:{source}:{saved_p['id']}"
-            try:
-                ctx.store.record_decision(
-                    decision_id=dec_id,
-                    ts=time.time(),
-                    trigger_kind=source,
-                    event_ids=[ev_key],
-                    report_id=dec_id,
-                    decision="speak",
-                    reason=msg_s[:240],
-                    actions=[],
-                    message_subject=title_s[:120],
-                    model="realtime",
-                    elapsed_ms=0,
-                )
-            except Exception:
-                log.exception("realtime_decision_save_failed")
+            dec_id = ""
+            if record_signal:
+                dec_id = f"rt:{source}:{saved_p['id']}"
+                try:
+                    ctx.store.record_decision(
+                        decision_id=dec_id,
+                        ts=time.time(),
+                        trigger_kind=source,
+                        event_ids=[ev_key],
+                        report_id=dec_id,
+                        decision="speak",
+                        reason=msg_s[:240],
+                        actions=[],
+                        message_subject=title_s[:120],
+                        model="realtime",
+                        elapsed_ms=0,
+                    )
+                except Exception:
+                    log.exception("realtime_decision_save_failed")
             broker.say(
                 msg_s, title=title_s, state=state_s, urgency=urg_s,
                 quote=quote_obj, msg_id=saved_p["id"], report_id=dec_id,
@@ -205,6 +209,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                             "waving",
                             "urgent" if is_urg else "normal",
                             quote_obj,
+                            record_signal=is_urg,
                         )
                     except Exception as exc:
                         log.warning("companion_whisper_failed err=%s", exc)
@@ -215,14 +220,16 @@ def register(router: Router, ctx: ServerContext) -> None:
                                 "waiting",
                                 "normal",
                                 quote_obj,
+                                record_signal=False,
                             )
                 else:
                     _emit_pet(
                         title_s,
                         str(last_ev.get("text") or "")[:140],
                         "waving" if is_urg else "waiting",
-                                "normal",
+                        "urgent" if is_urg else "normal",
                         quote_obj,
+                        record_signal=is_urg,
                     )
 
             if urgent:

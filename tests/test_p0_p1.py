@@ -14,12 +14,12 @@ from tomcat.agent.runner import FakeRunner
 from tomcat.config import Config
 from tomcat.core.store import Store
 from tomcat.doctor import run_doctor, send_welcome_email
-from tomcat.mail.action_server import execute_action, serve_actions
 from tomcat.mail.actions import ActionTokenService
 from tomcat.mail.transport import MemoryMailTransport
 from tomcat.runtime.orchestrator import Orchestrator
 from tomcat.scheduling.calendar_caldav import MemoryCalendarProvider
 from tomcat.scheduling.timers import TimerService
+from tomcat.server.app import execute_action, serve_actions
 from tomcat.service import install_services, render_service_files
 
 TZ = dt.timezone(dt.timedelta(hours=8))

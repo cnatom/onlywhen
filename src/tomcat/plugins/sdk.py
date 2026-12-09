@@ -15,6 +15,7 @@ SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 PLUGIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 FORBIDDEN_CORE_IMPORTS = (
     "tomcat.mail.action_server",
+    "tomcat.server",
     "tomcat.agent.judge",
     "tomcat.cli",
 )

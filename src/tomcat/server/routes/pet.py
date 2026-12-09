@@ -245,12 +245,18 @@ def register(router: Router, ctx: ServerContext) -> None:
             broker.set_state("review", detail="replying")
             reply_text = ""
             err_msg = ""
+            used_engine = ""
+            used_model = ""
             try:
                 if cfg_obj is not None and not body.get("no_ai"):
                     from tomcat.harness.realtime import run_harness_realtime
 
-                    runner, m_ov, _vis, _lbl = ctx.resolve_fast_runner(cfg_obj)
-                    ctx_block = ctx.build_pet_live_context(include_pet_chat=True)
+                    runner, m_ov, _vis, eng_lbl = ctx.resolve_fast_runner(cfg_obj)
+                    ctx_block = ctx.build_pet_live_context(
+                        include_pet_chat=True,
+                        runtime_engine=eng_lbl,
+                        runtime_model=m_ov or "",
+                    )
                     streamed_buf: list[str] = []
 
                     def _on_delta(chunk: str) -> None:
@@ -264,13 +270,16 @@ def register(router: Router, ctx: ServerContext) -> None:
                             runner,
                             _PET_REPLY_SYSTEM_PROMPT,
                             ctx_block,
-                            budget=25,
+                            budget=60,
                             model=m_ov,
                             images=clean_data_uris or None,
                             on_delta=_on_delta,
                         )
+                        used_engine = eng_lbl
+                        used_model = m_ov or ""
                     except Exception as first_exc:
-                        if m_ov:
+                        is_timeout = "timed out" in str(first_exc).lower() or "timeout" in str(first_exc).lower()
+                        if m_ov and not is_timeout:
                             log.warning(
                                 "pet_reply_model_override_failed model=%s err=%s; retrying default",
                                 m_ov,
@@ -280,11 +289,13 @@ def register(router: Router, ctx: ServerContext) -> None:
                                 runner,
                                 _PET_REPLY_SYSTEM_PROMPT,
                                 ctx_block,
-                                budget=25,
+                                budget=60,
                                 model=None,
                                 images=clean_data_uris or None,
                                 on_delta=_on_delta,
                             )
+                            used_engine = eng_lbl
+                            used_model = ""
                         else:
                             raise
                     reply_text = ctx.apply_pet_sync_actions(raw_out)
@@ -299,7 +310,13 @@ def register(router: Router, ctx: ServerContext) -> None:
                 else:
                     reply_text = "收到啦，我已经记下了。有需要随时再叫我。"
 
-            saved_pet = ctx.store.add_pet_message("pet", reply_text[:500], title="OnlyWhen")
+            saved_pet = ctx.store.add_pet_message(
+                "pet",
+                reply_text[:500],
+                title="OnlyWhen",
+                engine_label=used_engine,
+                model=used_model,
+            )
             broker.say(saved_pet["text"], title="OnlyWhen", state="waving", ttl_sec=14, msg_id=saved_pet["id"])
             if pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
                 try:

@@ -11,6 +11,7 @@ from typing import Any
 from tomcat.companion import CompanionEngine
 from tomcat.core.store import Store
 from tomcat.harness.realtime import StaleRequestTracker
+from tomcat.harness.status_manager import HarnessStatusManager
 from tomcat.mail.actions import ActionTokenService
 from tomcat.scheduling.reminders import ReminderService
 from tomcat.scheduling.timers import TimerService
@@ -66,6 +67,22 @@ class ServerContext:
         self.server_port = server_port
         self.companion_engine = CompanionEngine()
         self.stale_tracker = StaleRequestTracker()
+        self.relay_manager: Any = None
+        cache_dir = (home / "userdata") if home else (state_dir if state_dir else None)
+        cache_path = (cache_dir / "harness_status_cache.json") if cache_dir else None
+        self.harness_manager = HarnessStatusManager(store, cache_path=cache_path)
+
+    def reload_relay_bridge(self) -> bool:
+        """Hot-reload the background RelayBridge to match current SQLite pairing state."""
+        mgr = self.relay_manager
+        if mgr is None:
+            return False
+        try:
+            return bool(mgr.sync())
+        except Exception as exc:
+            if self.logger:
+                self.logger.warning("relay_bridge_reload_failed err=%s", exc)
+            return False
 
     def effective_port(self) -> int:
         if self.server_port and int(self.server_port) > 0:
@@ -320,8 +337,19 @@ class ServerContext:
     def append_secretary_memo(self, memo: str) -> None:
         pet_svc.append_secretary_memo(self, memo)
 
-    def build_pet_live_context(self, *, include_pet_chat: bool = True) -> str:
-        return pet_svc.build_pet_live_context(self, include_pet_chat=include_pet_chat)
+    def build_pet_live_context(
+        self,
+        *,
+        include_pet_chat: bool = True,
+        runtime_engine: str = "",
+        runtime_model: str = "",
+    ) -> str:
+        return pet_svc.build_pet_live_context(
+            self,
+            include_pet_chat=include_pet_chat,
+            runtime_engine=runtime_engine,
+            runtime_model=runtime_model,
+        )
 
     def apply_pet_sync_actions(self, raw_reply: str) -> str:
         return pet_svc.apply_pet_sync_actions(self, raw_reply)
@@ -329,8 +357,21 @@ class ServerContext:
     def merged_pet_messages(self, limit: int = 120) -> list[dict[str, Any]]:
         return pet_svc.merged_pet_messages(self, limit=limit)
 
-    def build_harnesses_payload(self, cfg_obj: Any, *, refresh_models: bool = False) -> dict[str, Any]:
-        return harness_svc.build_harnesses_payload(self, cfg_obj, refresh_models=refresh_models)
+    def build_harnesses_payload(
+        self,
+        cfg_obj: Any,
+        *,
+        refresh_models: bool = False,
+        target_engine: str | None = None,
+        hydrate_path: bool = False,
+    ) -> dict[str, Any]:
+        return harness_svc.build_harnesses_payload(
+            self,
+            cfg_obj,
+            refresh_models=refresh_models,
+            target_engine=target_engine,
+            hydrate_path=hydrate_path,
+        )
 
     def resolve_fast_runner(self, cfg_obj: Any) -> tuple[Any, str | None, bool, str]:
         return harness_svc.resolve_fast_runner(self, cfg_obj)

@@ -7,8 +7,8 @@ import urllib.error
 import urllib.request
 
 from tomcat.core.store import Store
-from tomcat.mail.action_server import execute_action, serve_actions
 from tomcat.mail.actions import ActionTokenService, inject_buttons, parse_actions
+from tomcat.server.app import execute_action, serve_actions
 
 
 def test_parse_actions_validates_and_drops_bad_entries() -> None:

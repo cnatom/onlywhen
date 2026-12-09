@@ -91,8 +91,15 @@ def make_handler(
 class _ReusableHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     _runtime_file: Path | None = None
+    _relay_manager: Any = None
 
     def server_close(self) -> None:
+        mgr = getattr(self, "_relay_manager", None)
+        if mgr is not None:
+            try:
+                mgr.stop()
+            except Exception:
+                pass
         rf = getattr(self, "_runtime_file", None)
         if rf is not None:
             try:
@@ -173,7 +180,12 @@ def serve_actions(
     srv = _ReusableHTTPServer((host, port), handler)
     actual_port = int(srv.server_address[1])
     if hasattr(handler, "_ctx"):
+        from tomcat.server.relay_bridge import RelayBridgeManager
+
         handler._ctx.server_port = actual_port
+        mgr = RelayBridgeManager(store, f"http://127.0.0.1:{actual_port}", logger=logger)
+        handler._ctx.relay_manager = mgr
+        srv._relay_manager = mgr
     if home is not None:
         try:
             rf = Path(home) / "runtime.json"

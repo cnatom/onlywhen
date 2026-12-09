@@ -4,35 +4,33 @@
 
 ## 1. 当前基线（2026-12-09）
 
-- 当前基线为 `main`，包含远程 OpenCode 修复及本轮四项 QA 复核修复。
-- 本地日常实例 `18790` 已由最新联编的 `desktop/src-tauri/target/debug/bundle/macos/OnlyWhen.app` 接管。实测原生退出释放端口，重开后由新实例启动新引擎。
-- Python 72 项、TypeScript、Ruff 和双用户 Playwright 31/31 通过。打包回归覆盖运行中的引擎文件被替换后访问升级路由，以及桌面退出后引擎停止。
+- 当前基线为 `main`，包含 C1–C4 架构债清零、核心模块拆分、实时伴聊闲聊误入待办修复，以及本轮对标 T3 Code 的引擎稳定性重构（P0+P1）。
+- `scripts/build_desktop.sh` 已完成 `owhen-engine` sidecar 与 `OnlyWhen.app` 联编。
+- 验证全绿：Python **81/81**、Ruff **0 错误**、TypeScript/Vite 构建通过。
 
 ## 2. 本轮结果
 
-- QA Skill 增加 Herdr 自动右分屏。前台显示彩色阶段、模型输出、浏览器动作及受支持的截图预览。
-- 确认的四项缺陷已修复并复验。直连后设备名单和选中状态从本机读取，业务写入发往所选设备。微信剧场在新 sidecar 中接收 16 条，紧急点名产生 1 条实时信号。邮件预览跨轮询保持展开，深色主按钮文字对比度为 6.98:1。
-- 修复记录见 `worklogs/2026-12-09_qa-four-regressions.md`，本机复验产物见 `e2e/explorer_runs/fix-gIXQgr12/`。原探索证据见 `e2e/explorer_runs/live-B9gcEfkP/review.md`。
-- Mac 上的引擎在启动时解包 Python 模块，后续导入使用该进程的解包目录。桌面退出时关闭持有的管道，使服务和打包父进程一起退出。远程修复安装后会检查命令能否启动，再发布完成状态。见 `worklogs/2026-12-09_remote-opencode-repair.md`。
+- **C1–C4 与核心文件拆分**：多账号邮箱真正接入 `MailWatcher`/`EmailOutput`；`RelayBridgeManager` 支持运行时热重载；删除 `action_server.py`、`e2e/agentic_qa.mjs` 与根目录 `.pyc` 幽灵目录；拆分 `channels.py`、`cli.py`、`engines.ts`、`settings.ts`。
+- **实时伴聊闲聊不污染待办**：`feed.py` `_emit_pet(record_signal=is_urg)` 仅紧急消息落库待处理信号，普通吐槽仅保留在宠物对话与桌面气泡。
+- **引擎稳定性重构（P0+P1，对标 T3 Code）**：
+  - 新增 `src/tomcat/harness/shell_env.py`：`action-server` 启动与全量重扫时通过「Login Shell 哨兵 → macOS `launchctl` → 常见 CLI 目录」还原进程 `PATH`（含 `ONLYWHEN_SANDBOX_MODE=1` 守卫）。
+  - 全部 5 个 CLI 引擎统一走 `resolve_cli_binary()` + 文件指纹版本缓存（`probe_version_cached`）。
+  - 新增 `src/tomcat/harness/status_manager.py`：内存 + 磁盘原子持久化快照（`harness_status_cache.json`），常规读取与切换 0 子进程；按引擎局部刷新；`active` 有效性守卫（未安装/损坏自动回退到可用引擎）+ 推理档位校验 + 原子 `harness_selection`（兼容旧 key）。
 
 ## 3. 活跃队列
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| Windows OpenCode 实机修复 | `open` | 日常 Mac 实例已切换到新版引擎。通过真实配对查询升级状态和发起修复均返回 504，Windows 端安装尚未确认。 |
-| 上轮 23 项修复逐条复验 | `fixed-awaiting-qa` | 本轮复验了关键路径，三个探索阶段均达到 420 秒上限，剩余条目待逐条核销。 |
-| 真实 Cloudflare 中继与跨设备连接码 | `deferred` | 本轮完成同机两实例直连。真实中继仍待部署和实测。 |
-| 多账号邮箱监听、运行时中继热重载 | `deferred` | 见 `docs/CODE_INVENTORY.md` 的 C1/C2。 |
+| Windows OpenCode 实机修复 | `open` | 需 Windows 端恢复在线后，从新版 Mac 桌面包执行修复并验证实际启动。 |
+| 上轮 23 项修复逐条复验 | `fixed-awaiting-qa` | 确定性 E2E 已全绿，剩余活体探索条目待逐条证据核销。 |
+| 真实 Cloudflare 中继与跨设备连接码 | `deferred` | 热重载已就绪，待部署真实外网中继并完成跨机实测。 |
 
 ## 4. 环境事项
 
-- 日常实例为 `18790` 和 `~/.onlywhen`。活体 QA 默认端口 `18915`，默认目录 `e2e/qa_real_home`。本轮使用单独运行目录保留旧数据。
-- 本机旧的 `.venv/bin/owhen` 指向过期入口，已用 `uv pip install --offline --python .venv/bin/python -e .` 修复。
-- OpenCode v2.4.3 的工具限制使用 `agents.build.permissions` 数组，shell 动作名为 `shell`。探索脚本从市场安装接口确认微信就绪后再开始投递剧场。
-- `explore_qa.mjs` 的高清截图使用 Kitty Graphics Protocol。本轮 Herdr 未启用 Kitty 渲染，右栏以 ANSI 显示缩略图。
-- 双用户确定性测试直接运行 `e2e/test_e2e.mjs`，使用当前源码、独立数据目录与 veteran 种子。此前的 Docker 实例继续保留。
+- 日常实例为 `18790` 和 `~/.onlywhen`；活体 QA 默认端口 `18915` 与 `e2e/qa_real_home`。
+- 本地无 Docker 跑双用户 E2E 时需同时设置 `ONLYWHEN_SANDBOX_MODE=1` 与 `ONLYWHEN_WEB_DIST="$PWD/desktop/dist"`，并对 `fresh` 隔离 `HOME` 与 `PATH`。
 
 ## 5. 下一步
 
-1. Windows 设备恢复响应后，从新版 Mac 桌面包执行 OpenCode 修复并验证实际启动。
-2. 完成上轮剩余复验项，用逐条证据核销。真实中继的完整连接流程仍需单独验收。
+1. 重启 `OnlyWhen.app` 验收重启后 Codex / OpenCode / Claude Code 全部自动可见且切模型秒响应。
+2. 审阅并提交工作区改动；Windows 在线后完成 OpenCode 实机验收与 Cloudflare 中继跨机实测。

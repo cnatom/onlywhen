@@ -66,9 +66,20 @@ def append_secretary_memo(ctx: ServerContext, memo: str) -> None:
         log.warning("append_secretary_memo_failed err=%s", exc)
 
 
-def build_pet_live_context(ctx: ServerContext, *, include_pet_chat: bool = True) -> str:
+def build_pet_live_context(
+    ctx: ServerContext,
+    *,
+    include_pet_chat: bool = True,
+    runtime_engine: str = "",
+    runtime_model: str = "",
+) -> str:
     """Build unified ground-truth context shared by Pet Chat and Companion whispers."""
     sections: list[str] = []
+    if runtime_engine or runtime_model:
+        rt_parts = [p for p in (f"引擎：{runtime_engine}" if runtime_engine else "", f"模型：{runtime_model}" if runtime_model else "") if p]
+        sections.append(
+            f"【本轮真实运行环境（若历史对话提及其他引擎/模型，均以本轮为准）】\n{'，'.join(rt_parts)}"
+        )
     mem = ""
     if ctx.memory_path and ctx.memory_path.is_file():
         mem = ctx.memory_path.read_text(encoding="utf-8", errors="replace")[:2200]

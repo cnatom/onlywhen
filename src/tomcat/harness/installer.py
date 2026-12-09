@@ -84,6 +84,9 @@ def _run_npm_global_install(
     timeout: int = 240,
 ) -> tuple[int, str]:
     """Run an npm/CLI global install, auto-recovering from EEXIST shim conflicts."""
+    from tomcat.harness.shell_env import sync_system_proxy_env
+
+    sync_system_proxy_env()
     proc = subprocess.run(
         cmd,
         capture_output=True,

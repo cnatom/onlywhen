@@ -54,6 +54,7 @@ def build_default_switchboard(
         EmailOutput(
             mail,
             config.mail,
+            store=store,
             min_urgency=email_cfg.min_urgency if email_cfg else "normal",
         ),
     ]

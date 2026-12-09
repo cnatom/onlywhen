@@ -123,6 +123,9 @@ def _discover_opencode_models() -> dict[str, Any]:
     health_error = ""
     binary = find_best_cli_binary("opencode")[0] or shutil.which("opencode")
     if binary:
+        from tomcat.harness.shell_env import sync_system_proxy_env
+
+        sync_system_proxy_env()
         try:
             proc = subprocess.run(
                 [binary, "models"],

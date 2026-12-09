@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -13,7 +12,6 @@ from tomcat.harness.base import (
     HarnessError,
     HarnessInfo,
     combine_prompt,
-    probe_version,
     run_streaming_cli,
 )
 
@@ -92,7 +90,9 @@ class OpenCodeHarness:
         self.extra_args = list(extra_args or [])
 
     def detect(self) -> HarnessInfo:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, version = resolve_cli_binary(self.binary, "opencode")
         if not path:
             return HarnessInfo(
                 name=self.name,
@@ -101,7 +101,6 @@ class OpenCodeHarness:
                 authenticated=False,
                 detail="Not found on PATH (see https://opencode.ai)",
             )
-        version = probe_version(path)
         auth_candidates = [
             Path.home() / ".local" / "share" / "opencode" / "auth.json",
             Path.home() / ".config" / "opencode" / "opencode.json",
@@ -135,7 +134,9 @@ class OpenCodeHarness:
         images: list[str] | None = None,
         on_delta: Callable[[str], None] | None = None,
     ) -> str:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, _ = resolve_cli_binary(self.binary, "opencode")
         if not path:
             raise HarnessError("OpenCode CLI not found on PATH")
         cmd: list[str] = [path, "run", "--format", "json"]

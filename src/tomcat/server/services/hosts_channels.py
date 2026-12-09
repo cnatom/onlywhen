@@ -85,61 +85,10 @@ def build_local_channels(ctx: ServerContext) -> dict[str, Any]:
     ingest_url = f"http://{host_str}:{port_num}/api/events/ingest"
     host_label = cfg_obj.persona.host_name if cfg_obj is not None else ""
 
-    deleted_primaries = {
-        str(x).lower() for x in (ctx.store.get("email_deleted_primaries") or []) if isinstance(x, str)
-    }
+    from tomcat.mail.accounts import list_email_inboxes, list_email_targets
 
-    inboxes: list[dict[str, Any]] = []
-    raw_inboxes = ctx.store.get("email_inboxes")
-    stored_inboxes = [dict(x) for x in raw_inboxes if isinstance(x, dict)] if isinstance(raw_inboxes, list) else []
-    if (
-        mcfg
-        and mcfg.imap_host
-        and mcfg.imap_user
-        and mcfg.imap_user.lower() not in deleted_primaries
-    ):
-        if not any(str(x.get("email") or "").lower() == mcfg.imap_user.lower() for x in stored_inboxes):
-            inboxes.append(
-                {
-                    "id": "inbox:primary",
-                    "label": "主收件箱",
-                    "email": mcfg.imap_user,
-                    "imap_host": mcfg.imap_host,
-                    "imap_port": mcfg.imap_port or 993,
-                    "enabled": True,
-                    "device": host_label,
-                    "builtin": True,
-                }
-            )
-    inboxes.extend(stored_inboxes)
-
-    deleted_target_primaries = {
-        str(x).lower() for x in (ctx.store.get("email_deleted_target_primaries") or []) if isinstance(x, str)
-    }
-
-    targets: list[dict[str, Any]] = []
-    raw_targets = ctx.store.get("email_targets")
-    stored_targets = [dict(x) for x in raw_targets if isinstance(x, dict)] if isinstance(raw_targets, list) else []
-    if mcfg and mcfg.smtp_host and (mcfg.email_to or mcfg.smtp_user):
-        out_addr = mcfg.email_to or mcfg.smtp_user
-        if (
-            out_addr.lower() not in deleted_target_primaries
-            and not any(str(x.get("email") or "").lower() == out_addr.lower() for x in stored_targets)
-        ):
-            targets.append(
-                {
-                    "id": "target:primary",
-                    "label": "默认提醒邮箱",
-                    "email": out_addr,
-                    "smtp_host": mcfg.smtp_host,
-                    "smtp_port": mcfg.smtp_port or 465,
-                    "frequency": "urgent",
-                    "include_actions": True,
-                    "enabled": True,
-                    "builtin": True,
-                }
-            )
-    targets.extend(stored_targets)
+    inboxes = list_email_inboxes(mcfg, ctx.store, host_label=host_label)
+    targets = list_email_targets(mcfg, ctx.store)
 
     email_accounts: list[dict[str, Any]] = [
         {"id": x["id"], "label": x["email"], "role": "收件箱", "status": "online" if x.get("enabled", True) else "off"}

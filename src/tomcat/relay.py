@@ -202,17 +202,27 @@ class RelayBridge:
         self.poll_interval = max(0.5, poll_interval)
         self.logger = logger
         self._stop = False
+        self._stop_event = self._make_stop_event()
         self._cursor = 0
+
+    @staticmethod
+    def _make_stop_event() -> Any:
+        import threading
+
+        return threading.Event()
 
     def stop(self) -> None:
         self._stop = True
+        self._stop_event.set()
 
     def run_forever(self) -> None:
         channel = "events" if self.role == "brain" else "pet"
-        while not self._stop:
+        while not self._stop and not self._stop_event.is_set():
             try:
                 self._cursor, items = self.client.poll_via_relay(channel, since=self._cursor)
                 for item in items:
+                    if self._stop or self._stop_event.is_set():
+                        break
                     payload = item.get("payload")
                     if not isinstance(payload, dict):
                         continue
@@ -223,7 +233,7 @@ class RelayBridge:
             except Exception as exc:
                 if self.logger:
                     self.logger.debug("relay_poll_error role=%s err=%s", self.role, exc)
-            time.sleep(self.poll_interval)
+            self._stop_event.wait(self.poll_interval)
 
 
 class RelayRPCTunnel:

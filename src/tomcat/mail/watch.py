@@ -11,9 +11,11 @@ import re
 import shutil
 import time
 from pathlib import Path
+from typing import Any
 
 from tomcat.config import Config
 from tomcat.core.store import Store
+from tomcat.mail.accounts import resolve_active_inboxes
 
 
 def decode_mime_header(value: str | None) -> str:
@@ -71,8 +73,24 @@ class MailWatcher:
         mcfg = self.config.mail
         if not mcfg.imap_host or not mcfg.imap_user or not mcfg.imap_password:
             raise RuntimeError("IMAP watcher credentials not configured")
-        conn = imaplib.IMAP4_SSL(mcfg.imap_host, mcfg.imap_port, timeout=30)
-        conn.login(mcfg.imap_user, mcfg.imap_password)
+        return self._connect_account(
+            {
+                "imap_host": mcfg.imap_host,
+                "imap_port": mcfg.imap_port,
+                "email": mcfg.imap_user,
+                "password": mcfg.imap_password,
+            }
+        )
+
+    def _connect_account(self, account: dict[str, Any]) -> imaplib.IMAP4_SSL:
+        host = str(account.get("imap_host") or "").strip()
+        user = str(account.get("email") or "").strip()
+        password = str(account.get("password") or "")
+        port = int(account.get("imap_port") or 993)
+        if not host or not user or not password:
+            raise RuntimeError("IMAP watcher credentials not configured")
+        conn = imaplib.IMAP4_SSL(host, port, timeout=30)
+        conn.login(user, password)
         conn.select("INBOX", readonly=True)
         return conn
 
@@ -100,10 +118,16 @@ class MailWatcher:
             month_dir.mkdir(parents=True, exist_ok=True)
             (month_dir / name).write_bytes(data)
 
-    def poll_once(self) -> int:
-        """Fetch new UIDs since watermark and enqueue one event per message."""
-        conn = self._connect()
+    def _watermark_key(self, account: dict[str, Any]) -> str:
+        if account.get("is_primary"):
+            return "mail_watch_last_uid"
+        return f"mail_watch_last_uid:{account['id']}"
+
+    def _poll_account(self, account: dict[str, Any]) -> int:
+        conn = self._connect_account(account)
         added = 0
+        wm_key = self._watermark_key(account)
+        acct_label = str(account.get("email") or self.config.mail.account)
         try:
             self.touch_heartbeat()
             status, uids_raw = conn.uid("search", None, "ALL")
@@ -112,10 +136,10 @@ class MailWatcher:
             all_uids = [int(u) for u in uids_raw[0].split() if u.isdigit()]
             if not all_uids:
                 return 0
-            last_uid = int(self.store.get("mail_watch_last_uid", 0) or 0)
+            last_uid = int(self.store.get(wm_key, 0) or 0)
             if last_uid == 0:
                 # First run: set watermark to latest UID so we don't flood historical mail.
-                self.store.put("mail_watch_last_uid", max(all_uids))
+                self.store.put(wm_key, max(all_uids))
                 return 0
             new_uids = [u for u in all_uids if u > last_uid][:25]
             for uid in new_uids:
@@ -127,11 +151,13 @@ class MailWatcher:
                 sender = decode_mime_header(msg.get("From"))
                 to_hdr = decode_mime_header(msg.get("To"))
                 date_hdr = str(msg.get("Date") or "")
-                msg_id = str(msg.get("Message-ID") or f"uid:{uid}")
+                msg_id = str(msg.get("Message-ID") or f"{acct_label}:uid:{uid}")
                 body, attachments = extract_body_and_attachments(msg)
                 if attachments:
                     self._archive_attachments(msg, subject)
-                dedupe_seed = msg_id if self.config.mail.dedupe_message_id else f"{uid}:{msg_id}"
+                dedupe_seed = (
+                    msg_id if self.config.mail.dedupe_message_id else f"{acct_label}:{uid}:{msg_id}"
+                )
                 event_id = "mail:" + hashlib.sha256(dedupe_seed.encode()).hexdigest()[:20]
                 item = {
                     "uid": uid,
@@ -143,7 +169,7 @@ class MailWatcher:
                     "attachments": attachments,
                     "body": body[:4000] if self.config.mail.save_body else "",
                 }
-                if self.store.enqueue(event_id, "mail", {"account": self.config.mail.account, "items": [item]}):
+                if self.store.enqueue(event_id, "mail", {"account": acct_label, "items": [item]}):
                     self.store.add_interaction(
                         f"in:{event_id}",
                         "email",
@@ -154,7 +180,7 @@ class MailWatcher:
                         thread_key=msg_id,
                     )
                     added += 1
-                self.store.put("mail_watch_last_uid", uid)
+                self.store.put(wm_key, uid)
             self.touch_heartbeat()
         finally:
             try:
@@ -162,6 +188,33 @@ class MailWatcher:
             except Exception:
                 pass
         return added
+
+    def poll_once(self) -> int:
+        """Fetch new UIDs across all enabled IMAP accounts and enqueue one event per message."""
+        accounts = resolve_active_inboxes(self.config.mail, self.store)
+        if not accounts:
+            has_explicit = bool(
+                self.store.get("email_inboxes") or self.store.get("email_deleted_primaries")
+            )
+            if has_explicit:
+                self.touch_heartbeat()
+                return 0
+            raise RuntimeError("IMAP watcher credentials not configured")
+
+        total_added = 0
+        for account in accounts:
+            try:
+                total_added += self._poll_account(account)
+            except Exception as exc:
+                if self.logger:
+                    self.logger.error(
+                        "mail_watch_account_error account=%s err=%s",
+                        account.get("email"),
+                        exc,
+                    )
+                if len(accounts) == 1:
+                    raise
+        return total_added
 
     def run_forever(self, interval_sec: int = 30) -> None:
         while True:

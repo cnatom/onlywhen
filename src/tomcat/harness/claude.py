@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -12,7 +11,6 @@ from pathlib import Path
 from tomcat.harness.base import (
     HarnessError,
     HarnessInfo,
-    probe_version,
     run_streaming_cli,
 )
 
@@ -70,7 +68,9 @@ class ClaudeCodeHarness:
         self.extra_args = list(extra_args or [])
 
     def detect(self) -> HarnessInfo:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, version = resolve_cli_binary(self.binary, "claude")
         if not path:
             return HarnessInfo(
                 name=self.name,
@@ -79,7 +79,6 @@ class ClaudeCodeHarness:
                 authenticated=False,
                 detail="Not found on PATH (install with: npm i -g @anthropic-ai/claude-code)",
             )
-        version = probe_version(path)
         claude_dir = Path.home() / ".claude"
         authed = claude_dir.is_dir() or bool(os.environ.get("ANTHROPIC_API_KEY"))
         detail = (
@@ -107,7 +106,9 @@ class ClaudeCodeHarness:
         images: list[str] | None = None,
         on_delta: Callable[[str], None] | None = None,
     ) -> str:
-        path = shutil.which(self.binary)
+        from tomcat.harness.versions import resolve_cli_binary
+
+        path, _ = resolve_cli_binary(self.binary, "claude")
         if not path:
             raise HarnessError("Claude Code CLI not found on PATH")
         cmd: list[str] = [

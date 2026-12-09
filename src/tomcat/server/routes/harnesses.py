@@ -63,6 +63,7 @@ def register(router: Router, ctx: ServerContext) -> None:
     @router.post("/api/harnesses/use")
     def post_use(req: Request) -> None:
         from tomcat.harness.registry import BUILT_IN_HARNESSES, normalize_harness_name
+        from tomcat.harness.status_manager import update_harness_selection
 
         body = req.read_json()
         if _proxy_and_sync_snapshot(req, body):
@@ -73,12 +74,14 @@ def register(router: Router, ctx: ServerContext) -> None:
         if norm != "auto" and not norm.startswith("custom:") and norm not in BUILT_IN_HARNESSES:
             req.send_json(400, {"ok": False, "error": f"unknown harness: {norm}"})
             return
-        ctx.store.put("harness_override", norm)
+        update_harness_selection(ctx.store, provider=norm)
         h_snap = ctx.build_harnesses_payload(cfg_obj)
-        req.send_json(200, {"ok": True, "active": norm, "harnesses_snapshot": h_snap})
+        req.send_json(200, {"ok": True, "active": h_snap.get("active", norm), "harnesses_snapshot": h_snap})
 
     @router.post("/api/harnesses/model")
     def post_model(req: Request) -> None:
+        from tomcat.harness.status_manager import update_harness_selection
+
         body = req.read_json()
         if _proxy_and_sync_snapshot(req, body):
             return
@@ -89,18 +92,12 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not name:
             req.send_json(400, {"ok": False, "error": "name is required"})
             return
-        if model:
-            ctx.store.update_meta(
-                "harness_models",
-                lambda cur: {**(cur if isinstance(cur, dict) else {}), name: model},
-                default={},
-            )
-        if reasoning:
-            ctx.store.update_meta(
-                "harness_reasoning",
-                lambda cur: {**(cur if isinstance(cur, dict) else {}), name: reasoning},
-                default={},
-            )
+        update_harness_selection(
+            ctx.store,
+            engine_name=name,
+            model=model or None,
+            reasoning=reasoning or None,
+        )
         h_snap = ctx.build_harnesses_payload(cfg_obj)
         req.send_json(200, {"ok": True, "name": name, "model": model, "reasoning": reasoning, "harnesses_snapshot": h_snap})
 
@@ -129,7 +126,13 @@ def register(router: Router, ctx: ServerContext) -> None:
         if _proxy_and_sync_snapshot(req, body):
             return
         cfg_obj = ctx.config or ctx.load_effective_config()
-        h_snap = ctx.build_harnesses_payload(cfg_obj, refresh_models=True)
+        target = str(body.get("name") or "").strip() or None
+        h_snap = ctx.build_harnesses_payload(
+            cfg_obj,
+            refresh_models=True,
+            target_engine=target,
+            hydrate_path=target is None,
+        )
         req.send_json(200, {"ok": True, "harnesses_snapshot": h_snap, **h_snap})
 
     @router.post("/api/harnesses/install")
@@ -146,7 +149,9 @@ def register(router: Router, ctx: ServerContext) -> None:
             vm = dict(ctx.store.get("harness_sidebar_visibility") or {})
             vm[name] = True
             ctx.store.put("harness_sidebar_visibility", vm)
-            resp["harnesses_snapshot"] = ctx.build_harnesses_payload(cfg_obj, refresh_models=True)
+            resp["harnesses_snapshot"] = ctx.build_harnesses_payload(
+                cfg_obj, refresh_models=True, target_engine=name
+            )
         req.send_json(code, resp)
 
     @router.post("/api/harnesses/upgrade")
@@ -160,7 +165,9 @@ def register(router: Router, ctx: ServerContext) -> None:
         name = str(body.get("name") or "").strip()
         code, resp = upgrade_cli_engine(name)
         if code == 200 and resp.get("status") == "done":
-            resp["harnesses_snapshot"] = ctx.build_harnesses_payload(cfg_obj, refresh_models=True)
+            resp["harnesses_snapshot"] = ctx.build_harnesses_payload(
+                cfg_obj, refresh_models=True, target_engine=name
+            )
         req.send_json(code, resp)
 
     @router.post("/api/harnesses/auth/start")
@@ -201,5 +208,7 @@ def register(router: Router, ctx: ServerContext) -> None:
             model=str(body.get("model") or ""),
         )
         if code == 200:
-            resp["harnesses_snapshot"] = ctx.build_harnesses_payload(cfg_obj, refresh_models=True)
+            resp["harnesses_snapshot"] = ctx.build_harnesses_payload(
+                cfg_obj, refresh_models=True, target_engine=name
+            )
         req.send_json(code, resp)

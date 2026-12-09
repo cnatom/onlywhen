@@ -50,6 +50,7 @@ def register(router: Router, ctx: ServerContext) -> None:
             ctx.store.put("selected_host_id", "local")
             local_share = ctx.store.get("local_share_pairing")
             ctx.store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+            ctx.reload_relay_bridge()
             req.send_json(200, {"ok": True, "selected": "local", "kind": "local", **ctx.build_hosts_payload()})
             return
         target = next((h for h in saved if h["id"] == target_id), None)
@@ -68,6 +69,10 @@ def register(router: Router, ctx: ServerContext) -> None:
                     "role": "companion",
                 },
             )
+        else:
+            local_share = ctx.store.get("local_share_pairing")
+            ctx.store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+        ctx.reload_relay_bridge()
         req.send_json(
             200,
             {
@@ -144,6 +149,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                         "role": "companion",
                     },
                 )
+            ctx.reload_relay_bridge()
         req.send_json(200, {"ok": True, "host": entry, **ctx.build_hosts_payload()})
 
     @router.post("/api/hosts/rename")
@@ -173,6 +179,7 @@ def register(router: Router, ctx: ServerContext) -> None:
             ctx.store.put("selected_host_id", "local")
             local_share = ctx.store.get("local_share_pairing")
             ctx.store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+            ctx.reload_relay_bridge()
         req.send_json(200, {"ok": True, **ctx.build_hosts_payload()})
 
     @router.post("/api/link/init")
@@ -200,6 +207,7 @@ def register(router: Router, ctx: ServerContext) -> None:
         ctx.store.put("local_share_pairing", rec)
         if str(ctx.store.get("selected_host_id") or "local") == "local":
             ctx.store.put(PAIRING_META_KEY, rec)
+        ctx.reload_relay_bridge()
         params = {"room": rec["room_id"], "secret": rec["secret"]}
         if rec["relay_url"]:
             params["relay"] = rec["relay_url"]
@@ -247,6 +255,7 @@ def register(router: Router, ctx: ServerContext) -> None:
         )
         ctx.store.put("saved_hosts", saved)
         ctx.store.put("selected_host_id", hid)
+        ctx.reload_relay_bridge()
         req.send_json(
             200,
             {"ok": True, "room_id": rec["room_id"], "relay_url": rec["relay_url"], **ctx.build_hosts_payload()},
@@ -259,4 +268,5 @@ def register(router: Router, ctx: ServerContext) -> None:
         ctx.store.put("selected_host_id", "local")
         local_share = ctx.store.get("local_share_pairing")
         ctx.store.put(PAIRING_META_KEY, local_share if isinstance(local_share, dict) else None)
+        ctx.reload_relay_bridge()
         req.send_json(200, {"ok": True, **ctx.build_hosts_payload()})
