@@ -142,14 +142,20 @@ function renderEngineDirectory(detail: HTMLElement, harData: HarnessesResponse, 
       const name = cb.dataset.visCli!;
       const visible = cb.checked;
       const target = list.find((x) => x.name === name);
-      if (target) target.visible_in_sidebar = visible;
-      renderEnginesView(harData);
+      cb.disabled = true;
       try {
-        await api("/api/harnesses/visibility", { name, visible });
+        const res = await api("/api/harnesses/visibility", { name, visible });
+        if (res.harnesses_snapshot) {
+          appState.cachedHarnesses = res.harnesses_snapshot;
+          renderEnginesView(res.harnesses_snapshot);
+        } else {
+          if (target) target.visible_in_sidebar = visible;
+          renderEnginesView(harData);
+        }
       } catch (e: any) {
-        if (target) target.visible_in_sidebar = !visible;
-        renderEnginesView(harData);
-        toast(e.message);
+        cb.checked = !visible;
+        cb.disabled = false;
+        toast(e.message || "保存失败");
       }
     })
   );

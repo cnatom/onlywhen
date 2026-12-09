@@ -33,7 +33,11 @@ def register(router: Router, ctx: ServerContext) -> None:
                 if o.get("name") == "weixin" and rem_wx_ok:
                     o["configured"] = True
 
-        in_ov = ctx.store.get("input_switches")
+        in_ov = (
+            remote_snap.get("input_switches")
+            if isinstance(remote_snap, dict) and isinstance(remote_snap.get("input_switches"), dict)
+            else ctx.store.get("input_switches")
+        )
         in_map = in_ov if isinstance(in_ov, dict) else {}
         email_in_default = bool((eff_ch.get("email") or {}).get("configured"))
         inputs = [
@@ -208,15 +212,23 @@ def register(router: Router, ctx: ServerContext) -> None:
     @router.post("/api/inputs/toggle")
     def post_input_toggle(req: Request) -> None:
         body = req.read_json()
+        name = str(body.get("name") or "").strip()
+        enabled = bool(body.get("enabled", False))
         proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
         if proxied is not None:
-            req.send_json(*proxied)
+            code, rbody = proxied
+            if code == 200 and rbody.get("ok") and name:
+                snap = ctx.store.get("remote_overview")
+                if isinstance(snap, dict):
+                    sw = dict(snap.get("input_switches") or {})
+                    sw[name] = enabled
+                    snap["input_switches"] = sw
+                    ctx.store.put("remote_overview", snap)
+            req.send_json(code, rbody)
             return
-        name = str(body.get("name") or "").strip()
         if not name:
             req.send_json(400, {"ok": False, "error": "name is required"})
             return
-        enabled = bool(body.get("enabled", False))
         ctx.store.update_meta(
             "input_switches",
             lambda cur: {**(cur if isinstance(cur, dict) else {}), name: enabled},

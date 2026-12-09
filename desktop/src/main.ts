@@ -92,14 +92,18 @@ async function loadAll(force = true): Promise<void> {
       if (!isRemote && !appState.cachedHosts && overview.hosts) appState.cachedHosts = overview.hosts;
       appState.cachedOutsData = outsData;
       appState.cachedHarnesses = harData;
-      dot.classList.add("ok");
+      const link = overview.link || {};
+      const isRelayCompanion = Boolean(link.paired && link.role === "companion");
+      const peerOffline = isRelayCompanion && link.peer_online === false;
+      dot.classList.toggle("ok", !peerOffline);
       evaluateOnboardingAfterOverview(overview);
 
-      const link = overview.link || {};
       if (appState.cachedHosts?.active_host_name) {
-        lbl.textContent = appState.cachedHosts.active_host_name;
-      } else if ((link.paired && link.role === "companion") || isRemote) {
-        lbl.textContent = "远端";
+        lbl.textContent = peerOffline
+          ? `${appState.cachedHosts.active_host_name}（离线）`
+          : appState.cachedHosts.active_host_name;
+      } else if (isRelayCompanion || isRemote) {
+        lbl.textContent = peerOffline ? "远端（离线）" : "远端";
       } else {
         lbl.textContent = "本机";
       }

@@ -20,6 +20,9 @@ export function switchDeviceConnection(url = "", token = ""): void {
   appState.marketplaceCache = null;
   appState.mountedPluginKey = "";
   appState.savedMemorySnapshot = "";
+  appState.petThinking = false;
+  appState.petThinkingSince = 0;
+  appState.petStreamingText = "";
   const memEl = document.getElementById("mem-text") as HTMLTextAreaElement | null;
   if (memEl) memEl.value = "";
   resetEnginePollers();

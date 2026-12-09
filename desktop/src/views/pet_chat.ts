@@ -5,6 +5,38 @@ import { compressImageFile, engineIcon, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICO
 import { appState, reloadAll } from "../core/state";
 import type { HarnessItem, PetMessage, PetQuote } from "../core/types";
 
+let _petThinkingTimer: number | null = null;
+let _overviewRefreshTimer: number | null = null;
+
+function clearPetThinkingState(): void {
+  appState.petThinking = false;
+  appState.petThinkingSince = 0;
+  appState.petStreamingText = "";
+  if (_petThinkingTimer !== null) {
+    window.clearTimeout(_petThinkingTimer);
+    _petThinkingTimer = null;
+  }
+}
+
+function armPetThinkingGuard(): void {
+  appState.petThinking = true;
+  if (!appState.petThinkingSince) {
+    appState.petThinkingSince = Date.now() / 1000;
+  }
+  if (_petThinkingTimer !== null) {
+    window.clearTimeout(_petThinkingTimer);
+  }
+  const epoch = appState.deviceEpoch;
+  _petThinkingTimer = window.setTimeout(() => {
+    _petThinkingTimer = null;
+    if (epoch !== appState.deviceEpoch || !appState.petThinking) return;
+    clearPetThinkingState();
+    toast("回复等待超时，请重试或检查远程设备状态");
+    if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
+    void reloadAll(false);
+  }, 75_000);
+}
+
 export function mergePetMessages(incoming: PetMessage[]): void {
   const map = new Map<string, PetMessage>();
   for (const m of appState.petMessages) {
@@ -16,6 +48,16 @@ export function mergePetMessages(incoming: PetMessage[]): void {
   appState.petMessages = Array.from(map.values())
     .sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0))
     .slice(-120);
+
+  // Snapshot reconciliation (T3 Code pattern): if a pet reply arrived via snapshot after we started waiting, clear thinking state.
+  if (appState.petThinking && appState.petThinkingSince > 0) {
+    const hasNewerPetReply = appState.petMessages.some(
+      (m) => m.role === "pet" && Number(m.ts || 0) >= appState.petThinkingSince - 1
+    );
+    if (hasNewerPetReply) {
+      clearPetThinkingState();
+    }
+  }
 }
 
 function canSendImagesNow(): boolean {
@@ -453,7 +495,9 @@ export function renderPetChat(scrollToBottom = false): void {
       if (e.dataTransfer?.files?.length) attachImageFiles(e.dataTransfer.files);
     });
 
+    const sendBtn = document.querySelector<HTMLButtonElement>("#chat-form .chat-send-btn");
     const submitReply = async () => {
+      if (sendBtn?.disabled) return;
       const text = input.value.trim();
       if (!text && !appState.pendingImages.length) return;
       if (appState.pendingImages.length && !canSendImagesNow()) {
@@ -466,6 +510,7 @@ export function renderPetChat(scrollToBottom = false): void {
       appState.pendingReplyQuote = null;
       appState.pendingImages = [];
       const optId = `pm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const sendTs = Date.now() / 1000;
       mergePetMessages([
         {
           id: optId,
@@ -473,10 +518,12 @@ export function renderPetChat(scrollToBottom = false): void {
           text: text || "（发送了图片）",
           quote: quoteToSend,
           images: imgsToSend,
-          ts: Date.now() / 1000,
+          ts: sendTs,
         },
       ]);
-      appState.petThinking = true;
+      appState.petThinkingSince = sendTs;
+      armPetThinkingGuard();
+      if (sendBtn) sendBtn.disabled = true;
       updatePetChatDynamic(true);
       try {
         const body: Record<string, unknown> = { text, msg_id: optId };
@@ -484,13 +531,15 @@ export function renderPetChat(scrollToBottom = false): void {
         if (imgsToSend.length) body.images = imgsToSend;
         await api("/api/pet/reply", body);
       } catch (e: any) {
-        appState.petThinking = false;
+        clearPetThinkingState();
         appState.petMessages = appState.petMessages.filter((m) => String(m.id) !== optId);
         if (!input.value) input.value = text;
         if (!appState.pendingReplyQuote && quoteToSend) appState.pendingReplyQuote = quoteToSend;
         if (!appState.pendingImages.length && imgsToSend.length) appState.pendingImages = imgsToSend;
         toast(e.message || "发送失败，草稿已恢复");
         updatePetChatDynamic(true);
+      } finally {
+        if (sendBtn) sendBtn.disabled = false;
       }
     };
 
@@ -525,8 +574,7 @@ export function connectPetChatStream(): void {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "bubble" && msg.text) {
-        appState.petThinking = false;
-        appState.petStreamingText = "";
+        clearPetThinkingState();
         mergePetMessages([
           {
             id: msg.msg_id || `pm_sse_${Math.round((msg.ts || Date.now() / 1000) * 1000)}`,
@@ -535,6 +583,8 @@ export function connectPetChatStream(): void {
             title: msg.title || "OnlyWhen",
             ts: msg.ts || Date.now() / 1000,
             quote: msg.quote || null,
+            engine_label: msg.engine_label || undefined,
+            model: msg.model || undefined,
           },
         ]);
         if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
@@ -547,15 +597,36 @@ export function connectPetChatStream(): void {
           });
         }
       } else if (msg.type === "chat_delta" && msg.text) {
+        armPetThinkingGuard();
         appState.petStreamingText = String(msg.text);
+        if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
+      } else if (msg.type === "chat_error") {
+        clearPetThinkingState();
+        if (msg.error) toast(String(msg.error));
         if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
       } else if (msg.type === "chat" && msg.message) {
         mergePetMessages([msg.message]);
         if (msg.message.role === "user") {
-          appState.petThinking = true;
+          appState.petThinkingSince = Number(msg.message.ts || Date.now() / 1000);
+          armPetThinkingGuard();
           appState.petStreamingText = "";
         }
         if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
+      } else if (msg.type === "overview_updated") {
+        if (_overviewRefreshTimer !== null) window.clearTimeout(_overviewRefreshTimer);
+        _overviewRefreshTimer = window.setTimeout(() => {
+          _overviewRefreshTimer = null;
+          if (appState.chatStream === es) void reloadAll(false);
+        }, 120);
+      } else if (msg.type === "peer_state") {
+        const dot = document.getElementById("conn-dot");
+        const lbl = document.getElementById("conn-label");
+        const hostName = appState.cachedHosts?.active_host_name || "远程设备";
+        if (dot && lbl && appState.cachedHosts?.active_host_id && appState.cachedHosts.active_host_id !== "local") {
+          const online = msg.peer_online !== false;
+          dot.classList.toggle("ok", online);
+          lbl.textContent = online ? hostName : `${hostName}（离线）`;
+        }
       }
     } catch {}
   };

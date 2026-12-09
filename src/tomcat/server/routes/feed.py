@@ -376,8 +376,20 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not dec_id:
             req.send_json(400, {"ok": False, "error": "decision_id is required"})
             return
+        proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
+        if proxied is not None:
+            code, rbody = proxied
+            if code == 200 and rbody.get("ok"):
+                ctx.mark_dismissed(dec_id)
+                snap = ctx.store.get("remote_overview")
+                if isinstance(snap, dict):
+                    for d in snap.get("decisions") or []:
+                        if str(d.get("id") or "") == dec_id:
+                            d["acknowledged"] = True
+                    ctx.store.put("remote_overview", snap)
+            req.send_json(code, rbody)
+            return
         ctx.mark_dismissed(dec_id)
-        ctx.relay_control("decision_ack", {"decision_id": dec_id})
         req.send_json(200, {"ok": True, "decision_id": dec_id})
 
     @router.post("/api/decisions/unack")
@@ -387,8 +399,20 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not dec_id:
             req.send_json(400, {"ok": False, "error": "decision_id is required"})
             return
+        proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
+        if proxied is not None:
+            code, rbody = proxied
+            if code == 200 and rbody.get("ok"):
+                ctx.unmark_dismissed(dec_id)
+                snap = ctx.store.get("remote_overview")
+                if isinstance(snap, dict):
+                    for d in snap.get("decisions") or []:
+                        if str(d.get("id") or "") == dec_id:
+                            d["acknowledged"] = False
+                    ctx.store.put("remote_overview", snap)
+            req.send_json(code, rbody)
+            return
         ctx.unmark_dismissed(dec_id)
-        ctx.relay_control("decision_unack", {"decision_id": dec_id})
         req.send_json(200, {"ok": True, "decision_id": dec_id})
 
     @router.post("/api/decisions/delete")
@@ -398,8 +422,18 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not dec_id:
             req.send_json(400, {"ok": False, "error": "decision_id is required"})
             return
+        proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
+        if proxied is not None:
+            code, rbody = proxied
+            if code == 200 and rbody.get("ok"):
+                ctx.mark_purged(dec_id)
+                snap = ctx.store.get("remote_overview")
+                if isinstance(snap, dict):
+                    snap["decisions"] = [d for d in (snap.get("decisions") or []) if str(d.get("id") or "") != dec_id]
+                    ctx.store.put("remote_overview", snap)
+            req.send_json(code, rbody)
+            return
         ctx.mark_purged(dec_id)
-        ctx.relay_control("decision_delete", {"decision_id": dec_id})
         req.send_json(200, {"ok": True, "decision_id": dec_id})
 
     @router.post("/api/decisions/to-loop")
@@ -438,12 +472,20 @@ def register(router: Router, ctx: ServerContext) -> None:
     @router.post("/api/decisions/feedback")
     def post_decision_feedback(req: Request) -> None:
         body = req.read_json()
+        proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
+        if proxied is not None:
+            req.send_json(*proxied)
+            return
         ok = ctx.store.set_decision_feedback(str(body.get("decision_id") or ""), str(body.get("vote") or ""))
         req.send_json(200 if ok else 404, {"ok": ok})
 
     @router.post("/api/timers")
     def post_timers(req: Request) -> None:
         body = req.read_json()
+        proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
+        if proxied is not None:
+            req.send_json(*proxied)
+            return
         res = ctx.timer_svc.create(
             at=body.get("at") or None,
             repeat=str(body.get("repeat") or "once"),
@@ -455,5 +497,9 @@ def register(router: Router, ctx: ServerContext) -> None:
     @router.post("/api/timers/cancel")
     def post_timers_cancel(req: Request) -> None:
         body = req.read_json()
+        proxied = ctx.proxy_remote_rpc("POST", req.path, body, timeout=15.0)
+        if proxied is not None:
+            req.send_json(*proxied)
+            return
         res = ctx.timer_svc.cancel(str(body.get("id") or ""))
         req.send_json(200, {"ok": True, **res})

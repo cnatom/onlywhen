@@ -97,7 +97,7 @@ def register(router: Router, ctx: ServerContext) -> None:
 
     @router.get("/api/overview", auth="local_or_link")
     def get_overview(req: Request) -> None:
-        from tomcat.relay import get_pairing
+        from tomcat.relay import get_pairing, get_relay_transport_status
 
         mem_text = ""
         if ctx.memory_path and ctx.memory_path.is_file():
@@ -120,12 +120,16 @@ def register(router: Router, ctx: ServerContext) -> None:
             feed_items = HtmlFeedOutput(ctx.state_dir, tz=ctx.tz).load_items()[:40]
 
         pairing = get_pairing(ctx.store)
+        relay_status = get_relay_transport_status(pairing) if pairing else {}
         link_info = (
             {
                 "paired": True,
                 "role": pairing.get("role"),
                 "relay_url": pairing.get("relay_url") or "",
                 "direct_url": pairing.get("direct_url") or "",
+                "transport": relay_status.get("transport", ""),
+                "connected": bool(relay_status.get("connected", False)),
+                "peer_online": relay_status.get("peer_online"),
             }
             if pairing
             else {"paired": False}

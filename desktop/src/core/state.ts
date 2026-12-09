@@ -38,6 +38,7 @@ export interface AppState {
 
   petMessages: PetMessage[];
   petThinking: boolean;
+  petThinkingSince: number;
   petStreamingText: string;
   pendingReplyQuote: PetQuote | null;
   pendingImages: string[];
@@ -80,6 +81,7 @@ export const appState: AppState = {
 
   petMessages: [],
   petThinking: false,
+  petThinkingSince: 0,
   petStreamingText: "",
   pendingReplyQuote: null,
   pendingImages: [],

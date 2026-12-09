@@ -129,12 +129,28 @@ def register(router: Router, ctx: ServerContext) -> None:
         from tomcat.outputs.pet_out import get_pet_broker
 
         body = req.read_json()
+        proxied = ctx.proxy_remote_rpc(
+            "POST", req.path, body, timeout=15.0, offline_msg="远程设备无响应或已离线，模式切换未生效"
+        )
+        if proxied is not None:
+            code, rbody = proxied
+            if code == 200 and rbody.get("ok"):
+                rmode = str(rbody.get("mode") or "")
+                if rmode in ("silent", "companion"):
+                    ctx.store.put("pet_mode", rmode)
+                    get_pet_broker().set_state("waving", mode=rmode)
+                    snap = ctx.store.get("remote_overview")
+                    if isinstance(snap, dict):
+                        snap["pet_mode"] = rmode
+                        ctx.store.put("remote_overview", snap)
+            req.send_json(code, rbody)
+            return
+
         cur_mode = str(ctx.store.get("pet_mode") or "silent")
         if "mode" in body and body.get("mode") is not None:
             mode = "companion" if str(body.get("mode") or "").lower() == "companion" else "silent"
             ctx.store.put("pet_mode", mode)
             get_pet_broker().set_state("waving", mode=mode)
-            ctx.relay_control("pet_mode", {"mode": mode})
         else:
             mode = cur_mode
 
@@ -162,10 +178,21 @@ def register(router: Router, ctx: ServerContext) -> None:
     @router.post("/api/pet/focus")
     def post_pet_focus(req: Request) -> None:
         body = req.read_json()
+        proxied = ctx.proxy_remote_rpc(
+            "POST", req.path, body, timeout=15.0, offline_msg="远程设备无响应或已离线，跟进会话未更新"
+        )
+        if proxied is not None:
+            code, rbody = proxied
+            if code == 200 and rbody.get("ok") and isinstance(rbody.get("focus"), dict):
+                snap = ctx.store.get("remote_overview")
+                if isinstance(snap, dict):
+                    snap["focus"] = rbody["focus"]
+                    ctx.store.put("remote_overview", snap)
+            req.send_json(code, rbody)
+            return
         chat_name = str(body.get("chat") or "").strip()
         paused = bool(body.get("paused", False))
         st = ctx.companion_engine.set_focus(chat_name, paused=paused)
-        ctx.relay_control("pet_focus", {"chat": chat_name, "paused": paused})
         req.send_json(200, {"ok": True, "focus": st})
 
     @router.post("/api/pet/say", auth="local_or_link")
@@ -219,27 +246,58 @@ def register(router: Router, ctx: ServerContext) -> None:
                 )
                 return
 
-        saved_img_urls = [ctx.save_media_data_uri(u) for u in clean_data_uris]
         req_quote = body.get("quote") if isinstance(body.get("quote"), dict) else None
+        req_msg_id = str(body.get("msg_id") or "").strip() or None
+
+        # Remote companion mode: proxy synchronously via RPC so offline/errors fail fast instead of hanging.
+        if ctx.companion_pairing() is not None:
+            rpc_body: dict[str, Any] = {"text": text}
+            if req_msg_id:
+                rpc_body["msg_id"] = req_msg_id
+            if req_quote:
+                rpc_body["quote"] = req_quote
+            if clean_data_uris:
+                rpc_body["images"] = clean_data_uris
+            if body.get("no_ai"):
+                rpc_body["no_ai"] = True
+            proxied = ctx.proxy_remote_rpc(
+                "POST",
+                req.path,
+                rpc_body,
+                timeout=15.0,
+                offline_msg="远程设备离线或无响应，消息未发送",
+            )
+            if proxied is not None:
+                code, rbody = proxied
+                if code == 200 and rbody.get("ok"):
+                    saved_img_urls = [ctx.save_media_data_uri(u) for u in clean_data_uris]
+                    remote_msg = rbody.get("message") if isinstance(rbody.get("message"), dict) else None
+                    final_id = str((remote_msg or {}).get("id") or req_msg_id or "").strip() or None
+                    user_msg = ctx.store.add_pet_message(
+                        "user",
+                        text or "（发送了图片）",
+                        quote=req_quote,
+                        images=saved_img_urls,
+                        msg_id=final_id,
+                    )
+                    broker = get_pet_broker()
+                    broker.publish({"type": "chat", "message": user_msg})
+                    broker.set_state("review", detail="replying")
+                    req.send_json(200, {"ok": True, "message": user_msg, "relayed": True})
+                    return
+                req.send_json(code, rbody)
+                return
+
+        saved_img_urls = [ctx.save_media_data_uri(u) for u in clean_data_uris]
         user_msg = ctx.store.add_pet_message(
             "user",
             text or "（发送了图片）",
             quote=req_quote,
             images=saved_img_urls,
-            msg_id=str(body.get("msg_id") or "").strip() or None,
+            msg_id=req_msg_id,
         )
         broker = get_pet_broker()
         broker.publish({"type": "chat", "message": user_msg})
-
-        relay_payload: dict[str, Any] = {"text": text, "msg_id": user_msg["id"]}
-        if req_quote:
-            relay_payload["quote"] = req_quote
-        if clean_data_uris:
-            relay_payload["images"] = clean_data_uris
-        if ctx.relay_control("pet_reply", relay_payload):
-            broker.set_state("review", detail="replying")
-            req.send_json(200, {"ok": True, "message": user_msg, "relayed": True})
-            return
 
         def _reply_worker() -> None:
             broker.set_state("review", detail="replying")
@@ -247,6 +305,9 @@ def register(router: Router, ctx: ServerContext) -> None:
             err_msg = ""
             used_engine = ""
             used_model = ""
+            is_brain_relay = bool(pairing and pairing.get("role") == "brain" and pairing.get("relay_url"))
+            relay_client = RelayClient(pairing) if is_brain_relay else None
+            last_delta_push = 0.0
             try:
                 if cfg_obj is not None and not body.get("no_ai"):
                     from tomcat.harness.realtime import run_harness_realtime
@@ -260,10 +321,23 @@ def register(router: Router, ctx: ServerContext) -> None:
                     streamed_buf: list[str] = []
 
                     def _on_delta(chunk: str) -> None:
+                        nonlocal last_delta_push
                         streamed_buf.append(chunk)
                         preview = "".join(streamed_buf).split("[MEMO:")[0].split("[CLOSE_LOOP:")[0].strip()
                         if preview:
-                            broker.publish({"type": "chat_delta", "text": preview[:500]})
+                            clipped = preview[:500]
+                            broker.publish({"type": "chat_delta", "text": clipped, "reply_to": user_msg["id"]})
+                            if relay_client is not None:
+                                now_m = time.monotonic()
+                                if now_m - last_delta_push >= 0.12:
+                                    last_delta_push = now_m
+                                    try:
+                                        relay_client.send_via_relay(
+                                            "pet",
+                                            {"type": "chat_delta", "text": clipped, "reply_to": user_msg["id"]},
+                                        )
+                                    except Exception:
+                                        pass
 
                     try:
                         raw_out = run_harness_realtime(
@@ -318,22 +392,25 @@ def register(router: Router, ctx: ServerContext) -> None:
                 model=used_model,
             )
             broker.say(saved_pet["text"], title="OnlyWhen", state="waving", ttl_sec=14, msg_id=saved_pet["id"])
-            if pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
-                try:
-                    RelayClient(pairing).send_via_relay(
-                        "pet",
-                        {
-                            "type": "bubble",
-                            "title": "OnlyWhen",
-                            "text": saved_pet["text"],
-                            "state": "waving",
-                            "urgency": "normal",
-                            "ttl_sec": 14,
-                            "msg_id": saved_pet["id"],
-                        },
-                    )
-                except Exception:
-                    pass
+            if relay_client is not None:
+                bubble_payload = {
+                    "type": "bubble",
+                    "title": "OnlyWhen",
+                    "text": saved_pet["text"],
+                    "state": "waving",
+                    "urgency": "normal",
+                    "ttl_sec": 14,
+                    "msg_id": saved_pet["id"],
+                    "engine_label": used_engine,
+                    "model": used_model,
+                    "reply_to": user_msg["id"],
+                }
+                for _attempt in range(2):
+                    try:
+                        relay_client.send_via_relay("pet", bubble_payload)
+                        break
+                    except Exception:
+                        time.sleep(0.3)
 
         threading.Thread(target=_reply_worker, daemon=True).start()
         req.send_json(200, {"ok": True, "message": user_msg})

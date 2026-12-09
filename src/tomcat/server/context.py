@@ -142,11 +142,14 @@ class ServerContext:
         offline_msg: str = "远程设备无响应或已离线，操作未生效",
     ) -> tuple[int, dict[str, Any]] | None:
         """If connected to a remote companion host, synchronously proxy the RPC and return (status, body)."""
-        from tomcat.relay import RelayClient, get_rpc_tunnel
+        from tomcat.relay import RelayClient, get_relay_transport_status, get_rpc_tunnel
 
         pairing = self.companion_pairing()
         if not pairing:
             return None
+        t_status = get_relay_transport_status(pairing)
+        if t_status.get("transport") == "ws" and t_status.get("peer_online") is False:
+            return 503, {"ok": False, "error": offline_msg}
         rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), method, path, body, timeout=timeout)
         if not isinstance(rpc_resp, dict):
             return 504, {"ok": False, "error": offline_msg}

@@ -490,14 +490,19 @@
       const enabled = inp.checked;
       inp.disabled = true;
       try {
-        await fetch("/api/inputs/toggle", {
+        const res = await fetch("/api/inputs/toggle", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: "wechat", enabled })
         });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
         notifyHost(enabled ? "已开启微信监听" : "已暂停微信监听", true);
-      } catch {
+      } catch (e) {
         inp.checked = !enabled;
+        notifyHost(e.message || "切换失败");
       } finally {
         inp.disabled = false;
       }
@@ -508,13 +513,19 @@
       btn.disabled = true;
       btn.textContent = "取消中…";
       try {
-        await fetch("/api/pet/focus", {
+        const res = await fetch("/api/pet/focus", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ chat: "", paused: false })
         });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
         renderFocus({}, "silent");
         notifyHost("已取消跟进当前会话");
+      } catch (e) {
+        notifyHost(e.message || "操作失败");
       } finally {
         btn.disabled = false;
         btn.textContent = "取消跟进";
@@ -532,14 +543,20 @@
       btn.disabled = true;
       btn.textContent = "保存中…";
       try {
-        await fetch("/api/plugins/wechat/accounts/save", {
+        const res = await fetch("/api/plugins/wechat/accounts/save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, label })
         });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
         document.getElementById("acct-editor").classList.remove("open");
         notifyHost("已重命名账号", true);
         await load(true);
+      } catch (e) {
+        notifyHost(e.message || "保存失败");
       } finally {
         btn.disabled = false;
         btn.textContent = "保存";

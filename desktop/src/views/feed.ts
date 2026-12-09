@@ -193,18 +193,14 @@ export function renderFeed(overview: OverviewResponse): void {
   el.querySelectorAll<HTMLButtonElement>("[data-reopen-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = b.dataset.reopenLoop!;
-      if (appState.cachedOverview) {
-        const item = (appState.cachedOverview.closed_loops || []).find((x: any) => String(x.id) === id);
-        appState.cachedOverview.closed_loops = (appState.cachedOverview.closed_loops || []).filter((x: any) => String(x.id) !== id);
-        if (item) appState.cachedOverview.loops = [{ ...item, status: "open" }, ...(appState.cachedOverview.loops || [])];
-        renderFeed(appState.cachedOverview);
-      }
-      toast("已恢复到待处理");
       try {
-        await api("/api/loops/reopen", { id });
+        await withButtonLoading(b, "处理中…", async () => {
+          await api("/api/loops/reopen", { id });
+          toast("已恢复到待处理");
+          await reloadAll();
+        });
       } catch (e: any) {
         toast(e.message);
-        reloadAll();
       }
     })
   );
@@ -216,34 +212,30 @@ export function renderFeed(overview: OverviewResponse): void {
         return;
       }
       const id = b.dataset.delLoop!;
-      if (appState.cachedOverview) {
-        appState.cachedOverview.closed_loops = (appState.cachedOverview.closed_loops || []).filter((x: any) => String(x.id) !== id);
-        renderFeed(appState.cachedOverview);
-      }
-      toast("已彻底删除");
       try {
-        await api("/api/loops/delete", { id });
+        await withButtonLoading(b, "删除中…", async () => {
+          await api("/api/loops/delete", { id });
+          toast("已彻底删除");
+          await reloadAll();
+        });
       } catch (e: any) {
+        b.dataset.confirm = "";
+        b.textContent = "删除";
         toast(e.message);
-        reloadAll();
       }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-unack-id]").forEach((b) =>
     b.addEventListener("click", async () => {
       const decId = b.dataset.unackId!;
-      if (appState.cachedOverview) {
-        for (const d of appState.cachedOverview.decisions || []) {
-          if (String(d.id) === decId) d.acknowledged = false;
-        }
-        renderFeed(appState.cachedOverview);
-      }
-      toast("已恢复到待处理");
       try {
-        await api("/api/decisions/unack", { decision_id: decId });
+        await withButtonLoading(b, "处理中…", async () => {
+          await api("/api/decisions/unack", { decision_id: decId });
+          toast("已恢复到待处理");
+          await reloadAll();
+        });
       } catch (e: any) {
         toast(e.message);
-        reloadAll();
       }
     })
   );
@@ -255,16 +247,16 @@ export function renderFeed(overview: OverviewResponse): void {
         return;
       }
       const decId = b.dataset.delDec!;
-      if (appState.cachedOverview) {
-        appState.cachedOverview.decisions = (appState.cachedOverview.decisions || []).filter((x: any) => String(x.id) !== decId);
-        renderFeed(appState.cachedOverview);
-      }
-      toast("已彻底删除");
       try {
-        await api("/api/decisions/delete", { decision_id: decId });
+        await withButtonLoading(b, "删除中…", async () => {
+          await api("/api/decisions/delete", { decision_id: decId });
+          toast("已彻底删除");
+          await reloadAll();
+        });
       } catch (e: any) {
+        b.dataset.confirm = "";
+        b.textContent = "删除";
         toast(e.message);
-        reloadAll();
       }
     })
   );
