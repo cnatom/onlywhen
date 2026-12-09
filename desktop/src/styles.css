@@ -30,13 +30,13 @@
     --surface-muted: #222226;
     --topbar: rgba(17, 17, 19, 0.94);
     --ink: #f4f4f5;
-    --ink-2: #a1a1aa;
-    --muted: #71717a;
+    --ink-2: #d4d4d8;
+    --muted: #a1a1aa;
     --border: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.15);
     --hover: rgba(255, 255, 255, 0.05);
     --selected: rgba(255, 255, 255, 0.09);
-    --accent: #3b82f6;
+    --accent: #60a5fa;
     --accent-soft: rgba(59, 130, 246, 0.14);
     --accent-border: rgba(59, 130, 246, 0.42);
     --green: #22c55e;
@@ -54,13 +54,13 @@
   --surface-muted: #222226;
   --topbar: rgba(17, 17, 19, 0.94);
   --ink: #f4f4f5;
-  --ink-2: #a1a1aa;
-  --muted: #71717a;
+  --ink-2: #d4d4d8;
+  --muted: #a1a1aa;
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.15);
   --hover: rgba(255, 255, 255, 0.05);
   --selected: rgba(255, 255, 255, 0.09);
-  --accent: #3b82f6;
+  --accent: #60a5fa;
   --accent-soft: rgba(59, 130, 246, 0.14);
   --accent-border: rgba(59, 130, 246, 0.42);
   --green: #22c55e;
@@ -672,6 +672,14 @@ input, textarea, select, [contenteditable="true"] {
   position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
   background: var(--ink); color: var(--bg);
   padding: 6px 14px; border-radius: 8px; font-size: 12px;
-  opacity: 0; pointer-events: none; transition: opacity 0.18s; z-index: 60;
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.18s; z-index: 60;
 }
-.toast.show { opacity: 1; }
+.toast.show { opacity: 1; visibility: visible; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .toast {
+    background: #27272a; color: #f4f4f5; border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+}
+:root[data-theme="dark"] .toast {
+  background: #27272a; color: #f4f4f5; border: 1px solid rgba(255, 255, 255, 0.14);
+}

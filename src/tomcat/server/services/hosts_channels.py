@@ -80,15 +80,24 @@ def build_hosts_payload(ctx: ServerContext) -> dict[str, Any]:
 def build_local_channels(ctx: ServerContext) -> dict[str, Any]:
     cfg_obj = ctx.load_effective_config()
     mcfg = cfg_obj.mail if cfg_obj is not None else None
-    host_str = mcfg.action_host if mcfg else "127.0.0.1"
-    port_num = mcfg.action_port if mcfg else 18790
+    host_str = ctx.effective_host()
+    port_num = ctx.effective_port()
     ingest_url = f"http://{host_str}:{port_num}/api/events/ingest"
     host_label = cfg_obj.persona.host_name if cfg_obj is not None else ""
+
+    deleted_primaries = {
+        str(x).lower() for x in (ctx.store.get("email_deleted_primaries") or []) if isinstance(x, str)
+    }
 
     inboxes: list[dict[str, Any]] = []
     raw_inboxes = ctx.store.get("email_inboxes")
     stored_inboxes = [dict(x) for x in raw_inboxes if isinstance(x, dict)] if isinstance(raw_inboxes, list) else []
-    if mcfg and mcfg.imap_host and mcfg.imap_user:
+    if (
+        mcfg
+        and mcfg.imap_host
+        and mcfg.imap_user
+        and mcfg.imap_user.lower() not in deleted_primaries
+    ):
         if not any(str(x.get("email") or "").lower() == mcfg.imap_user.lower() for x in stored_inboxes):
             inboxes.append(
                 {
@@ -104,12 +113,19 @@ def build_local_channels(ctx: ServerContext) -> dict[str, Any]:
             )
     inboxes.extend(stored_inboxes)
 
+    deleted_target_primaries = {
+        str(x).lower() for x in (ctx.store.get("email_deleted_target_primaries") or []) if isinstance(x, str)
+    }
+
     targets: list[dict[str, Any]] = []
     raw_targets = ctx.store.get("email_targets")
     stored_targets = [dict(x) for x in raw_targets if isinstance(x, dict)] if isinstance(raw_targets, list) else []
     if mcfg and mcfg.smtp_host and (mcfg.email_to or mcfg.smtp_user):
         out_addr = mcfg.email_to or mcfg.smtp_user
-        if not any(str(x.get("email") or "").lower() == out_addr.lower() for x in stored_targets):
+        if (
+            out_addr.lower() not in deleted_target_primaries
+            and not any(str(x.get("email") or "").lower() == out_addr.lower() for x in stored_targets)
+        ):
             targets.append(
                 {
                     "id": "target:primary",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import html
 import os
+import re
 import secrets
 import time
 from pathlib import Path
@@ -13,6 +14,23 @@ from typing import Any
 from tomcat.presets import MAIL_PRESETS, apply_web_setup
 from tomcat.server.context import ServerContext
 from tomcat.server.http import Request, Router
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _is_valid_email(addr: str) -> bool:
+    return bool(_EMAIL_RE.match(addr.strip()))
+
+
+def _humanize_mail_error(smtp_res: dict[str, Any], imap_res: dict[str, Any]) -> str:
+    combined = f"{smtp_res.get('detail') or ''} {imap_res.get('detail') or ''}".lower()
+    if any(k in combined for k in ("authentication failed", "authenticationfailed", "535", "invalid credentials", "login failed", "auth")):
+        return "邮箱授权码不正确，请检查应用专用密码"
+    if any(k in combined for k in ("timed out", "timeout", "gaierror", "nodename", "name or service", "connection refused", "unreachable")):
+        return "无法连接邮箱服务器，请检查网络或服务器地址"
+    if any(k in combined for k in ("ssl", "certificate", "tls")):
+        return "安全连接失败，请检查邮箱服务器端口与加密设置"
+    return "邮箱连接验证失败，请检查邮箱地址与授权码"
 
 
 def register(router: Router, ctx: ServerContext) -> None:
@@ -200,7 +218,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                 "relay_url": pairing.get("relay_url") if pairing else "",
                 "direct_url": pairing.get("direct_url") if pairing else "",
                 "room_id": pairing.get("room_id") if pairing else "",
-                "lan_url": detect_lan_url(ctx.config.mail.action_port if ctx.config else 18790),
+                "lan_url": detect_lan_url(ctx.effective_port()),
                 "remote_skill_url": "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md",
             },
         }
@@ -291,6 +309,9 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not addr:
             req.send_json(400, {"ok": False, "error": "请填写收件邮箱地址"})
             return
+        if not _is_valid_email(addr):
+            req.send_json(400, {"ok": False, "error": "邮箱地址格式不正确"})
+            return
         preset_key = str(body.get("mail_preset") or "")
         mp = MAIL_PRESETS.get(preset_key, {}) if preset_key else {}
         imap_host = str(body.get("imap_host") or mp.get("imap_host") or "").strip()
@@ -318,6 +339,8 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not updated:
             raw_list.append(entry)
         ctx.store.put("email_inboxes", raw_list)
+        cur_del = [x for x in (ctx.store.get("email_deleted_primaries") or []) if str(x).lower() != addr.lower()]
+        ctx.store.put("email_deleted_primaries", cur_del)
         if ctx.home is not None and body.get("password") and imap_host:
             from tomcat.config import load_config
 
@@ -376,8 +399,25 @@ def register(router: Router, ctx: ServerContext) -> None:
         if _proxy_email_mutation(req, body):
             return
         iid = str(body.get("id") or "").strip()
-        raw_list = [x for x in (ctx.store.get("email_inboxes") or []) if not (isinstance(x, dict) and str(x.get("id")) == iid)]
+        prev_list = list(ctx.store.get("email_inboxes") or [])
+        removed_emails: set[str] = set()
+        raw_list = []
+        for x in prev_list:
+            if isinstance(x, dict) and str(x.get("id")) == iid:
+                em = str(x.get("email") or "").strip().lower()
+                if em:
+                    removed_emails.add(em)
+            else:
+                raw_list.append(x)
+        if iid == "inbox:primary":
+            c0 = ctx.load_effective_config()
+            if c0 and c0.mail.imap_user:
+                removed_emails.add(c0.mail.imap_user.strip().lower())
         ctx.store.put("email_inboxes", raw_list)
+        if removed_emails:
+            cur_del = {str(x).lower() for x in (ctx.store.get("email_deleted_primaries") or []) if isinstance(x, str)}
+            cur_del.update(removed_emails)
+            ctx.store.put("email_deleted_primaries", sorted(cur_del))
         req.send_json(200, {"ok": True})
 
     @router.post("/api/channels/email/targets/save")
@@ -389,10 +429,29 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not addr:
             req.send_json(400, {"ok": False, "error": "请填写提醒接收邮箱地址"})
             return
-        tid = str(body.get("id") or f"target:{int(time.time() * 1000) % 1000000}")
+        if not _is_valid_email(addr):
+            req.send_json(400, {"ok": False, "error": "邮箱地址格式不正确"})
+            return
+        explicit_id = str(body.get("id") or "").strip()
+        tid = explicit_id or f"target:{int(time.time() * 1000) % 1000000}"
         preset_key = str(body.get("mail_preset") or "")
         mp = MAIL_PRESETS.get(preset_key, {}) if preset_key else {}
         raw_list = list(ctx.store.get("email_targets") or [])
+        if not explicit_id:
+            existing_emails = {
+                str(x.get("email") or "").strip().lower() for x in raw_list if isinstance(x, dict)
+            }
+            c0 = ctx.load_effective_config()
+            del_prim = {
+                str(x).lower() for x in (ctx.store.get("email_deleted_target_primaries") or []) if isinstance(x, str)
+            }
+            if c0 and c0.mail.smtp_host and (c0.mail.email_to or c0.mail.smtp_user):
+                prim_em = (c0.mail.email_to or c0.mail.smtp_user).strip().lower()
+                if prim_em and prim_em not in del_prim:
+                    existing_emails.add(prim_em)
+            if addr.lower() in existing_emails:
+                req.send_json(400, {"ok": False, "error": "该提醒邮箱已存在，无需重复添加"})
+                return
         entry = {
             "id": tid,
             "label": str(body.get("label") or addr.split("@")[0]).strip(),
@@ -412,6 +471,8 @@ def register(router: Router, ctx: ServerContext) -> None:
         if not updated:
             raw_list.append(entry)
         ctx.store.put("email_targets", raw_list)
+        cur_del_t = [x for x in (ctx.store.get("email_deleted_target_primaries") or []) if str(x).lower() != addr.lower()]
+        ctx.store.put("email_deleted_target_primaries", cur_del_t)
         req.send_json(200, {"ok": True, "target": entry})
 
     @router.post("/api/channels/email/targets/toggle")
@@ -453,8 +514,26 @@ def register(router: Router, ctx: ServerContext) -> None:
         if _proxy_email_mutation(req, body):
             return
         tid = str(body.get("id") or "").strip()
-        raw_list = [x for x in (ctx.store.get("email_targets") or []) if not (isinstance(x, dict) and str(x.get("id")) == tid)]
+        prev_list = list(ctx.store.get("email_targets") or [])
+        removed_emails: set[str] = set()
+        raw_list = []
+        for x in prev_list:
+            if isinstance(x, dict) and str(x.get("id")) == tid:
+                em = str(x.get("email") or "").strip().lower()
+                if em:
+                    removed_emails.add(em)
+            else:
+                raw_list.append(x)
+        if tid == "target:primary":
+            c0 = ctx.load_effective_config()
+            out_addr = (c0.mail.email_to or c0.mail.smtp_user) if c0 else ""
+            if out_addr:
+                removed_emails.add(out_addr.strip().lower())
         ctx.store.put("email_targets", raw_list)
+        if removed_emails:
+            cur_del = {str(x).lower() for x in (ctx.store.get("email_deleted_target_primaries") or []) if isinstance(x, str)}
+            cur_del.update(removed_emails)
+            ctx.store.put("email_deleted_target_primaries", sorted(cur_del))
         req.send_json(200, {"ok": True})
 
     @router.post("/api/channels/email/save")
@@ -534,4 +613,8 @@ def register(router: Router, ctx: ServerContext) -> None:
             imap_res = _probe_imap(test_cfg)
         finally:
             os.environ.pop(tmp_env, None)
-        req.send_json(200, {"ok": bool(smtp_res.get("ok") or imap_res.get("ok")), "smtp": smtp_res, "imap": imap_res})
+        ok = bool(smtp_res.get("ok") or imap_res.get("ok"))
+        payload_out: dict[str, Any] = {"ok": ok, "smtp": smtp_res, "imap": imap_res}
+        if not ok:
+            payload_out["error"] = _humanize_mail_error(smtp_res, imap_res)
+        req.send_json(200, payload_out)

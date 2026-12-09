@@ -74,6 +74,49 @@ def build_pet_live_context(ctx: ServerContext, *, include_pet_chat: bool = True)
         mem = ctx.memory_path.read_text(encoding="utf-8", errors="replace")[:2200]
     sections.append(f"【长期记忆】\n{mem or '（暂无）'}")
 
+    # Inject real OnlyWhen channel configuration so the pet never hallucinates host CLI tools (e.g. himalaya).
+    try:
+        local_ch = ctx.build_local_channels()
+        ch_lines: list[str] = []
+        em = local_ch.get("email") if isinstance(local_ch, dict) else None
+        if isinstance(em, dict):
+            inboxes = em.get("inboxes") or []
+            targets = em.get("targets") or []
+            if inboxes:
+                ib_desc = "、".join(
+                    f"{x.get('label') or x.get('email')}({x.get('email')}, {'监听开' if x.get('enabled', True) else '监听关'})"
+                    for x in inboxes
+                )
+                ch_lines.append(f"- 邮箱收件箱：{ib_desc}")
+            else:
+                ch_lines.append("- 邮箱收件箱：未配置")
+            if targets:
+                tg_desc = "、".join(
+                    f"{x.get('label') or x.get('email')}({x.get('email')}, {'已开启' if x.get('enabled', True) else '已关闭'})"
+                    for x in targets
+                )
+                ch_lines.append(f"- 提醒邮箱：{tg_desc}")
+            else:
+                ch_lines.append("- 提醒邮箱：未配置")
+        wx = local_ch.get("wechat") if isinstance(local_ch, dict) else None
+        if isinstance(wx, dict):
+            wx_accts = wx.get("accounts") or []
+            if wx_accts:
+                wx_desc = "、".join(
+                    f"{x.get('label') or x.get('id')}({'已开启' if x.get('enabled', True) else '已暂停'})"
+                    for x in wx_accts
+                )
+                ch_lines.append(f"- 微信账号：{wx_desc}")
+            else:
+                ch_lines.append("- 微信通道：已安装，暂未接入账号")
+        if ch_lines:
+            sections.append(
+                "【OnlyWhen 当前真实通道配置（回答邮箱/微信/通道状态时必须严格以此为准，严禁引用或编造宿主电脑其他工具如 himalaya 的配置）】\n"
+                + "\n".join(ch_lines)
+            )
+    except Exception:
+        pass
+
     open_loops = ctx.store.list_open_loops(limit=20)
     if open_loops:
         ol_lines = [f"- [{lp['id']}] {lp['what']}" for lp in open_loops]

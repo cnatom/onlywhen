@@ -30,6 +30,19 @@ _PET_REPLY_SYSTEM_PROMPT = (
 )
 
 
+def _humanize_pet_error(exc: Exception) -> str:
+    raw = str(exc or "").lower()
+    if any(k in raw for k in ("not available in your country", "region", "country", "geo", "unsupported_country")):
+        return "当前模型在所在地区不可用，请在「引擎」中切换其他模型。"
+    if any(k in raw for k in ("401", "403", "unauthorized", "invalid api key", "authentication", "not logged in")):
+        return "当前引擎尚未登录或授权已过期，请在「引擎」中重新登录。"
+    if any(k in raw for k in ("timed out", "timeout", "deadline")):
+        return "当前模型响应超时，请稍后重试或在「引擎」中切换其他模型。"
+    if any(k in raw for k in ("quota", "rate limit", "429", "insufficient", "billing")):
+        return "当前模型额度不足或触发限流，请稍后重试或切换其他模型。"
+    return "当前模型暂时不可用，请检查「引擎」里的模型设置或切换其他模型。"
+
+
 def register(router: Router, ctx: ServerContext) -> None:
     @router.get("/api/pet/pets", auth="local_or_link")
     def get_pets(req: Request) -> None:
@@ -277,12 +290,12 @@ def register(router: Router, ctx: ServerContext) -> None:
                     reply_text = ctx.apply_pet_sync_actions(raw_out)
             except Exception as exc:
                 log.warning("pet_reply_failed err=%s", exc)
-                err_msg = f"{type(exc).__name__}: {str(exc)[:110]}"
+                err_msg = _humanize_pet_error(exc)
                 reply_text = ""
 
             if not reply_text:
                 if err_msg:
-                    reply_text = f"当前模型调用失败（{err_msg}），请检查「引擎」里的模型名称或 API 配置。"
+                    reply_text = err_msg
                 else:
                     reply_text = "收到啦，我已经记下了。有需要随时再叫我。"
 

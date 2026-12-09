@@ -46,6 +46,8 @@ def make_handler(
     plugins: Any | None = None,
     config: Any | None = None,
     logger: logging.Logger | None = None,
+    server_host: str | None = None,
+    server_port: int | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     ctx = ServerContext(
         store,
@@ -61,11 +63,15 @@ def make_handler(
         plugins=plugins,
         config=config,
         logger=logger,
+        server_host=server_host,
+        server_port=server_port,
     )
     router = Router(store)
     register_all_routes(router, ctx)
 
     class ActionHandler(BaseHTTPRequestHandler):
+        _ctx = ctx
+
         def log_message(self, fmt: str, *args: Any) -> None:
             if logger:
                 logger.info("action_http " + fmt, *args)
@@ -161,11 +167,15 @@ def serve_actions(
         plugins=plugins,
         config=config,
         logger=logger,
+        server_host=host,
+        server_port=port,
     )
     srv = _ReusableHTTPServer((host, port), handler)
+    actual_port = int(srv.server_address[1])
+    if hasattr(handler, "_ctx"):
+        handler._ctx.server_port = actual_port
     if home is not None:
         try:
-            actual_port = int(srv.server_address[1])
             rf = Path(home) / "runtime.json"
             rf.parent.mkdir(parents=True, exist_ok=True)
             rf.write_text(

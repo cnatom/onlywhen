@@ -104,12 +104,18 @@ def build_harnesses_payload(ctx: ServerContext, cfg_obj: Any, *, refresh_models:
         else:
             eng_state = "ready"
 
+        raw_ver_display = cur_ver_raw or h.get("version") or ""
+        clean_ver_display = (
+            f"v{upd_info['current_version']}"
+            if upd_info.get("current_version")
+            else str(raw_ver_display).split("·")[0].strip()
+        )
         enriched.append(
             {
                 **h,
                 "installed": installed,
                 "authenticated": is_auth,
-                "version": cur_ver_raw or h.get("version") or "",
+                "version": clean_ver_display,
                 "current_version": upd_info["current_version"],
                 "latest_version": upd_info["latest_version"],
                 "update_available": upd_info["update_available"],

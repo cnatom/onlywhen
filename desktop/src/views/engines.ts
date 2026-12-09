@@ -156,7 +156,7 @@ export function renderEnginesView(harData: HarnessesResponse): void {
     ${
       visibleList.length
         ? visibleList.map(mkRow).join("")
-        : `<div style="padding:8px 10px;font-size:12px;color:var(--muted);">暂未在左侧显示引擎</div>`
+        : `<div style="padding:8px 10px;font-size:12px;color:var(--muted);">暂未启用引擎，可点击下方添加</div>`
     }
     <div class="md-sidebar-foot">
       <button class="md-add-btn ${appState.activeEngineId === "__add_engine__" ? "active" : ""}" id="btn-open-add-engine" type="button">
@@ -481,10 +481,17 @@ export function renderEngineDetail(harData: HarnessesResponse): void {
       ${
         engState === "ready"
           ? `<div class="detail-sec">
-              <div class="detail-sec-head">可用模型${models.length ? `（${models.length}）` : ""}</div>
+              <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                <span>可用模型${models.length ? `（${models.length}）` : ""}</span>
+                ${
+                  models.length > 10
+                    ? `<input class="field-in" id="eng-model-search" placeholder="搜索模型或服务商…" autocomplete="off" style="max-width:220px;height:28px;font-size:12px;padding:0 10px;">`
+                    : ""
+                }
+              </div>
               ${
                 models.length
-                  ? `<div class="model-opt-list">
+                  ? `<div class="model-opt-list" id="eng-model-list">
                       ${models
                         .map(
                           (m) => `<button class="model-opt-row ${m.id === eng.model ? "active" : ""}" data-pick-model="${esc(m.id)}" data-e2e="engine.select-model" type="button">
@@ -515,6 +522,17 @@ export function renderEngineDetail(harData: HarnessesResponse): void {
       await reloadAll(true);
     }
   };
+
+  const modelSearchIn = document.getElementById("eng-model-search") as HTMLInputElement | null;
+  if (modelSearchIn) {
+    modelSearchIn.addEventListener("input", () => {
+      const q = modelSearchIn.value.trim().toLowerCase();
+      detail.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((row) => {
+        const id = (row.dataset.pickModel || "").toLowerCase();
+        row.style.display = !q || id.includes(q) ? "" : "none";
+      });
+    });
+  }
 
   detail.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
     btn.addEventListener("click", async () => {

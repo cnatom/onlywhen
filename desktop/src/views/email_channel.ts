@@ -73,7 +73,7 @@ export async function renderEmailChannel(
                 <input type="checkbox" data-inbox-sw="${esc(ib.id)}" ${ib.enabled !== false ? "checked" : ""}>
                 <span class="sw-track"></span>
               </label>
-              ${!ib.builtin ? `<button class="btn sm danger" data-inbox-del="${esc(ib.id)}" type="button">删除</button>` : ""}
+              <button class="btn sm danger" data-inbox-del="${esc(ib.id)}" type="button">删除</button>
             </div>
           </div>`
         )
@@ -94,7 +94,7 @@ export async function renderEmailChannel(
                 <input type="checkbox" data-target-sw="${esc(tg.id)}" ${tg.enabled !== false ? "checked" : ""}>
                 <span class="sw-track"></span>
               </label>
-              ${!tg.builtin ? `<button class="btn sm danger" data-target-del="${esc(tg.id)}" type="button">删除</button>` : ""}
+              <button class="btn sm danger" data-target-del="${esc(tg.id)}" type="button">删除</button>
             </div>
           </div>`
         )
@@ -300,6 +300,7 @@ export async function renderEmailChannel(
   );
   detail.querySelectorAll<HTMLButtonElement>("[data-inbox-del]").forEach((b) =>
     b.addEventListener("click", async () => {
+      if (!window.confirm("确定删除该收件箱？删除后将停止监听此邮箱来信。")) return;
       try {
         await withButtonLoading(b, "删除中…", async () => {
           await api("/api/channels/email/inboxes/delete", { id: b.dataset.inboxDel });
@@ -335,6 +336,7 @@ export async function renderEmailChannel(
   );
   detail.querySelectorAll<HTMLButtonElement>("[data-target-del]").forEach((b) =>
     b.addEventListener("click", async () => {
+      if (!window.confirm("确定删除该提醒邮箱？")) return;
       try {
         await withButtonLoading(b, "删除中…", async () => {
           await api("/api/channels/email/targets/delete", { id: b.dataset.targetDel });
@@ -361,6 +363,8 @@ export async function renderEmailChannel(
     };
   };
 
+  const isValidEmail = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.trim());
+
   document.getElementById("em-btn-save-inbox")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement;
     const probe = document.getElementById("em-probe")!;
@@ -368,6 +372,11 @@ export async function renderEmailChannel(
     if (!payload.email || !payload.password) {
       probe.className = "probe-out err";
       probe.textContent = "请填写邮箱地址和授权码";
+      return;
+    }
+    if (!isValidEmail(payload.email)) {
+      probe.className = "probe-out err";
+      probe.textContent = "邮箱地址格式不正确";
       return;
     }
     probe.className = "probe-out";
@@ -378,9 +387,11 @@ export async function renderEmailChannel(
         "验证中…",
         async () => {
           const res = await api("/api/channels/email/test", payload, pinnedBase);
-          if (!res.imap?.ok) {
+          if (!res.ok || !res.imap?.ok) {
+            const friendly = res.error || "邮箱连接验证失败，请检查邮箱地址与授权码";
             probe.className = "probe-out err";
-            probe.textContent = `连接失败：${res.imap?.detail || res.smtp?.detail || "请检查邮箱地址与授权码"}`;
+            probe.textContent = friendly;
+            toast(friendly);
             return;
           }
           await api("/api/channels/email/inboxes/save", payload, pinnedBase);
@@ -391,8 +402,10 @@ export async function renderEmailChannel(
         { restoreOnSuccess: true }
       );
     } catch (e: any) {
+      const msg = e.message || "验证失败，请稍后重试";
       probe.className = "probe-out err";
-      probe.textContent = e.message || "验证失败";
+      probe.textContent = msg;
+      toast(msg);
     }
   });
 
@@ -401,6 +414,10 @@ export async function renderEmailChannel(
     const email = (document.getElementById("tg-email") as HTMLInputElement).value.trim();
     if (!email) {
       toast("请填写接收邮箱地址");
+      return;
+    }
+    if (!isValidEmail(email)) {
+      toast("邮箱地址格式不正确");
       return;
     }
     try {

@@ -46,6 +46,8 @@ class ServerContext:
         plugins: Any | None = None,
         config: Any | None = None,
         logger: logging.Logger | None = None,
+        server_host: str | None = None,
+        server_port: int | None = None,
     ) -> None:
         self.store = store
         self.tokens = tokens
@@ -60,8 +62,25 @@ class ServerContext:
         self.plugins = plugins
         self.config = config
         self.logger = logger
+        self.server_host = server_host
+        self.server_port = server_port
         self.companion_engine = CompanionEngine()
         self.stale_tracker = StaleRequestTracker()
+
+    def effective_port(self) -> int:
+        if self.server_port and int(self.server_port) > 0:
+            return int(self.server_port)
+        cfg_obj = self.load_effective_config()
+        mcfg = cfg_obj.mail if cfg_obj is not None else None
+        return int(mcfg.action_port) if (mcfg and mcfg.action_port) else 18790
+
+    def effective_host(self) -> str:
+        if self.server_host and self.server_host not in ("0.0.0.0", "::"):
+            return str(self.server_host)
+        cfg_obj = self.load_effective_config()
+        mcfg = cfg_obj.mail if cfg_obj is not None else None
+        h = str(mcfg.action_host) if (mcfg and mcfg.action_host) else "127.0.0.1"
+        return "127.0.0.1" if h in ("0.0.0.0", "::") else h
 
     def load_effective_config(self) -> Any:
         from tomcat.config import load_config
@@ -249,9 +268,8 @@ class ServerContext:
         from tomcat.relay import get_pairing
 
         cfg_obj = self.load_effective_config()
-        mcfg = cfg_obj.mail if cfg_obj is not None else None
-        host_str = mcfg.action_host if mcfg else "127.0.0.1"
-        port_num = mcfg.action_port if mcfg else 18790
+        host_str = self.effective_host()
+        port_num = self.effective_port()
         ingest_url = f"http://{host_str}:{port_num}/api/events/ingest"
         pairing = get_pairing(self.store)
         remote_snap = self.store.get("remote_overview") if (pairing and pairing.get("role") == "companion") else None

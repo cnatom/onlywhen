@@ -4,10 +4,34 @@ from __future__ import annotations
 
 import secrets
 import time
+import urllib.error
+import urllib.request
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from tomcat.server.context import ServerContext
 from tomcat.server.http import Request, Router
+
+
+def _probe_direct_host(direct_url: str, token: str = "") -> tuple[bool, str]:
+    parsed = urlparse(direct_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False, "地址格式不正确，请检查连接码或地址"
+    probe_url = direct_url.rstrip("/") + "/health"
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(probe_url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            if 200 <= int(resp.status) < 300:
+                return True, ""
+            return False, f"设备返回异常状态（HTTP {resp.status}）"
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return False, "访问密钥不正确或未授权，请检查配置"
+        return False, "无法连接该设备，请检查地址或确认对方已启动"
+    except Exception:
+        return False, "无法连接该设备，请检查地址或确认对方已启动"
 
 
 def register(router: Router, ctx: ServerContext) -> None:
@@ -78,8 +102,14 @@ def register(router: Router, ctx: ServerContext) -> None:
 
         is_relay = bool(room and secret)
         if not is_relay and not direct_url:
-            req.send_json(400, {"ok": False, "error": "请填写完整的配对码或服务器地址"})
+            req.send_json(400, {"ok": False, "error": "请填写完整的连接码或地址"})
             return
+
+        if not is_relay and not body.get("skip_probe"):
+            ok_probe, err_probe = _probe_direct_host(direct_url, token)
+            if not ok_probe:
+                req.send_json(400, {"ok": False, "error": err_probe})
+                return
 
         saved = ctx.load_saved_hosts()
         hid = f"host:{room[:8]}" if is_relay else f"host:srv_{int(time.time()) % 100000}"

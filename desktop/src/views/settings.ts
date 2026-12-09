@@ -125,7 +125,7 @@ export function renderSettingsDetail(): void {
         <div class="detail-head">
           <div>
             <div class="detail-title">常规与外观</div>
-            <div class="detail-sub">应用外观主题与本机内置引擎信息</div>
+            <div class="detail-sub">界面明暗风格与本机运行状态</div>
           </div>
         </div>
         <div class="detail-sec" style="margin-top:0;">
@@ -208,8 +208,10 @@ export function renderSettingsDetail(): void {
         </div>
       </div>
     `;
-    document.getElementById("set-pet-vis")?.addEventListener("change", (ev) => {
-      setPetVisible((ev.target as HTMLInputElement).checked);
+    document.getElementById("set-pet-vis")?.addEventListener("change", async (ev) => {
+      const checked = (ev.target as HTMLInputElement).checked;
+      await setPetVisible(checked);
+      toast(checked ? "已显示桌面气泡" : "已隐藏桌面气泡");
     });
     document.getElementById("set-mode-silent")?.addEventListener("click", () => setPetMode("silent"));
     document.getElementById("set-mode-comp")?.addEventListener("click", () => setPetMode("companion"));
@@ -271,36 +273,36 @@ export function renderSettingsDetail(): void {
           appState.showAddDevicePanel
             ? `<div class="form-block" style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
                 <div>
-                  <div class="field-lbl">连接码或服务器地址</div>
-                  <input class="field-in" id="link-smart-input" value="${esc(appState.addDeviceDraft.raw)}" placeholder="粘贴连接码（onlywhen://...）或地址（http://...）" autocomplete="off">
+                  <div class="field-lbl">连接码</div>
+                  <input class="field-in" id="link-smart-input" value="${esc(appState.addDeviceDraft.raw)}" placeholder="粘贴另一台设备的连接码" autocomplete="off">
                 </div>
                 <div>
                   <button class="btn sm" id="btn-toggle-add-adv" type="button" style="border:0;background:transparent;padding:2px 0;color:var(--muted);">
-                    ${appState.showAddDeviceAdvanced ? "▾" : "▸"} 备注名与访问密钥（可选）
+                    ${appState.showAddDeviceAdvanced ? "▾" : "▸"} 高级选项（可选）
                   </button>
                   ${
                     appState.showAddDeviceAdvanced
                       ? `<div class="form-row-2" style="margin-top:8px;">
                           <div>
                             <div class="field-lbl">设备备注名</div>
-                            <input class="field-in" id="link-smart-name" value="${esc(appState.addDeviceDraft.name)}" placeholder="如：Windows 电脑 / Linux 服务器">
+                            <input class="field-in" id="link-smart-name" value="${esc(appState.addDeviceDraft.name)}" placeholder="如：办公室电脑">
                           </div>
                           <div>
-                            <div class="field-lbl">访问密钥（直连时可选）</div>
+                            <div class="field-lbl">访问密钥（可选）</div>
                             <input class="field-in" id="link-smart-token" type="password" value="${esc(appState.addDeviceDraft.token || getServerToken())}" placeholder="留空表示无需密钥">
                           </div>
+                        </div>
+                        <div style="margin-top:8px;">
+                          <button class="btn sm" id="btn-copy-ai-server" type="button" style="border:0;background:transparent;padding:2px 0;color:var(--muted);">
+                            需要部署到远程设备？复制 AI 配置指令 →
+                          </button>
                         </div>`
                       : ""
                   }
                 </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:4px;border-top:1px solid var(--border);">
-                  <button class="btn sm" id="btn-copy-ai-server" type="button" style="border:0;background:transparent;padding:2px 0;color:var(--muted);">
-                    部署到 Linux 服务器？复制 AI 指令 →
-                  </button>
-                  <div style="display:flex;gap:8px;">
-                    <button class="btn sm" id="btn-cancel-add-dev" type="button">取消</button>
-                    <button class="btn sm primary" id="btn-submit-add-dev" type="button">连接</button>
-                  </div>
+                <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;padding-top:4px;border-top:1px solid var(--border);">
+                  <button class="btn sm" id="btn-cancel-add-dev" type="button">取消</button>
+                  <button class="btn sm primary" id="btn-submit-add-dev" type="button">连接</button>
                 </div>
               </div>`
             : ""
@@ -376,12 +378,29 @@ export function renderSettingsDetail(): void {
   );
   detail.querySelectorAll<HTMLButtonElement>("[data-rm-host]").forEach((b) =>
     b.addEventListener("click", async () => {
+      const hid = b.dataset.rmHost || "";
+      if (!window.confirm("确定移除该远程设备？")) return;
+      b.disabled = true;
+      b.textContent = "移除中…";
       try {
-        await localApi("/api/hosts/remove", { id: b.dataset.rmHost });
+        const res = await localApi("/api/hosts/remove", { id: hid });
+        if (res.hosts) appState.cachedHosts = res;
+        if (res.active_host_id === "local") {
+          localStorage.removeItem("ow_server_url");
+          localStorage.removeItem("ow_server_token");
+          appState.deviceEpoch += 1;
+          appState.channelRenderGen += 1;
+          appState.cachedEmailCfg = null;
+          resetEnginePollers();
+          connectPetChatStream();
+        }
+        renderSettingsDetail();
         toast("已移除该远程设备");
-        await reloadAll();
+        await reloadAll(true);
       } catch (e: any) {
-        toast(e.message);
+        b.disabled = false;
+        b.textContent = "移除";
+        toast(e.message || "移除失败");
       }
     })
   );
@@ -501,9 +520,14 @@ export function renderSettingsDetail(): void {
     btn.disabled = true;
     btn.textContent = "检测中…";
     try {
-      appState.cachedEmailCfg = null;
-      await reloadAll();
-      toast("已重新检测");
+      const cfg = await localApi("/api/channels/config");
+      appState.cachedEmailCfg = cfg;
+      const hasRelay = Boolean(cfg?.link?.relay_url);
+      renderSettingsDetail();
+      toast(hasRelay ? "已完成共享配置，可开启共享生成连接码" : "仍未检测到共享配置，请先让 AI 助手完成配置");
+      await reloadAll(true);
+    } catch (e: any) {
+      toast(e.message || "检测失败，请稍后重试");
     } finally {
       btn.disabled = false;
       btn.textContent = "重新检测";

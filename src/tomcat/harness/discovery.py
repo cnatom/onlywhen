@@ -149,6 +149,19 @@ def _discover_opencode_models() -> dict[str, Any]:
     if default_model and default_model not in seen:
         models.insert(0, {"id": default_model, "vision": infer_model_vision(default_model)})
 
+    # Prefer opencode-go/* and opencode/* models ahead of potentially geo-restricted providers.
+    def _opencode_rank(item: dict[str, Any]) -> tuple[int, str]:
+        mid = str(item.get("id") or "")
+        if default_model and mid == default_model:
+            return (0, mid)
+        if mid.startswith("opencode-go/"):
+            return (1, mid)
+        if mid.startswith("opencode/"):
+            return (2, mid)
+        return (3, mid)
+
+    models.sort(key=_opencode_rank)
+
     return {
         "models": models,
         "default_model": default_model or (models[0]["id"] if models else ""),

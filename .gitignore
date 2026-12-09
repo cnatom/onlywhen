@@ -37,3 +37,7 @@ desktop/src-tauri/binaries/
 .wrangler/
 e2e/screenshots/
 e2e/node_modules/
+e2e/explorer_runs/
+e2e/explorer_memory/
+e2e/explorer_report.md
+e2e/qa_real_home/

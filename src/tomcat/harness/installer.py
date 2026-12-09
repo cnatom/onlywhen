@@ -24,8 +24,8 @@ from tomcat.harness.versions import (
 CLI_ENGINE_META: dict[str, dict[str, Any]] = {
     "hermes": {
         "kind": "cli",
-        "label": "Hermes Agent",
-        "tagline": "Nous Research 本地多工具 Agent CLI",
+        "label": "Hermes",
+        "tagline": "本地运行的 AI 助手",
         "install_cmd": [sys.executable, "-m", "pip", "install", "hermes-agent"],
         "install_hint": "pip install hermes-agent",
         "supports_reasoning": True,
@@ -33,8 +33,8 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
     },
     "codex": {
         "kind": "cli",
-        "label": "Codex CLI",
-        "tagline": "OpenAI 官方终端 Agent",
+        "label": "Codex",
+        "tagline": "OpenAI 官方 AI 助手",
         "install_cmd": ["npm", "install", "-g", "@openai/codex"],
         "install_hint": "npm install -g @openai/codex",
         "supports_reasoning": True,
@@ -43,7 +43,7 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
     "opencode": {
         "kind": "cli",
         "label": "OpenCode",
-        "tagline": "开源多模型终端 Agent（支持本地与多厂商路由）",
+        "tagline": "开源 AI 助手，支持多家模型",
         "install_cmd": ["npm", "install", "-g", "opencode-ai"],
         "install_hint": "npm install -g opencode-ai",
         "supports_reasoning": False,
@@ -52,7 +52,7 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
     "claude": {
         "kind": "cli",
         "label": "Claude Code",
-        "tagline": "Anthropic 官方终端 Agent",
+        "tagline": "Anthropic 官方 AI 助手",
         "install_cmd": ["npm", "install", "-g", "@anthropic-ai/claude-code"],
         "install_hint": "npm install -g @anthropic-ai/claude-code",
         "supports_reasoning": False,
@@ -60,8 +60,8 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
     },
     "gemini": {
         "kind": "cli",
-        "label": "Gemini CLI",
-        "tagline": "Google 官方终端 Agent",
+        "label": "Gemini",
+        "tagline": "Google 官方 AI 助手",
         "install_cmd": ["npm", "install", "-g", "@google/gemini-cli"],
         "install_hint": "npm install -g @google/gemini-cli",
         "supports_reasoning": False,

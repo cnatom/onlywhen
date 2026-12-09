@@ -169,10 +169,13 @@
         <div class="page-title">微信</div>
         <div class="page-sub">只读监听已接入账号的聊天记录，不代发消息</div>
       </div>
-      <label class="sw" id="sw-input-wrap" title="启用或停用微信通道" style="display:none;">
-        <input type="checkbox" id="sw-input">
-        <span class="sw-track"></span>
-      </label>
+      <div id="sw-input-wrap" style="display:none;align-items:center;gap:8px;">
+        <span style="font-size:12px;color:var(--muted);">接收微信消息</span>
+        <label class="sw" title="开启或暂停接收微信消息">
+          <input type="checkbox" id="sw-input">
+          <span class="sw-track"></span>
+        </label>
+      </div>
     </div>
 
     <div class="kv-row" id="focus-row" style="border-top:1px solid var(--border);display:none;">
@@ -298,7 +301,7 @@
       const closeBtn = document.getElementById("btn-close-add");
       const hasAccts = accountsCache.length > 0;
 
-      if (swWrap) swWrap.style.display = hasAccts ? "inline-block" : "none";
+      if (swWrap) swWrap.style.display = hasAccts ? "inline-flex" : "none";
       if (addBtn) addBtn.style.display = hasAccts ? "inline-block" : "none";
       if (closeBtn) closeBtn.style.display = hasAccts ? "inline-block" : "none";
 
@@ -525,6 +528,7 @@
     });
 
     document.getElementById("btn-uninstall-wechat").addEventListener("click", async (ev) => {
+      if (!window.confirm("确定卸载微信插件？已接入的账号与跟进状态将一并移除。")) return;
       const btn = ev.currentTarget;
       btn.disabled = true;
       btn.textContent = "卸载中…";

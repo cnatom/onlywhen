@@ -148,6 +148,7 @@ async function runFreshPersona(browser) {
   console.log(`\n=== [Persona 1] Day-0 Fresh User (${FRESH_URL}) ===`);
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await context.newPage();
+  page.on("dialog", (d) => d.accept());
   const pageErrors = [];
   const consoleErrors = [];
   page.on("pageerror", (e) => pageErrors.push(String(e)));
@@ -274,6 +275,7 @@ async function runVeteranPersona(browser) {
   console.log(`\n=== [Persona 2] Veteran User + Full Button Probe + Dark Mode (${VETERAN_URL}) ===`);
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await context.newPage();
+  page.on("dialog", (d) => d.accept());
   const pageErrors = [];
   const consoleErrors = [];
   const unexpectedHttpErrors = [];

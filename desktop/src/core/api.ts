@@ -68,17 +68,29 @@ export function clearToast(): void {
     window.clearTimeout(toastTimer);
     toastTimer = null;
   }
-  document.getElementById("toast")?.classList.remove("show");
+  const el = document.getElementById("toast");
+  if (el) {
+    el.classList.remove("show");
+    el.textContent = "";
+    el.hidden = true;
+  }
 }
 
 export function toast(msg: string): void {
   const el = document.getElementById("toast");
   if (!el) return;
+  el.hidden = false;
   el.textContent = msg;
   el.classList.add("show");
   if (toastTimer) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastTimer = null;
     el.classList.remove("show");
+    window.setTimeout(() => {
+      if (!el.classList.contains("show")) {
+        el.textContent = "";
+        el.hidden = true;
+      }
+    }, 200);
   }, 2200);
 }

@@ -110,11 +110,19 @@ async function loadAll(force = true): Promise<void> {
       const paneBusy = (id: string) =>
         Boolean(document.getElementById(id)?.querySelector("button:disabled, input:disabled"));
 
+      const hasOpenEmailForm = () => {
+        const f1 = document.getElementById("inbox-add-form");
+        const f2 = document.getElementById("target-add-form");
+        return Boolean((f1 && f1.style.display !== "none") || (f2 && f2.style.display !== "none"));
+      };
+
       if (
         force ||
         !(
           appState.currentTab === "switches" &&
-          (paneBusy("pane-switches") || (isTypingInForm && document.getElementById("pane-switches")?.contains(activeEl)))
+          (paneBusy("pane-switches") ||
+            hasOpenEmailForm() ||
+            (isTypingInForm && document.getElementById("pane-switches")?.contains(activeEl)))
         )
       ) {
         renderChannelsView(outsData);
@@ -152,7 +160,7 @@ async function loadAll(force = true): Promise<void> {
     } catch {
       if (epoch !== appState.deviceEpoch) return;
       dot.classList.remove("ok");
-      lbl.textContent = "启动中";
+      lbl.textContent = isRemote ? "离线" : "启动中";
       if (!loadAllRetryTimer) {
         loadAllRetryTimer = window.setTimeout(() => {
           loadAllRetryTimer = null;

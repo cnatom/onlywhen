@@ -123,3 +123,68 @@ def test_router_serves_health_previews_and_rejects_bad_payloads(tmp_path: Path) 
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_runtime_port_and_qa_regression_fixes(tmp_path: Path) -> None:
+    """Verify runtime port derivation, email validation/dedupe/tombstone, host probe, and pet error humanization."""
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+
+    from tomcat.core.store import Store
+    from tomcat.mail.actions import ActionTokenService
+    from tomcat.server.app import serve_actions
+    from tomcat.server.routes.pet import _humanize_pet_error
+
+    store = Store(tmp_path / "onlywhen.sqlite3")
+    tokens = ActionTokenService(store, "test-secret")
+    srv = serve_actions("127.0.0.1", 0, store, tokens, home=tmp_path)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    base = f"http://127.0.0.1:{port}"
+
+    def _req(path: str, payload: dict | None = None) -> tuple[int, dict]:
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        req = urllib.request.Request(
+            f"{base}{path}",
+            data=data,
+            headers={"Content-Type": "application/json"} if data is not None else {},
+            method="POST" if data is not None else "GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    try:
+        # 1. Runtime port derivation in /api/channels/config (must use actual bound port, not 18790)
+        code, cfg = _req("/api/channels/config")
+        assert code == 200
+        assert f":{port}" in cfg["link"]["lan_url"]
+
+        # 2. Invalid reminder email rejected with 400
+        code, bad_tg = _req("/api/channels/email/targets/save", {"email": "not-an-email"})
+        assert code == 400 and bad_tg["ok"] is False
+
+        # 3. Valid reminder email saved, duplicate rejected with 400
+        code, ok_tg = _req("/api/channels/email/targets/save", {"email": "qa@example.com"})
+        assert code == 200 and ok_tg["ok"] is True
+        code, dup_tg = _req("/api/channels/email/targets/save", {"email": "QA@example.com"})
+        assert code == 400 and dup_tg["ok"] is False
+
+        # 4. Unreachable direct host rejected before saving or switching
+        code, bad_host = _req("/api/hosts/add", {"direct_url": "http://127.0.0.1:1", "name": "Dead"})
+        assert code == 400 and bad_host["ok"] is False
+        _, hosts = _req("/api/hosts")
+        assert hosts["active_host_id"] == "local"
+        assert all(h["name"] != "Dead" for h in hosts["hosts"])
+
+        # 5. Humanized pet error contains no raw HarnessError jargon
+        geo_msg = _humanize_pet_error(RuntimeError("OpenCode exited with 1: This model is not available in your country"))
+        assert "地区" in geo_msg and "HarnessError" not in geo_msg and "exited with 1" not in geo_msg
+    finally:
+        srv.shutdown()
+        srv.server_close()
