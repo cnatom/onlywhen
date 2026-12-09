@@ -25,6 +25,26 @@ description: >
   - 每次 `execute` 批量执行 5~10 个 Playwright 动作并打包采集 DOM/Toast/Console/Network，速度与覆盖率大幅提升；
   - 通过 `e2e/explorer_memory/`（`MEMORY.md` + `map.md` + `findings/*.md`）跨阶段、跨运行持久化记忆。
 
+## 启动与实时进度
+
+1. 按本轮范围选择下方命令。先运行 `.venv/bin/owhen --help` 检查本地入口。若导入失败，用 `uv pip install --python .venv/bin/python -e .` 刷新当前仓库的可编辑安装，再复查。
+   启动前检查 `HERDR_ENV=1`。在 Herdr 内自动读取 `herdr` 技能，用 `herdr pane current --current` 核对当前窗格。若继承的窗格 ID 已失效，先核对当前会话的标签页和窗格列表，只使用能够确认的窗格 ID。使用该 ID 在同一标签页右侧分屏，保留当前焦点和仓库工作目录。
+
+   ```bash
+   herdr pane split --pane "$caller_pane" --direction right --cwd "$PWD" --no-focus
+   ```
+
+2. 从创建结果的 `.result.pane.pane_id` 获取新窗格 ID，命名为「OnlyWhen QA」。通过 `herdr pane run` 在新窗格前台运行所选命令，保留探索脚本的彩色阶段标题、OpenCode `--thinking` 输出、Playwright 动作和受终端支持的 Kitty 截图预览。以下用全场景演示，其他范围只替换 `node` 命令及参数。
+
+   ```bash
+   herdr pane rename "$qa_pane" 'OnlyWhen QA'
+   herdr pane run "$qa_pane" 'node e2e/explore_qa.mjs; qa_status=$?; printf "\n[onlywhen-qa-exit] %s\n" "$qa_status"'
+   ```
+
+   如果测试已启动且有实时日志，右侧窗格跟随该日志并复用本轮结果，优先保留 ANSI 颜色。只启动一个实例。若当前 Herdr 窗格无法核实，或不在 Herdr 中，直接用本地终端运行，并在会话中汇报进度。
+
+3. 用 `herdr pane read "$qa_pane" --source recent-unwrapped --lines 40` 确认窗格已有本轮输出。持续检查阶段结果，直到看到本轮退出标记并读到对应报告。启动或超时时先核对窗格输出和本轮日志，明确失败阶段后再决定是否恢复运行。结束后保留右侧窗格供用户回看。
+
 ## 执行命令
 
 ### 1. 完整全真旅程探索（推荐：Day-0 → 真实邮箱 → 真实 LLM CLI & 微信 → 深色/破坏收尾）

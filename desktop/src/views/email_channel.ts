@@ -101,10 +101,28 @@ export async function renderEmailChannel(
         .join("")
     : `<div class="kv-row"><div class="kv-desc">暂未添加提醒邮箱</div></div>`;
 
-  const previewUrl = `${getServerUrl()}/api/channels/email/preview?actions=1&frequency=urgent`;
+  const previewUrl = `${pinnedBase.baseUrl}/api/channels/email/preview?actions=1&frequency=urgent`;
+  const previousFrame = detail.querySelector<HTMLIFrameElement>("#em-preview-frame");
+  if (previousFrame?.dataset.src !== previewUrl) {
+    // Keep the disclosure and its iframe mounted when refreshing the account lists.
+    detail.innerHTML = `
+      <div class="detail-page">
+        <div id="em-config"></div>
+        <details id="em-preview" style="margin-top:20px;">
+          <summary data-e2e="email.preview" style="font-size:12px;color:var(--muted);cursor:pointer;user-select:none;">预览提醒邮件样式</summary>
+          <div style="margin-top:10px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden;background:var(--surface-muted);">
+            <iframe id="em-preview-frame" data-src="${esc(previewUrl)}" style="width:100%;height:240px;border:0;display:block;" title="提醒邮件预览"></iframe>
+          </div>
+        </details>
+      </div>`;
+    const disclosure = detail.querySelector<HTMLDetailsElement>("#em-preview")!;
+    const frame = detail.querySelector<HTMLIFrameElement>("#em-preview-frame")!;
+    disclosure.addEventListener("toggle", () => {
+      if (disclosure.open && !frame.hasAttribute("src")) frame.src = previewUrl;
+    });
+  }
 
-  detail.innerHTML = `
-    <div class="detail-page">
+  detail.querySelector<HTMLElement>("#em-config")!.innerHTML = `
       <div class="detail-head">
         <div>
           <div class="detail-title">邮箱</div>
@@ -198,13 +216,6 @@ export async function renderEmailChannel(
         </div>
       </div>
 
-      <details style="margin-top:20px;">
-        <summary style="font-size:12px;color:var(--muted);cursor:pointer;user-select:none;">预览提醒邮件样式</summary>
-        <div style="margin-top:10px;border:1px solid var(--border-strong);border-radius:10px;overflow:hidden;background:var(--surface-muted);">
-          <iframe id="em-preview-frame" data-src="${esc(previewUrl)}" style="width:100%;height:240px;border:0;display:block;" title="提醒邮件预览"></iframe>
-        </div>
-      </details>
-    </div>
   `;
 
   const addrIn = document.getElementById("em-addr") as HTMLInputElement;
@@ -236,14 +247,6 @@ export async function renderEmailChannel(
   });
   document.getElementById("em-btn-cancel-target")?.addEventListener("click", () => {
     document.getElementById("target-add-form")!.style.display = "none";
-  });
-
-  detail.querySelector("details")?.addEventListener("toggle", (ev) => {
-    const det = ev.currentTarget as HTMLDetailsElement;
-    const frame = document.getElementById("em-preview-frame") as HTMLIFrameElement | null;
-    if (det.open && frame && !frame.src) {
-      frame.src = frame.dataset.src || previewUrl;
-    }
   });
 
   document.getElementById("em-sw-in")?.addEventListener("change", async (ev) => {

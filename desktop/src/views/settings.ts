@@ -7,28 +7,33 @@ import { appState, navigateTab, reloadAll, type SettingSection, type ThemePref }
 import { resetEnginePollers } from "./engines";
 import { connectPetChatStream } from "./pet_chat";
 
+function switchDeviceConnection(url = "", token = ""): void {
+  if (url) {
+    localStorage.setItem("ow_server_url", url);
+    localStorage.setItem("ow_server_token", token);
+  } else {
+    localStorage.removeItem("ow_server_url");
+    localStorage.removeItem("ow_server_token");
+  }
+  appState.deviceEpoch += 1;
+  appState.channelRenderGen += 1;
+  appState.cachedEmailCfg = null;
+  appState.marketplaceCache = null;
+  appState.mountedPluginKey = "";
+  appState.savedMemorySnapshot = "";
+  const memEl = document.getElementById("mem-text") as HTMLTextAreaElement | null;
+  if (memEl) memEl.value = "";
+  resetEnginePollers();
+  connectPetChatStream();
+}
+
 export async function selectHostById(hid: string): Promise<void> {
   const hostMenuEl = document.getElementById("host-menu");
   hostMenuEl?.classList.remove("open");
   try {
     const res = await localApi("/api/hosts/select", { id: hid });
-    if (res.kind === "direct" && res.direct_url) {
-      localStorage.setItem("ow_server_url", res.direct_url);
-      localStorage.setItem("ow_server_token", res.token || "");
-    } else {
-      localStorage.removeItem("ow_server_url");
-      localStorage.removeItem("ow_server_token");
-    }
-    appState.deviceEpoch += 1;
-    appState.channelRenderGen += 1;
-    appState.cachedEmailCfg = null;
-    appState.marketplaceCache = null;
-    appState.mountedPluginKey = "";
-    appState.savedMemorySnapshot = "";
-    const memEl = document.getElementById("mem-text") as HTMLTextAreaElement | null;
-    if (memEl) memEl.value = "";
-    resetEnginePollers();
-    connectPetChatStream();
+    switchDeviceConnection(res.kind === "direct" ? res.direct_url : undefined, res.token);
+    appState.cachedHosts = res;
     toast(`已切换至 ${res.active_host_name || hid}`);
     await reloadAll(true);
   } catch (e: any) {
@@ -383,17 +388,10 @@ export function renderSettingsDetail(): void {
       b.disabled = true;
       b.textContent = "移除中…";
       try {
+        const wasActive = appState.cachedHosts?.active_host_id === hid;
         const res = await localApi("/api/hosts/remove", { id: hid });
         if (res.hosts) appState.cachedHosts = res;
-        if (res.active_host_id === "local") {
-          localStorage.removeItem("ow_server_url");
-          localStorage.removeItem("ow_server_token");
-          appState.deviceEpoch += 1;
-          appState.channelRenderGen += 1;
-          appState.cachedEmailCfg = null;
-          resetEnginePollers();
-          connectPetChatStream();
-        }
+        if (wasActive && res.active_host_id === "local") switchDeviceConnection();
         renderSettingsDetail();
         toast("已移除该远程设备");
         await reloadAll(true);
@@ -443,45 +441,25 @@ export function renderSettingsDetail(): void {
     btn.textContent = "连接中…";
     try {
       if (/^(onlywhen|owlink):\/\//i.test(raw)) {
-        await localApi("/api/hosts/add", { link_uri: raw, name, activate: true });
-        appState.deviceEpoch += 1;
-        appState.channelRenderGen += 1;
-        appState.cachedEmailCfg = null;
-        appState.marketplaceCache = null;
-        appState.savedMemorySnapshot = "";
-        const memElA = document.getElementById("mem-text") as HTMLTextAreaElement | null;
-        if (memElA) memElA.value = "";
-        appState.showAddDevicePanel = false;
-        appState.showAddDeviceAdvanced = false;
-        appState.addDeviceDraft = { raw: "", name: "", token: "" };
-        resetEnginePollers();
-        connectPetChatStream();
-        toast("已添加并切换至该设备");
-        await reloadAll(true);
+        appState.cachedHosts = await localApi("/api/hosts/add", { link_uri: raw, name, activate: true });
+        switchDeviceConnection();
       } else if (/^https?:\/\//i.test(raw)) {
-        if (raw !== DEFAULT_SERVER) {
-          await localApi("/api/hosts/add", { name: name || raw, direct_url: raw, token: tok, activate: true });
+        if (raw.replace(/\/+$/, "") === DEFAULT_SERVER) {
+          appState.cachedHosts = await localApi("/api/hosts/select", { id: "local" });
+          switchDeviceConnection();
+        } else {
+          appState.cachedHosts = await localApi("/api/hosts/add", { name: name || raw, direct_url: raw, token: tok, activate: true });
+          switchDeviceConnection(raw, tok);
         }
-        localStorage.setItem("ow_server_url", raw);
-        localStorage.setItem("ow_server_token", tok);
-        appState.deviceEpoch += 1;
-        appState.channelRenderGen += 1;
-        appState.mountedPluginKey = "";
-        appState.cachedEmailCfg = null;
-        appState.marketplaceCache = null;
-        appState.savedMemorySnapshot = "";
-        const memElB = document.getElementById("mem-text") as HTMLTextAreaElement | null;
-        if (memElB) memElB.value = "";
-        appState.showAddDevicePanel = false;
-        appState.showAddDeviceAdvanced = false;
-        appState.addDeviceDraft = { raw: "", name: "", token: "" };
-        resetEnginePollers();
-        connectPetChatStream();
-        toast("已连接该地址");
-        await reloadAll(true);
       } else {
         toast("请粘贴连接码（onlywhen://...）或地址（http://...）");
+        return;
       }
+      appState.showAddDevicePanel = false;
+      appState.showAddDeviceAdvanced = false;
+      appState.addDeviceDraft = { raw: "", name: "", token: "" };
+      toast("已连接该设备");
+      await reloadAll(true);
     } catch (e: any) {
       toast(e.message || "连接失败");
     } finally {

@@ -14,6 +14,7 @@
   --hover: rgba(24, 24, 27, 0.045);
   --selected: rgba(24, 24, 27, 0.075);
   --accent: #2563eb;
+  --on-accent: #fff;
   --accent-soft: rgba(37, 99, 235, 0.09);
   --accent-border: rgba(37, 99, 235, 0.35);
   --green: #16a34a;
@@ -37,6 +38,7 @@
     --hover: rgba(255, 255, 255, 0.05);
     --selected: rgba(255, 255, 255, 0.09);
     --accent: #60a5fa;
+    --on-accent: #111827;
     --accent-soft: rgba(59, 130, 246, 0.14);
     --accent-border: rgba(59, 130, 246, 0.42);
     --green: #22c55e;
@@ -61,6 +63,7 @@
   --hover: rgba(255, 255, 255, 0.05);
   --selected: rgba(255, 255, 255, 0.09);
   --accent: #60a5fa;
+  --on-accent: #111827;
   --accent-soft: rgba(59, 130, 246, 0.14);
   --accent-border: rgba(59, 130, 246, 0.42);
   --green: #22c55e;
@@ -614,7 +617,7 @@ input, textarea, select, [contenteditable="true"] {
   white-space: nowrap;
 }
 .btn:hover { background: var(--hover); color: var(--ink); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.primary:hover { opacity: 0.9; }
 .btn.sm { padding: 3px 9px; font-size: 11.5px; }
 

@@ -901,16 +901,13 @@ async function main() {
     const stageResults = [];
     for (const stage of stages) {
       if (stage.id === "stage2") {
-        // Ensure WeChat plugin is installed in the isolated instance before streaming the AI IM Theater.
-        try {
-          await fetch(`http://127.0.0.1:${opts.port}/api/plugins/install`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: "wechat" }),
-          });
-        } catch {
-          // ignore if already installed
-        }
+        const install = await fetch(`http://127.0.0.1:${opts.port}/api/plugins/marketplace/install`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: "wechat" }),
+        });
+        const installed = await install.json();
+        if (!install.ok || !installed.ok) throw new Error(`WeChat theater prerequisite failed (HTTP ${install.status})`);
         await runImTheater({
           port: opts.port,
           outputLogPath: path.join(workspaceDir, "THEATER_LOG.md"),

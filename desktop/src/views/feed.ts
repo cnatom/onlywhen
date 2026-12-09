@@ -10,7 +10,7 @@ export function renderFeed(overview: OverviewResponse): void {
   const loops = overview.loops || [];
   const closedLoops = overview.closed_loops || [];
   const decisions = overview.decisions || [];
-  const spoken = decisions.filter((d) => d.decision === "speak");
+  const spoken = decisions.filter((d) => d.decision === "speak" || d.decision === "interrupt");
   const spokenActive = spoken.filter((d) => !d.acknowledged);
   const spokenAck = spoken.filter((d) => d.acknowledged);
   const silent = decisions.filter((d) => d.decision === "silent");

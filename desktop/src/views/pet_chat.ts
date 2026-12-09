@@ -2,7 +2,7 @@
 
 import { api, getServerUrl, toast } from "../core/api";
 import { compressImageFile, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICON_REPLY } from "../core/dom";
-import { appState } from "../core/state";
+import { appState, reloadAll } from "../core/state";
 import type { PetMessage, PetQuote } from "../core/types";
 
 export function mergePetMessages(incoming: PetMessage[]): void {
@@ -308,6 +308,7 @@ export function connectPetChatStream(): void {
   const es = new EventSource(`${getServerUrl()}/api/pet/stream`);
   appState.chatStream = es;
   es.onmessage = (ev) => {
+    if (appState.chatStream !== es) return;
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === "bubble" && msg.text) {
@@ -324,6 +325,14 @@ export function connectPetChatStream(): void {
           },
         ]);
         if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
+        const reportId = String(msg.report_id || "");
+        if (reportId.startsWith("rt:")) {
+          void reloadAll(false).then(() => {
+            if (appState.chatStream === es && !appState.cachedOverview?.decisions?.some((d) => d.id === reportId)) {
+              return reloadAll(false);
+            }
+          });
+        }
       } else if (msg.type === "chat_delta" && msg.text) {
         appState.petStreamingText = String(msg.text);
         if (appState.currentTab === "feed" && appState.activeFeedNav === "chat") renderPetChat(true);
@@ -338,8 +347,11 @@ export function connectPetChatStream(): void {
     } catch {}
   };
   es.onerror = () => {
+    if (appState.chatStream !== es) return;
     es.close();
     appState.chatStream = null;
-    window.setTimeout(connectPetChatStream, 3500);
+    window.setTimeout(() => {
+      if (!appState.chatStream) connectPetChatStream();
+    }, 3500);
   };
 }

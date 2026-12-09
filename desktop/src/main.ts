@@ -1,7 +1,7 @@
 /** OnlyWhen Desktop Console entry point and top-level view coordinator. */
 
 import { listen } from "@tauri-apps/api/event";
-import { api, clearToast, DEFAULT_SERVER, getServerUrl, toast } from "./core/api";
+import { api, clearToast, DEFAULT_SERVER, getServerUrl, localApi, toast } from "./core/api";
 import { initDesktopChrome, resizeWebPetOverlay } from "./core/platform";
 import {
   appState,
@@ -9,7 +9,7 @@ import {
   type FeedNav,
   type SettingSection,
 } from "./core/state";
-import type { HarnessesResponse, OutputsResponse, OverviewResponse, PetMetaResponse } from "./core/types";
+import type { HarnessesResponse, HostsPayload, OutputsResponse, OverviewResponse, PetMetaResponse } from "./core/types";
 import { renderChannelsView } from "./views/channels";
 import { renderEnginesView } from "./views/engines";
 import { renderFeed } from "./views/feed";
@@ -66,6 +66,12 @@ async function loadAll(force = true): Promise<void> {
     const dot = document.getElementById("conn-dot")!;
     const lbl = document.getElementById("conn-label")!;
     const isRemote = getServerUrl() !== DEFAULT_SERVER;
+    const hadHosts = Boolean(appState.cachedHosts);
+    const localHosts = localApi<HostsPayload>("/api/hosts")
+      .then((hosts) => {
+        if (epoch === appState.deviceEpoch) appState.cachedHosts = hosts;
+      })
+      .catch(() => {});
 
     try {
       const [overview, outsData, harData, petMeta] = await Promise.all([
@@ -73,6 +79,7 @@ async function loadAll(force = true): Promise<void> {
         api<OutputsResponse>("/api/outputs"),
         api<HarnessesResponse>("/api/harnesses"),
         api<PetMetaResponse>("/api/pet/pets"),
+        localHosts,
       ]);
       if (epoch !== appState.deviceEpoch) return;
 
@@ -82,7 +89,7 @@ async function loadAll(force = true): Promise<void> {
       }
 
       appState.cachedOverview = overview;
-      if (overview.hosts) appState.cachedHosts = overview.hosts;
+      if (!isRemote && !appState.cachedHosts && overview.hosts) appState.cachedHosts = overview.hosts;
       appState.cachedOutsData = outsData;
       appState.cachedHarnesses = harData;
       dot.classList.add("ok");
@@ -158,9 +165,13 @@ async function loadAll(force = true): Promise<void> {
       }
       document.getElementById("mem-chars")!.textContent = String(memEl.value.length);
     } catch {
+      await localHosts;
       if (epoch !== appState.deviceEpoch) return;
       dot.classList.remove("ok");
       lbl.textContent = isRemote ? "离线" : "启动中";
+      if (!hadHosts && appState.cachedHosts && appState.currentTab === "settings" && appState.activeSettingSection === "link") {
+        renderSettingsDetail();
+      }
       if (!loadAllRetryTimer) {
         loadAllRetryTimer = window.setTimeout(() => {
           loadAllRetryTimer = null;

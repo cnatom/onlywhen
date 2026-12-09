@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -46,7 +47,7 @@ def register(router: Router, ctx: ServerContext) -> None:
             return
 
         now_ts = time.time()
-        ev_key = str(body.get("ev_key") or f"rt:{source}:{int(now_ts * 1000)}")
+        ev_key = str(body.get("ev_key") or f"rt:{source}:{int(now_ts * 1000)}:{secrets.token_hex(4)}")
         payload = {
             "source": source,
             "account": str(body.get("account") or "").strip(),
@@ -70,12 +71,13 @@ def register(router: Router, ctx: ServerContext) -> None:
                     return
             except Exception:
                 pass
+        urgent = bool(payload["urgent"])
 
         pairing = get_pairing(ctx.store)
         if pairing and pairing.get("role") == "companion" and pairing.get("relay_url"):
             ctx.companion_engine.should_react(payload, now=now_ts)
             try:
-                RelayClient(pairing).send_via_relay("events", payload)
+                RelayClient(pairing).send_via_relay("events", {**payload, "ev_key": ev_key})
                 get_pet_broker().set_state(
                     "review", detail=f"focus:{ctx.companion_engine.get_status().get('focus_chat', '')}"
                 )
@@ -89,11 +91,17 @@ def register(router: Router, ctx: ServerContext) -> None:
                 return
 
         enqueued = ctx.store.enqueue(ev_key, source, payload, now=now_ts)
+        pet_mode = str(ctx.store.get("pet_mode") or "silent")
+        if not enqueued:
+            req.send_json(200, {
+                "ok": True, "ev_key": ev_key, "enqueued": False, "pet_mode": pet_mode,
+                "reacted": False, "focus": ctx.companion_engine.get_status(now=now_ts),
+            })
+            return
         direction = "out" if payload["is_self"] else "in"
         ctx.store.add_interaction(ev_key, source, direction, now_ts, subject=chat or sender, summary=text[:500])
 
         broker = get_pet_broker()
-        pet_mode = str(ctx.store.get("pet_mode") or "silent")
         should_speak, focus_chat = ctx.companion_engine.should_react(payload, now=now_ts)
         focus_now = ctx.companion_engine.get_status(now=now_ts)
         broker.set_state("review", mode=pet_mode, detail=f"{source}:{focus_chat or sender}")
@@ -111,16 +119,15 @@ def register(router: Router, ctx: ServerContext) -> None:
             quote_obj: dict[str, Any] | None = None,
         ) -> None:
             saved_p = ctx.store.add_pet_message("pet", msg_s, title=title_s, quote=quote_obj)
-            broker.say(msg_s, title=title_s, state=state_s, urgency=urg_s, quote=quote_obj, msg_id=saved_p["id"])
+            dec_id = f"rt:{source}:{saved_p['id']}"
             try:
-                dec_id = f"rt:{source}:{saved_p['id']}"
                 ctx.store.record_decision(
                     decision_id=dec_id,
                     ts=time.time(),
                     trigger_kind=source,
                     event_ids=[ev_key],
                     report_id=dec_id,
-                    decision="interrupt",
+                    decision="speak",
                     reason=msg_s[:240],
                     actions=[],
                     message_subject=title_s[:120],
@@ -128,7 +135,11 @@ def register(router: Router, ctx: ServerContext) -> None:
                     elapsed_ms=0,
                 )
             except Exception:
-                pass
+                log.exception("realtime_decision_save_failed")
+            broker.say(
+                msg_s, title=title_s, state=state_s, urgency=urg_s,
+                quote=quote_obj, msg_id=saved_p["id"], report_id=dec_id,
+            )
             if pairing and pairing.get("role") == "brain" and pairing.get("relay_url"):
                 try:
                     relay_ev: dict[str, Any] = {
@@ -138,6 +149,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                         "state": state_s,
                         "urgency": urg_s,
                         "ttl_sec": 12,
+                        "report_id": dec_id,
                         "msg_id": saved_p["id"],
                     }
                     if quote_obj:
@@ -147,8 +159,8 @@ def register(router: Router, ctx: ServerContext) -> None:
                     pass
 
         dnd_until = float(ctx.store.get("pet_dnd_until") or 0)
-        dnd_active = dnd_until > now_ts
-        if not dnd_active and (body.get("urgent") or (pet_mode == "companion" and should_speak)):
+        reacted = dnd_until <= now_ts and (urgent or (pet_mode == "companion" and should_speak))
+        if reacted:
             def _handle_batch(chat_key: str, batch: list[dict[str, Any]], recent_ctx: list[dict[str, Any]]) -> None:
                 last_ev = batch[-1]
                 is_urg = any(bool(e.get("urgent")) for e in batch)
@@ -162,7 +174,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                     "snippet": str(last_ev.get("text") or "")[:240],
                     "account": acct_tag,
                 }
-                if ctx.config is not None and not body.get("no_ai"):
+                if not is_urg and ctx.config is not None and not body.get("no_ai"):
                     gen = ctx.stale_tracker.next_gen(f"chat:{chat_key}")
                     try:
                         from tomcat.harness.realtime import run_harness_realtime
@@ -201,7 +213,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                                 title_s,
                                 str(last_ev.get("text") or "")[:120],
                                 "waiting",
-                                "urgent" if is_urg else "normal",
+                                "normal",
                                 quote_obj,
                             )
                 else:
@@ -209,11 +221,11 @@ def register(router: Router, ctx: ServerContext) -> None:
                         title_s,
                         str(last_ev.get("text") or "")[:140],
                         "waving" if is_urg else "waiting",
-                        "urgent" if is_urg else "normal",
+                                "normal",
                         quote_obj,
                     )
 
-            if body.get("urgent"):
+            if urgent:
                 threading.Thread(
                     target=_handle_batch,
                     args=(focus_chat, [payload], ctx.companion_engine.get_recent_context(focus_chat)),
@@ -229,7 +241,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                 "ev_key": ev_key,
                 "enqueued": enqueued,
                 "pet_mode": pet_mode,
-                "reacted": bool(body.get("urgent") or (pet_mode == "companion" and should_speak)),
+                "reacted": reacted,
                 "focus": ctx.companion_engine.get_status(),
             },
         )

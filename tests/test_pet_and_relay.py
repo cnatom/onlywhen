@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -15,6 +16,7 @@ from tomcat.mail.action_server import serve_actions
 from tomcat.mail.actions import ActionTokenService
 from tomcat.outputs.base import OutputMessage
 from tomcat.outputs.pet_out import PetEventBroker, PetOutput, discover_codex_pets
+from tomcat.plugins.wechat import WeChatPlugin
 from tomcat.relay import get_pairing, init_pairing, join_pairing, open_envelope, seal_envelope
 
 
@@ -128,6 +130,48 @@ def test_realtime_ingest_and_pet_endpoints(tmp_path: Path) -> None:
             data = json.loads(resp.read().decode("utf-8"))
             assert data["ok"] is True
             assert data["enqueued"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_wechat_urgent_mentions_respect_quiet_mode_dnd_and_input_switch(tmp_path: Path) -> None:
+    store = Store(tmp_path / "rt.sqlite3")
+    store.put("installed_plugins", ["wechat"])
+    server = serve_actions(
+        "127.0.0.1", 0, store, ActionTokenService(store, base_url="http://127.0.0.1"),
+        home=tmp_path, plugins=[WeChatPlugin()],
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+
+    def ingest(key: str, text: str) -> dict:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/events/ingest",
+            data=json.dumps({"source": "wechat", "account": "work", "ev_key": key, "text": text}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.load(response)
+
+    text = "紧急 @我：支付故障，请马上确认"
+    try:
+        assert not ingest("noise", "@我 不紧急，晚点再说")["reacted"]
+        store.put("pet_dnd_until", time.time() + 60)
+        result = ingest("dnd", text)
+        assert result["enqueued"] and not result["reacted"]
+        store.put("pet_dnd_until", 0)
+        store.put("input_switches", {"wechat": False})
+        assert ingest("paused", text)["ignored"]
+        store.put("input_switches", {"wechat": True})
+        result = ingest("urgent", text)
+        assert result["reacted"] and result["pet_mode"] == "silent"
+        assert not ingest("urgent", text)["reacted"]
+        deadline = time.monotonic() + 2
+        while not store.recent_decisions() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert [(d["decision"], d["reason"]) for d in store.recent_decisions()] == [("speak", text)]
     finally:
         server.shutdown()
         server.server_close()

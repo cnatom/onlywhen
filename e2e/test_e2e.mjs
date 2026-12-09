@@ -122,6 +122,7 @@ async function verifyFrozenEngineAfterReplacement(binaryPath) {
  */
 async function clickWithAudit(page, locator, label, opts = {}) {
   const { expectWrite = false, checkLoading = true, allowRemoved = false, inputLocator = null } = opts;
+  const e2eKey = await locator.getAttribute("data-e2e", { timeout: 150 }).catch(() => null);
   const reqs = [];
   const onReq = (req) => {
     if (req.url().includes("/api/")) reqs.push({ method: req.method(), url: new URL(req.url()).pathname });
@@ -187,7 +188,6 @@ async function clickWithAudit(page, locator, label, opts = {}) {
     verdict = "STUCK_DISABLED";
   }
 
-  const e2eKey = await locator.getAttribute("data-e2e", { timeout: 150 }).catch(() => null);
   const entry = {
     label,
     e2e: e2eKey || undefined,
@@ -326,6 +326,53 @@ async function runFreshPersona(browser) {
   await clickWithAudit(page, page.locator("#btn-cancel-add-dev"), "Fresh: 取消连接新设备");
   console.log("  ✓ Settings -> Connections pre-check & smart input verified");
 
+  // The browser uses a published host port. Only the Docker runner skips its container-side loopback probe.
+  if (process.env.E2E_SKIP_DIRECT_PROBE === "1") {
+    await page.route(`${FRESH_URL}/api/hosts/add`, (route) =>
+      route.fallback({ postData: { ...route.request().postDataJSON(), skip_probe: true } })
+    );
+  }
+  const localOverview = await (await page.request.get(`${FRESH_URL}/api/overview`)).json();
+  const remoteOverview = await (await page.request.get(`${VETERAN_URL}/api/overview`)).json();
+  try {
+    await page.click("#btn-toggle-add-dev");
+    await page.fill("#link-smart-input", VETERAN_URL);
+    await clickWithAudit(page, page.locator("#btn-submit-add-dev"), "Fresh: 切换到另一台测试设备", {
+      expectWrite: true, allowRemoved: true,
+    });
+    await page.waitForFunction((url) => document.querySelector("#conn-label")?.textContent === url, VETERAN_URL);
+    const hosts = await (await page.request.get(`${FRESH_URL}/api/hosts`)).json();
+    const remoteId = hosts.active_host_id;
+    assert(remoteId !== "local", "Direct host selection did not persist locally");
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction((url) => document.querySelector("#conn-label")?.textContent === url, VETERAN_URL);
+    await page.click('[data-tab="memory"]');
+    await page.waitForFunction((memory) => document.querySelector("#mem-text")?.value === memory, remoteOverview.memory);
+    const marker = "QA · 仅写入远程测试设备";
+    await page.fill("#mem-text", marker);
+    const saved = page.waitForResponse((r) => r.url() === `${VETERAN_URL}/api/memory` && r.request().method() === "POST");
+    await page.click("#btn-save-mem");
+    assert((await saved).ok(), "Remote memory write failed");
+    assert((await (await page.request.get(`${VETERAN_URL}/api/overview`)).json()).memory === marker, "Remote write missing");
+    assert((await (await page.request.get(`${FRESH_URL}/api/overview`)).json()).memory === localOverview.memory, "Remote write changed local memory");
+
+    await page.click("#btn-settings");
+    await page.click('[data-set-section="link"]');
+    await auditLayoutGeometry(page, "Fresh: 直连设备列表");
+    await page.locator(`[data-rm-host="${remoteId}"]`).click();
+    await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent.startsWith("本机"));
+    await page.click('[data-tab="memory"]');
+    await page.waitForFunction((memory) => document.querySelector("#mem-text")?.value === memory, localOverview.memory);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent.startsWith("本机"));
+    const removed = await (await page.request.get(`${FRESH_URL}/api/hosts`)).json();
+    assert(removed.active_host_id === "local" && !removed.hosts.some((host) => host.id === remoteId), "Removing current remote device did not restore local selection");
+    console.log("  ✓ Direct device identity, remote-only write, reload and removal fallback verified");
+  } finally {
+    await page.request.post(`${VETERAN_URL}/api/memory`, { data: { content: remoteOverview.memory } });
+  }
+
   await context.close();
   assert(pageErrors.length === 0, `Fresh page errors: ${pageErrors.join("; ")}`);
   assert(consoleErrors.length === 0, `Fresh console errors: ${consoleErrors.join("; ")}`);
@@ -460,8 +507,16 @@ async function runVeteranPersona(browser) {
   });
   await page.waitForFunction(() => !document.body.innerText.includes("demo@icloud.com"), { timeout: 5000 });
 
-  await page.locator("details summary", { hasText: "预览提醒邮件样式" }).click();
+  await clickWithAudit(page, page.locator('[data-e2e="email.preview"]'), "Veteran: 展开提醒邮件预览");
   await page.waitForSelector("#em-preview-frame[src]");
+  await page.evaluate(() => {
+    window.qaEmailPreview = document.querySelector("#em-preview-frame");
+    window.qaEmailForm = document.querySelector("#btn-toggle-add-inbox");
+  });
+  await page.waitForFunction(() => document.querySelector("#btn-toggle-add-inbox") !== window.qaEmailForm, null, { timeout: 18000 });
+  assert(await page.locator("#em-preview-frame").isVisible(), "Email preview collapsed on background refresh");
+  assert(await page.evaluate(() => document.querySelector("#em-preview-frame") === window.qaEmailPreview), "Email preview was remounted on background refresh");
+  await auditLayoutGeometry(page, "Veteran: 邮件预览");
   console.log("  ✓ Email toggle, 504 rollback, delete loading & preview verified");
 
   // 4. WeChat veteran full-control & persistence audit inside iframe (anti-fake-toggle + backend effect + reload + 504 rollback)
@@ -529,7 +584,31 @@ async function runVeteranPersona(browser) {
   assert(wxBodyText && wxBodyText.includes("工作微信"), "Renamed WeChat account label did not persist!");
   console.log("  ✓ WeChat full-control gate, pause persistence, backend ingest block, 504 rollback & rename verified");
 
+  await page.click('[data-tab="feed"]');
+  await page.click('[data-feed-nav="active"]');
+  const ingestWechat = async (id, text, isSelf = false) => (await page.request.post(`${VETERAN_URL}/api/events/ingest`, {
+    data: { source: "wechat", account: "wx_work_demo", chat: "QA 紧急场景", sender: "同事", ev_key: id, text, is_self: isSelf },
+  })).json();
+  for (const [id, text, isSelf] of [
+    ["qa-silence", "中午吃什么？"], ["qa-mention", "@我 中午一起吃饭？"], ["qa-self", "@我 紧急！请自查", true],
+  ]) {
+    const result = await ingestWechat(id, text, isSelf);
+    assert(result.enqueued && !result.reacted, `Unexpected alert from ${id}`);
+  }
+  const urgentText = "@我 紧急！支付回调 500，请在 15 分钟内给出回滚方案";
+  const urgent = await ingestWechat("qa-urgent", urgentText);
+  assert(urgent.enqueued && urgent.reacted && urgent.pet_mode === "silent", "Urgent mention did not trigger in quiet mode");
+  await page.getByText(urgentText, { exact: true }).waitFor({ state: "visible", timeout: 4000 });
+  const repeated = await ingestWechat("qa-urgent", urgentText);
+  assert(!repeated.enqueued && !repeated.reacted, "Retried message triggered a second alert");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.click('[data-feed-nav="active"]');
+  await page.getByText(urgentText, { exact: true }).waitFor({ state: "visible", timeout: 4000 });
+  assert((await page.getByText(urgentText, { exact: true }).count()) === 1, "Urgent alert did not persist exactly once");
+  console.log("  ✓ Quiet mode ignores noise and shows a single urgent signal immediately and after reload");
+
   // 4d. Marketplace layout geometry audit (catches wrapped tags like 已/安/装!)
+  await page.click('[data-tab="switches"]');
   await page.click("#btn-open-marketplace");
   await page.waitForSelector("#ch-detail .mkt-grid");
   await auditLayoutGeometry(page, "Veteran: 插件市场");
@@ -627,6 +706,21 @@ async function runVeteranPersona(browser) {
   await clickWithAudit(page, page.locator('[data-theme-pick="dark"]'), "Veteran: 切换深色外观");
   await sleep(250);
   await page.screenshot({ path: path.join(SHOT_DIR, "veteran-06-dark-mode.png") });
+  await page.click('[data-set-section="link"]');
+  await auditLayoutGeometry(page, "Veteran: 深色设备连接");
+  const ratio = await page.locator("#btn-toggle-add-dev").evaluate((el) => {
+    const luminance = (color) => {
+      const rgb = color.match(/\d+/g).slice(0, 3).map((v) => Number(v) / 255);
+      return rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    };
+    const { color, backgroundColor } = getComputedStyle(el);
+    const levels = [luminance(color), luminance(backgroundColor)];
+    return (Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05);
+  });
+  assert(ratio >= 4.5, `Dark mode primary button contrast too low: ${ratio}`);
+  console.log(`  ✓ Dark primary button contrast ${ratio.toFixed(2)}:1`);
+  await page.click('[data-set-section="general"]');
   await clickWithAudit(page, page.locator('[data-theme-pick="system"]'), "Veteran: 恢复跟随系统外观");
 
   await page.click('[data-set-section="pet"]');
@@ -683,7 +777,7 @@ async function main() {
     );
     fs.writeFileSync(AUDIT_PATH, JSON.stringify(auditLog, null, 2), "utf-8");
     const passed = auditLog.filter((x) => x.verdict === "PASS").length;
-    console.log(`\nALL STRICT E2E, GEOMETRY & CONTRACT GATES PASSED! (${passed}/${auditLog.length} audited clicks, ${coveredE2E.size}/${discoveredE2E.size} data-e2e contracts)`);
+    console.log(`\nALL STRICT E2E, GEOMETRY & CONTRACT GATES PASSED! (${passed}/${auditLog.length} audited clicks, ${discoveredE2E.size - uncovered.length}/${discoveredE2E.size} discovered data-e2e contracts)`);
     console.log(`Audit log: ${AUDIT_PATH}`);
   } finally {
     await browser.close();

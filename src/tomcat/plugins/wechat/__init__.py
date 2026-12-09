@@ -11,6 +11,7 @@ Demonstrates the full OnlyWhen plugin contract:
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -26,6 +27,10 @@ SIGNAL_WORDS = (
     "会议", "开会", "评审", "汇报", "提交", "审批", "报销", "出差", "请假",
     "提醒", "帮我", "麻烦", "尽快", "确认", "回复", "发我", "地址", "几点",
     "安排", "约", "材料", "签字", "盖章", "合同", "付款", "发票", "体检", "考试",
+)
+
+URGENT_SELF_MENTION = re.compile(
+    r"^\s*(?:[@＠]我[\s，,:：]+(?:紧急|加急)|(?:紧急|加急)\s*[@＠]我)(?=$|[\s，,:：！!])"
 )
 
 
@@ -402,8 +407,11 @@ class WeChatPlugin:
 
     def on_event_ingest(self, payload: dict[str, Any], *, store: Store, now: float) -> bool:
         aid = str(payload.get("account") or "default")
-        if not is_wechat_account_enabled(store, aid):
+        switches = store.get("input_switches")
+        if (isinstance(switches, dict) and switches.get(self.name) is False) or not is_wechat_account_enabled(store, aid):
             return False
+        if not payload.get("is_self") and URGENT_SELF_MENTION.match(str(payload.get("text") or "")):
+            payload["urgent"] = True
         record_wechat_account_seen(
             store,
             account_id=aid,
@@ -554,7 +562,9 @@ class WeChatPlugin:
             print(_json.dumps(data, ensure_ascii=False, indent=2))
             return 0 if data.get("ok") else 1
         now_ts = time.time()
-        self.on_event_ingest(payload, store=ctx["store"], now=now_ts)
+        if not self.on_event_ingest(payload, store=ctx["store"], now=now_ts):
+            print(_json.dumps({"ok": True, "ignored": True, "reason": "account_disabled", "offline": True}, ensure_ascii=False))
+            return 0
         ctx["store"].enqueue(f"rt:wechat:{int(now_ts * 1000)}", "wechat", payload, now=now_ts)
         print(_json.dumps({"ok": True, "offline": True}, ensure_ascii=False))
         return 0

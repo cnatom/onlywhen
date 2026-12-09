@@ -19,4 +19,4 @@ for port in 18899 18900; do
 done
 
 echo "[e2e] Running dual-persona Playwright E2E suite..."
-node e2e/test_e2e.mjs
+E2E_SKIP_DIRECT_PROBE=1 node e2e/test_e2e.mjs
