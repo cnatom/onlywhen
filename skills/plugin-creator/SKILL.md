@@ -9,9 +9,10 @@ description: 创建、校验、本地挂载与发布 OnlyWhen 通道插件。当
 
 ## 红线原则
 1. **零 Core 耦合**：插件代码禁止 import `tomcat.mail.action_server`、`tomcat.agent.judge`、`tomcat.cli` 等核心模块。
-2. **完整可卸载**：卸载后必须从 OnlyWhen 侧边栏、API、CLI 中彻底消失，不留残影。
-3. **CLI + Skill 分工**：所有操作 App 本身的动作收口到插件自己的 `owhen plugin <id> <subcmd>`；如果插件需要复杂的本地环境接入，提供固定步骤的 `SKILL.md`。
-4. **遵循极简 UI 规范**：默认视图 0 个填空表单，所有写操作必须有显式 Loading 状态，禁用技术黑话（详见 [references/plugin-contract.md](references/plugin-contract.md)）。
+2. **完整可卸载 & 单一事实来源（SSOT）**：插件凭据与运行态只落盘在 `<home>/plugins/<id>/`，`doctor` 仅探测插件自有目录；`on_uninstall(store)` 必须停止内置监听线程并清空所有状态与文件，确保卸载后侧边栏、API、CLI 与磁盘零残影。
+3. **监听内建于插件，AI 只做一次性接入**：所有后台轮询/增量监听必须内建在插件进程内，**严禁在 `SKILL.md` 里让外部 AI 自建守护进程、LaunchAgent、cron 或桥接脚本**。CLI 收口为确定性步骤（`doctor` → `import-*` → `register` → `verify`）。
+4. **事件入口 Fail-Closed 白名单**：入队校验必须遵循三层 Fail-Closed（插件已装 → 通道开关开启 → 账号在白名单且启用，异常默认拒收）；删号走硬删除，严禁用 `deleted_*` 黑名单兜底。
+5. **遵循极简 UI 规范**：默认视图 0 个填空表单，所有写操作必须有显式 Loading 状态，禁用 `window.confirm/alert/prompt`（macOS WKWebView 静默失效，改用内联二次确认），禁用技术黑话（详见 [references/plugin-contract.md](references/plugin-contract.md)）。
 
 ---
 

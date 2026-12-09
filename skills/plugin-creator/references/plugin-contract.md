@@ -52,8 +52,18 @@ class Plugin:
 - Every write button/switch must disable itself and show explicit loading text (e.g. `保存中…` / `移除中…`) while awaiting the API response.
 - **Never use `window.confirm()`, `window.alert()`, or `window.prompt()`** (macOS Tauri WKWebView silently blocks them in iframes). Use inline two-step confirmation on destructive buttons instead.
 - Provide a clean uninstall trigger (`POST /api/plugins/marketplace/uninstall` with `{ id }`) and notify host via `window.parent.postMessage({ type: "onlywhen:toast", message, refresh: true }, "*")`.
+- For AI-onboarding panels (`config_mode: "prompt"`), auto-poll while unconfigured or the setup drawer is open, and refresh immediately on `window.focus` / `visibilitychange` so newly registered accounts appear without manual reload.
 
-## 4. Marketplace Quality Gates (`cnatom/onlywhen-plugins`)
+## 4. Runtime Lifecycle, Fail-Closed & Setup `SKILL.md` Rules
+- **In-Process Watchers Only**: Background polling or incremental listeners must live inside the plugin process (start on register/startup, exit immediately when uninstalled or disabled). Never ask external AI assistants to build standalone scripts, LaunchAgents, or cron jobs.
+- **SSOT Under `<home>/plugins/<id>/`**: Store plugin credentials/keys with `0600` permissions strictly inside `<home>/plugins/<id>/`. `doctor` must treat this directory as the single source of truth (never scan unrelated legacy folders). `on_uninstall(store)` must stop background threads, delete plugin runtime/key directories, and clear all plugin metadata keys.
+- **Fail-Closed Allowlist (No Tombstones)**: `on_event_ingest` must reject events whenever the plugin is uninstalled, the channel switch is off, or the account is missing/disabled in the allowlist (fail closed on exceptions). Delete accounts via hard delete instead of `deleted_*` tombstones so external pushers cannot resurrect removed accounts.
+- **Deterministic Setup `SKILL.md`**:
+  - Include an inline CLI binary resolver (`owhen` → `/Applications/OnlyWhen.app/Contents/MacOS/owhen-engine` → running process) and forbid modifying global `PATH`, `~/.local/bin`, or other tools' memory files.
+  - Consolidate all onboarding actions into deterministic CLI subcommands (`doctor` → `import-*` → `register` → `verify`) and forbid direct `onlywhen.sqlite3` queries or hand-crafted `curl` calls.
+  - Explicitly call out deprecated/broken third-party tools, forbid running `sudo` inside non-TTY subshells (give the user a single terminal command redirecting to `$TMPDIR`), and delete temporary files immediately after import.
+
+## 5. Marketplace Quality Gates (`cnatom/onlywhen-plugins`)
 1. Local pre-check: `owhen plugin validate <dir> --strict`
 2. CI sandbox gate: verify `sha256`, run `install -> doctor -> uninstall` cleanly, static scan for secret leaks / forbidden core imports.
 3. AI semantic security & UX audit: verify actual code behavior matches declared `permissions` and UI matches OnlyWhen standards.

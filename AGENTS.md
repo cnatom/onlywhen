@@ -63,6 +63,7 @@ Every feature change, UI redesign, or bug fix **must** keep the E2E suite in syn
 
 ## 5. Code Inventory & Cross-Session Handoff
 Keep `AGENTS.md` concise; never dump transient task state or full module inventories here.
+- **Automatic Commit**: After completing and verifying any task that changes this repository, review the diff and commit the task's changes before replying. Include pre-existing changes when the user asks to commit all work. Push when the user authorizes it, then verify the remote branch contains the commit.
 - **Authoritative Code Inventory (`docs/CODE_INVENTORY.md`)**: Before creating any new file, module, directory, or capability, consult `docs/CODE_INVENTORY.md` and search the repo to decide **reuse / extend / create**. One concept must have one authoritative implementation; never keep `_old` / `_v1` / `_legacy` copies alongside live code.
 - **Live Handoff Board (`docs/HANDOFF.md`)**: Read `docs/HANDOFF.md` at the start of any non-trivial session. Maintain it via **overwrite** (strictly <= 120 lines) before wrapping up or committing major work—recording current baseline, `open` / `fixed-awaiting-qa` / `deferred` items, environment gotchas, and the next concrete action.
 - **Task Worklogs (`worklogs/YYYY-MM-DD_<slug>.md`)**: After major refactors, incident investigations, or QA fix rounds, record a concise 5-section handoff note (`状态 / 根因 / 改动 / 验证 / 如何继续`). `worklogs/` is an audit/handoff record, never a long-term source of truth.
