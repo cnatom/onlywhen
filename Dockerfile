@@ -4,7 +4,7 @@ WORKDIR /app
 
 RUN useradd -m -u 1000 onlywhen
 COPY pyproject.toml README.md LICENSE ./
-COPY src ./src
+COPY onlywhen ./onlywhen
 
 RUN pip install --no-cache-dir -e ".[caldav]" \
     && mkdir -p /data/config /data/.state /data/memories /data/logs \

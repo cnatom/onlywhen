@@ -34,7 +34,7 @@ MARKETPLACE_CATALOG: list[dict[str, Any]] = [
         "install_type": "official",
         "package": "",
         "permissions": ["events.ingest", "storage.plugin"],
-        "skill_url": "https://raw.githubusercontent.com/cnatom/onlywhen/main/src/onlywhen/plugins/wechat/SKILL.md",
+        "skill_url": "https://raw.githubusercontent.com/cnatom/onlywhen/main/onlywhen/plugins/wechat/SKILL.md",
         "description": "读取本地或跨设备解码后的微信聊天记录，支持个人号、工作号等多微信号并行接入，不使用窗口截图或辅助功能。可随时卸载，卸载后不再显示任何微信相关界面。",
         "features": [
             "多微信号并行（如 Mac 工作号 + Windows 个人号）",

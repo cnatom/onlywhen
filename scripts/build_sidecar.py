@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN_DIR = ROOT / "desktop" / "src-tauri" / "binaries"
-ENTRY = ROOT / "src" / "onlywhen" / "engine_entry.py"
+ENTRY = ROOT / "onlywhen" / "engine_entry.py"
 
 
 def detect_target_triple() -> str:
@@ -48,8 +48,8 @@ def main() -> int:
     BIN_DIR.mkdir(parents=True, exist_ok=True)
 
     sep = ";" if is_win else ":"
-    wechat_ui = ROOT / "src" / "onlywhen" / "plugins" / "wechat" / "ui"
-    wechat_skill = ROOT / "src" / "onlywhen" / "plugins" / "wechat" / "SKILL.md"
+    wechat_ui = ROOT / "onlywhen" / "plugins" / "wechat" / "ui"
+    wechat_skill = ROOT / "onlywhen" / "plugins" / "wechat" / "SKILL.md"
     work_dir = ROOT / "build" / "sidecar"
     work_dir.mkdir(parents=True, exist_ok=True)
 
@@ -69,7 +69,7 @@ def main() -> int:
         "--specpath",
         str(work_dir),
         "--paths",
-        str(ROOT / "src"),
+        str(ROOT),
         "--add-data",
         f"{wechat_ui}{sep}onlywhen/plugins/wechat/ui",
         "--add-data",

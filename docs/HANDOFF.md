@@ -5,13 +5,13 @@
 ## 1. 当前基线（2026-12-09）
 
 - **当前分支**：`refactor/engineering-baseline`（基于 `main` @ `069924b`）
-- **自动化验证**：`.venv/bin/pytest` **71 passed**；`.venv/bin/ruff check src tests` **0 errors**；`cd desktop && npx tsc --noEmit && npm run build` **0 errors**；`owhen plugin validate --strict examples/plugins/{wangda,cert}` **passed**
+- **自动化验证**：`.venv/bin/pytest` **71 passed**；`.venv/bin/ruff check onlywhen tests` **0 errors**；`cd desktop && npx tsc --noEmit && npm run build` **0 errors**；`owhen plugin validate --strict examples/plugins/{wangda,cert}` **passed**
 - **本地 App 路径**：`desktop/src-tauri/target/debug/bundle/macos/OnlyWhen.app`（**不在 `/Applications/`**；日常端口 `18790`，`~/.onlywhen`）
 
 ## 2. 本轮刚完成（`refactor/engineering-baseline`）
 
-- 彻底退役 `mail.action_server` 门面与 `src/onlywhen/channels/` 冗余抽象层（`telegram` 归入 `outputs/telegram.py`，`weixin` 归入 `plugins/wechat/output.py`，删除 `outputs/channels_out.py`）。
-- 彻底完成插件与核心解耦：新增 `src/onlywhen/plugins/hooks.py`（`PluginHooks`），将插件专属 prompt / `singleton_kinds` / `must_speak_kinds` 迁出核心；将 `wangda` / `cert` 转为独立标准插件移至 `examples/plugins/`；`discover_plugins` 支持直接加载 `<home>/plugins` 目录插件。
+- 彻底退役 `mail.action_server` 门面与 `onlywhen/channels/` 冗余抽象层（`telegram` 归入 `outputs/telegram.py`，`weixin` 归入 `plugins/wechat/output.py`，删除 `outputs/channels_out.py`）。
+- 彻底完成插件与核心解耦：新增 `onlywhen/plugins/hooks.py`（`PluginHooks`），将插件专属 prompt / `singleton_kinds` / `must_speak_kinds` 迁出核心；将 `wangda` / `cert` 转为独立标准插件移至 `examples/plugins/`；`discover_plugins` 支持直接加载 `<home>/plugins` 目录插件。
 - `Store` 升级至 `SCHEMA_VERSION = 2`：将 `telegram_receipt` / `weixin_receipt` 迁移收敛为通用 `receipts` JSON 列（保留存量数据并补充迁移回归单测）。
 - 统一 `OutputSwitchboard.send_test` 消除 CLI 与 HTTP 路由重复实现；`doctor` 与远程配置镜像消除对具体插件名的硬编码。
 

@@ -30,7 +30,7 @@ SIGNAL_WORDS = (
 )
 
 
-WECHAT_SKILL_URL = "https://raw.githubusercontent.com/cnatom/onlywhen/main/src/onlywhen/plugins/wechat/SKILL.md"
+WECHAT_SKILL_URL = "https://raw.githubusercontent.com/cnatom/onlywhen/main/onlywhen/plugins/wechat/SKILL.md"
 
 
 def build_wechat_setup_prompt(

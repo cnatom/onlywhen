@@ -20,7 +20,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple hatchling
 COPY pyproject.toml README.md LICENSE ./
-COPY src ./src
+COPY onlywhen ./onlywhen
 COPY skills ./skills
 COPY e2e/seed_veteran.py e2e/entrypoint.sh ./e2e/
 COPY --from=web-builder /app/desktop/dist /app/web-dist
