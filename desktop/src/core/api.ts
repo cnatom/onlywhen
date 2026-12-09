@@ -7,6 +7,12 @@ export const DEFAULT_SERVER =
 
 let toastTimer: number | null = null;
 
+export class ApiError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
 export function getServerUrl(): string {
   return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
 }
@@ -36,13 +42,13 @@ async function requestJson<T>(baseUrl: string, token: string, path: string, body
   }
   if (!res.ok) {
     const errMsg = parsed && typeof parsed === "object" && parsed.error ? String(parsed.error) : `HTTP ${res.status}`;
-    throw new Error(errMsg);
+    throw new ApiError(errMsg, typeof parsed?.code === "string" ? parsed.code : undefined);
   }
   if (parsed === null || typeof parsed !== "object") {
     throw new Error(`Invalid JSON response (HTTP ${res.status})`);
   }
   if (parsed.ok === false) {
-    throw new Error(String(parsed.error || `HTTP ${res.status}`));
+    throw new ApiError(String(parsed.error || `HTTP ${res.status}`), parsed.code);
   }
   return parsed as T;
 }

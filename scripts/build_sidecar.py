@@ -74,6 +74,8 @@ def main() -> int:
         str(work_dir),
         "--paths",
         str(ROOT / "src"),
+        "--collect-data",
+        "tldextract",
         "--add-data",
         f"{wechat_ui}{sep}tomcat/plugins/wechat/ui",
         "--add-data",

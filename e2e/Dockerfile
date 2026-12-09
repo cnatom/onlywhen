@@ -25,7 +25,7 @@ COPY skills ./skills
 COPY e2e/seed_veteran.py e2e/entrypoint.sh ./e2e/
 COPY --from=web-builder /app/desktop/dist /app/web-dist
 
-RUN chmod +x /app/e2e/entrypoint.sh && pip install --no-cache-dir --no-build-isolation --no-deps . && mkdir -p /data/onlywhen-fresh /data/onlywhen-veteran
+RUN chmod +x /app/e2e/entrypoint.sh && pip install --no-cache-dir --no-build-isolation . && mkdir -p /data/onlywhen-fresh /data/onlywhen-veteran
 
 EXPOSE 18899
 CMD ["/app/e2e/entrypoint.sh"]

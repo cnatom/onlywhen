@@ -1,6 +1,6 @@
 /** Built-in Email channel configuration view (Inboxes, Notification Targets, and Live Preview). */
 
-import { api, getServerUrl, toast } from "../core/api";
+import { api, ApiError, getServerUrl, toast } from "../core/api";
 import { armInlineConfirm, esc, withButtonLoading } from "../core/dom";
 import { appState, reloadAll } from "../core/state";
 import type { ChannelsConfigResponse, InputChannel, OutputSurface } from "../core/types";
@@ -44,6 +44,11 @@ export async function renderEmailChannel(
   const isStale = () =>
     Boolean(guard && (guard.renderGen !== appState.channelRenderGen || guard.epoch !== appState.deviceEpoch));
   const pinnedBase = { baseUrl: getServerUrl(), token: localStorage.getItem("ow_server_token") || "" };
+  const existingForm = detail.querySelector<HTMLElement>("#inbox-add-form");
+  if (existingForm && existingForm.dataset.device === String(guard?.epoch) && existingForm.style.display !== "none") {
+    // Periodic refreshes must not discard credentials or replace an in-flight form.
+    return;
+  }
   const emailOut = outputsList.find((o) => o.name === "email");
   if (!appState.cachedEmailCfg) {
     try {
@@ -134,7 +139,7 @@ export async function renderEmailChannel(
         <div class="detail-sec-head" style="display:flex;justify-content:space-between;align-items:center;">
           <span>收件箱（监听）</span>
           <div style="display:flex;align-items:center;gap:10px;">
-            <button class="btn sm primary" id="btn-toggle-add-inbox" type="button">+ 添加收件箱</button>
+            <button class="btn sm primary" id="btn-toggle-add-inbox" data-e2e="email.inbox-open" type="button" aria-controls="inbox-add-form" aria-expanded="false">+ 添加收件箱</button>
             ${
               inboxes.length
                 ? `<label class="sw" title="收件箱监听总开关">
@@ -146,36 +151,52 @@ export async function renderEmailChannel(
           </div>
         </div>
         ${inboxRows}
-        <div class="form-block" id="inbox-add-form" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
+        <form class="form-block" id="inbox-add-form" aria-label="添加收件箱" novalidate style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
           <div class="form-row-2">
             <div>
-              <div class="field-lbl">邮箱地址</div>
-              <input class="field-in" id="em-addr" type="email" placeholder="you@qq.com / gmail.com / icloud.com" autocomplete="off">
+              <label class="field-lbl" for="em-addr">邮箱地址</label>
+              <input class="field-in" id="em-addr" data-e2e="email.inbox-address" name="email" type="email" placeholder="you@example.com" autocomplete="username" required>
             </div>
             <div>
-              <div class="field-lbl">授权码 / 应用专用密码</div>
-              <input class="field-in" id="em-pass" type="password" placeholder="填写授权码">
+              <label class="field-lbl" for="em-pass">密码或授权码</label>
+              <input class="field-in" id="em-pass" data-e2e="email.inbox-password" name="password" type="password" autocomplete="current-password" required>
             </div>
           </div>
-          <div class="kv-desc" id="em-hint" style="display:none;"></div>
-          <div id="em-custom-fields" style="display:none;">
+          <div class="kv-desc" id="em-hint" hidden></div>
+          <div id="em-manual" hidden>
+            <button class="btn sm" id="em-manual-toggle" data-e2e="email.inbox-manual" type="button" aria-controls="em-custom-fields" aria-expanded="false">手动设置</button>
+          </div>
+          <div id="em-custom-fields" hidden>
             <div class="form-row-2">
               <div>
-                <div class="field-lbl">收件服务器（IMAP）</div>
-                <input class="field-in" id="em-imap-host" placeholder="imap.example.com">
+                <label class="field-lbl" for="em-imap-host">收件服务器</label>
+                <input class="field-in" id="em-imap-host" data-e2e="email.inbox-server" name="imap_host" placeholder="imap.example.com" autocomplete="off">
               </div>
               <div>
-                <div class="field-lbl">发件服务器（SMTP）</div>
-                <input class="field-in" id="em-smtp-host" placeholder="smtp.example.com">
+                <label class="field-lbl" for="em-imap-port">端口</label>
+                <input class="field-in" id="em-imap-port" data-e2e="email.inbox-port" name="imap_port" type="number" min="1" max="65535" value="993">
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div>
+                <label class="field-lbl" for="em-imap-security">加密方式</label>
+                <select class="field-in" id="em-imap-security" data-e2e="email.inbox-encryption" name="imap_security">
+                  <option value="tls">SSL/TLS</option>
+                  <option value="starttls">STARTTLS</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-lbl" for="em-imap-user">登录名（可选）</label>
+                <input class="field-in" id="em-imap-user" data-e2e="email.inbox-login-name" name="imap_user" placeholder="默认使用邮箱地址" autocomplete="off">
               </div>
             </div>
           </div>
-          <div class="probe-out" id="em-probe"></div>
+          <div class="probe-out" id="em-probe" role="status"></div>
           <div style="display:flex;gap:8px;justify-content:flex-end;">
-            <button class="btn sm" id="em-btn-cancel-inbox" type="button">取消</button>
-            <button class="btn sm primary" id="em-btn-save-inbox" type="button">验证并添加</button>
+            <button class="btn sm" id="em-btn-cancel-inbox" data-e2e="email.inbox-cancel" type="button">取消</button>
+            <button class="btn sm primary" id="em-btn-save-inbox" data-e2e="email.inbox-submit" type="submit">验证并添加</button>
           </div>
-        </div>
+        </form>
       </div>
 
       <div class="detail-sec">
@@ -218,26 +239,69 @@ export async function renderEmailChannel(
 
   `;
 
-  const addrIn = document.getElementById("em-addr") as HTMLInputElement;
+  const inboxForm = document.querySelector<HTMLFormElement>("#inbox-add-form")!;
+  const openInbox = document.querySelector<HTMLButtonElement>("#btn-toggle-add-inbox")!;
+  const saveInbox = document.querySelector<HTMLButtonElement>("#em-btn-save-inbox")!;
+  inboxForm.dataset.device = String(guard?.epoch);
+  const addrIn = document.querySelector<HTMLInputElement>("#em-addr")!;
+  const passwordIn = document.querySelector<HTMLInputElement>("#em-pass")!;
   const hintEl = document.getElementById("em-hint")!;
   const customBox = document.getElementById("em-custom-fields")!;
+  const manualArea = document.getElementById("em-manual")!;
+  const manualToggle = document.querySelector<HTMLButtonElement>("#em-manual-toggle")!;
+  const imapHost = document.querySelector<HTMLInputElement>("#em-imap-host")!;
+  const imapPort = document.querySelector<HTMLInputElement>("#em-imap-port")!;
+  const imapSecurity = document.querySelector<HTMLSelectElement>("#em-imap-security")!;
+  const imapUser = document.querySelector<HTMLInputElement>("#em-imap-user")!;
+  const probe = document.getElementById("em-probe")!;
+  function setManual(open: boolean): void {
+    customBox.hidden = !open;
+    manualToggle.setAttribute("aria-expanded", String(open));
+  }
+  function closeInbox(): void {
+    inboxForm.reset();
+    for (const element of inboxForm.querySelectorAll("[aria-invalid]")) element.removeAttribute("aria-invalid");
+    inboxForm.style.display = "none";
+    openInbox.setAttribute("aria-expanded", "false");
+    hintEl.hidden = true;
+    manualArea.hidden = true;
+    setManual(false);
+    probe.textContent = "";
+  }
   addrIn.addEventListener("input", () => {
     const key = detectMailPreset(addrIn.value);
-    const p = key ? presets[key] : null;
+    const p = key && key !== "custom" && key !== "outlook" ? presets[key] : null;
     const hint = p ? p.hint_zh || p.hint_en || "" : "";
     hintEl.textContent = hint;
-    hintEl.style.display = hint ? "block" : "none";
-    customBox.style.display = key === "custom" ? "block" : "none";
+    hintEl.hidden = !hint;
+    manualArea.hidden = true;
+    setManual(false);
+    imapHost.value = "";
+    imapUser.value = "";
   });
-
-  document.getElementById("btn-toggle-add-inbox")?.addEventListener("click", () => {
-    const f = document.getElementById("inbox-add-form")!;
-    const open = f.style.display === "none";
-    f.style.display = open ? "flex" : "none";
-    if (open) addrIn.focus();
+  inboxForm.addEventListener("input", (ev) => {
+    (ev.target as HTMLElement).removeAttribute("aria-invalid");
+    probe.textContent = "";
   });
-  document.getElementById("em-btn-cancel-inbox")?.addEventListener("click", () => {
-    document.getElementById("inbox-add-form")!.style.display = "none";
+  manualToggle.addEventListener("click", () => {
+    setManual(customBox.hidden);
+    if (!customBox.hidden) imapHost.focus();
+  });
+  imapSecurity.addEventListener("change", () => {
+    if (["993", "143"].includes(imapPort.value)) imapPort.value = imapSecurity.value === "tls" ? "993" : "143";
+  });
+  openInbox.addEventListener("click", () => {
+    if (inboxForm.style.display === "none") {
+      inboxForm.style.display = "flex";
+      openInbox.setAttribute("aria-expanded", "true");
+      addrIn.focus();
+    } else {
+      closeInbox();
+    }
+  });
+  document.getElementById("em-btn-cancel-inbox")!.addEventListener("click", () => {
+    closeInbox();
+    openInbox.focus();
   });
   document.getElementById("btn-toggle-add-target")?.addEventListener("click", () => {
     const f = document.getElementById("target-add-form")!;
@@ -353,62 +417,62 @@ export async function renderEmailChannel(
     })
   );
 
-  const readInboxForm = () => {
-    const email = addrIn.value.trim();
-    const preset = detectMailPreset(email) || "custom";
-    return {
-      label: email.split("@")[0] || email,
-      mail_preset: preset,
-      email,
-      password: (document.getElementById("em-pass") as HTMLInputElement).value,
-      smtp_host: (document.getElementById("em-smtp-host") as HTMLInputElement).value.trim(),
-      imap_host: (document.getElementById("em-imap-host") as HTMLInputElement).value.trim(),
-    };
-  };
-
   const isValidEmail = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.trim());
 
-  document.getElementById("em-btn-save-inbox")?.addEventListener("click", async (ev) => {
-    const btn = ev.currentTarget as HTMLButtonElement;
-    const probe = document.getElementById("em-probe")!;
-    const payload = readInboxForm();
-    if (!payload.email || !payload.password) {
+  inboxForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (saveInbox.disabled) return;
+    const email = addrIn.value.trim();
+    const manual = !customBox.hidden;
+    const failField = (field: HTMLInputElement, message: string) => {
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
       probe.className = "probe-out err";
-      probe.textContent = "请填写邮箱地址和授权码";
-      return;
-    }
-    if (!isValidEmail(payload.email)) {
-      probe.className = "probe-out err";
-      probe.textContent = "邮箱地址格式不正确";
-      return;
-    }
+      probe.textContent = message;
+    };
+    if (!isValidEmail(email)) return failField(addrIn, "请填写有效的邮箱地址");
+    if (!passwordIn.value) return failField(passwordIn, "请填写邮箱密码或授权码");
+    if (manual && !imapHost.value.trim()) return failField(imapHost, "请填写收件服务器");
+    if (manual && (!imapPort.value || !imapPort.validity.valid)) return failField(imapPort, "请输入 1 到 65535 之间的端口");
+    const payload = {
+      email,
+      password: passwordIn.value,
+      ...(manual ? {
+        manual,
+        imap_host: imapHost.value.trim(),
+        imap_port: Number(imapPort.value),
+        imap_security: imapSecurity.value,
+        imap_user: imapUser.value.trim(),
+      } : {}),
+    };
+    const controls = [openInbox, ...inboxForm.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("input, select, button:not([type=submit])")];
+    controls.forEach((control) => { control.disabled = true; });
     probe.className = "probe-out";
-    probe.textContent = "正在验证邮箱连接…";
+    probe.textContent = manual ? "正在验证邮箱连接…" : "正在查找邮箱设置并验证登录…";
     try {
       await withButtonLoading(
-        btn,
-        "验证中…",
+        saveInbox,
+        manual ? "验证中…" : "自动配置中…",
         async () => {
-          const res = await api("/api/channels/email/test", payload, pinnedBase);
-          if (!res.ok || !res.imap?.ok) {
-            const friendly = res.error || "邮箱连接验证失败，请检查邮箱地址与授权码";
-            probe.className = "probe-out err";
-            probe.textContent = friendly;
-            toast(friendly);
-            return;
-          }
-          await api("/api/channels/email/inboxes/save", payload, pinnedBase);
+          await api("/api/channels/email/inboxes/add", payload, pinnedBase);
+          if (!inboxForm.isConnected || (guard && guard.epoch !== appState.deviceEpoch)) return;
+          closeInbox();
           appState.cachedEmailCfg = null;
-          toast("已验证并添加收件箱");
+          toast("已添加收件箱");
           await reloadAll();
+          document.getElementById("btn-toggle-add-inbox")?.focus();
         },
         { restoreOnSuccess: true }
       );
-    } catch (e: any) {
-      const msg = e.message || "验证失败，请稍后重试";
+    } catch (e: unknown) {
+      if (!inboxForm.isConnected) return;
+      if (e instanceof ApiError && ["no_config", "connection", "authentication", "unsupported_auth"].includes(e.code || "")) {
+        manualArea.hidden = false;
+      }
       probe.className = "probe-out err";
-      probe.textContent = msg;
-      toast(msg);
+      probe.textContent = e instanceof Error ? e.message : "验证失败，请稍后重试";
+    } finally {
+      controls.forEach((control) => { control.disabled = false; });
     }
   });
 

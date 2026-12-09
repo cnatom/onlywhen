@@ -273,6 +273,19 @@ def _cmd_action_server(args: argparse.Namespace, cfg: Config, orch: Orchestrator
     else:
         start_relay_bridge_if_paired(orch.store, local_base, logger=orch.logger)
     orch.logger.info("action_server_listening %s/health", local_base)
+    mail_stop = threading.Event()
+    watcher = MailWatcher(cfg, orch.store, logger=orch.logger)
+
+    def _poll_verified_mail() -> None:
+        while not mail_stop.is_set():
+            try:
+                if watcher.poll_once(verified_only=True):
+                    orch.run_once(spawn_dream=False)
+            except Exception as exc:
+                orch.logger.warning("verified_mail_poll_failed: %s", exc)
+            mail_stop.wait(15)
+
+    threading.Thread(target=_poll_verified_mail, name="verified-mail-watch", daemon=True).start()
     if args.desktop_owned:
         def _stop_on_desktop_exit() -> None:
             try:
@@ -282,11 +295,13 @@ def _cmd_action_server(args: argparse.Namespace, cfg: Config, orch: Orchestrator
                 server.shutdown()
 
         threading.Thread(target=_stop_on_desktop_exit, daemon=True).start()
-    with server:
-        try:
+    try:
+        with server:
             server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    except KeyboardInterrupt:
+        pass
+    finally:
+        mail_stop.set()
     return 0
 
 

@@ -14,8 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from tomcat.config import Config
+from tomcat.core.lock import ProcessLock
 from tomcat.core.store import Store
 from tomcat.mail.accounts import resolve_active_inboxes
+from tomcat.mail.imap import ImapSettings, login_inbox
 
 
 def decode_mime_header(value: str | None) -> str:
@@ -64,35 +66,16 @@ class MailWatcher:
         self.store = store
         self.logger = logger
         self.heartbeat_path = config.paths.state_dir / "mail_watch.heartbeat"
+        self.poll_lock = ProcessLock(config.paths.state_dir / "mail_watch.lock")
 
     def touch_heartbeat(self) -> None:
         self.heartbeat_path.parent.mkdir(parents=True, exist_ok=True)
         self.heartbeat_path.write_text(str(time.time()), encoding="utf-8")
 
-    def _connect(self) -> imaplib.IMAP4_SSL:
-        mcfg = self.config.mail
-        if not mcfg.imap_host or not mcfg.imap_user or not mcfg.imap_password:
-            raise RuntimeError("IMAP watcher credentials not configured")
-        return self._connect_account(
-            {
-                "imap_host": mcfg.imap_host,
-                "imap_port": mcfg.imap_port,
-                "email": mcfg.imap_user,
-                "password": mcfg.imap_password,
-            }
+    def _connect_account(self, account: dict[str, Any]) -> imaplib.IMAP4:
+        return login_inbox(
+            ImapSettings.from_account(account), account["password"], timeout=30, verify_tls=account["verified"]
         )
-
-    def _connect_account(self, account: dict[str, Any]) -> imaplib.IMAP4_SSL:
-        host = str(account.get("imap_host") or "").strip()
-        user = str(account.get("email") or "").strip()
-        password = str(account.get("password") or "")
-        port = int(account.get("imap_port") or 993)
-        if not host or not user or not password:
-            raise RuntimeError("IMAP watcher credentials not configured")
-        conn = imaplib.IMAP4_SSL(host, port, timeout=30)
-        conn.login(user, password)
-        conn.select("INBOX", readonly=True)
-        return conn
 
     def _archive_attachments(self, msg: email.message.Message, subject: str) -> None:
         attach_dir = self.config.mail.attach_dir
@@ -119,7 +102,7 @@ class MailWatcher:
             (month_dir / name).write_bytes(data)
 
     def _watermark_key(self, account: dict[str, Any]) -> str:
-        if account.get("is_primary"):
+        if account.get("is_primary") and not account.get("verified"):
             return "mail_watch_last_uid"
         return f"mail_watch_last_uid:{account['id']}"
 
@@ -136,12 +119,12 @@ class MailWatcher:
             all_uids = [int(u) for u in uids_raw[0].split() if u.isdigit()]
             if not all_uids:
                 return 0
-            last_uid = int(self.store.get(wm_key, 0) or 0)
-            if last_uid == 0:
+            cached_uid = self.store.get(wm_key)
+            if cached_uid is None:
                 # First run: set watermark to latest UID so we don't flood historical mail.
                 self.store.put(wm_key, max(all_uids))
                 return 0
-            new_uids = [u for u in all_uids if u > last_uid][:25]
+            new_uids = [u for u in all_uids if u > int(cached_uid)][:25]
             for uid in new_uids:
                 st, fetched = conn.uid("fetch", str(uid), "(RFC822)")
                 if st != "OK" or not fetched or not isinstance(fetched[0], tuple):
@@ -189,9 +172,20 @@ class MailWatcher:
                 pass
         return added
 
-    def poll_once(self) -> int:
+    def poll_once(self, *, verified_only: bool = False) -> int:
         """Fetch new UIDs across all enabled IMAP accounts and enqueue one event per message."""
+        with self.poll_lock.acquire() as acquired:
+            return self._poll_inboxes(verified_only=verified_only) if acquired else 0
+
+    def _poll_inboxes(self, *, verified_only: bool) -> int:
+        if (self.store.get("input_switches") or {}).get("email") is False:
+            self.touch_heartbeat()
+            return 0
         accounts = resolve_active_inboxes(self.config.mail, self.store)
+        if verified_only:
+            accounts = [account for account in accounts if account["verified"]]
+            if not accounts:
+                return 0
         if not accounts:
             has_explicit = bool(
                 self.store.get("email_inboxes") or self.store.get("email_deleted_primaries")

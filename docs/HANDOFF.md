@@ -10,6 +10,9 @@
 
 ## 2. 本轮结果
 
+- **自动添加收件箱**：默认仅输入邮箱和密码或授权码。选中的设备并行读取本地 Autoconfig XML、邮箱服务商配置、ISPDB 和 MX 托管商配置，再按优先级取用。没有配置时探测常见加密 IMAP 服务。验证成功后将连接参数、凭据和初始 UID 原子写入 SQLite，后台监听复用已验证的连接参数。
+- **邮箱验收**：山东移动域名实测发现 IMAP 993/TLS，未使用真实账号凭据。新版桌面包已重启并通过健康检查。隔离 TLS 邮箱验证了打包引擎的拒绝错误密码、成功保存和首次新邮件入队。细节见 `worklogs/2026-12-09_inbox-autoconfig.md`。
+
 - **微信账号删除与卸载 Fail-Closed**：
   - `feed.py` `POST /api/events/ingest` 建立 L1（插件安装）/ L2（通道总开关）/ L3（账号白名单，异常默认拒收）三层 fail-closed 门禁；移除旧 tombstone 机制（`wechat_deleted_accounts`），改为硬删除 + 严格白名单，彻底杜绝已删账号被外部推送复活。
   - `WeChatPlugin.on_uninstall()` 停止内置监听线程并清空 `wechat_*` 键以及 `plugins/wechat/keys/` 与 `plugins/wechat/runtime/`；卸载与删号同步清理 `companion_engine` 焦点。
@@ -26,7 +29,8 @@
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
 | 新版微信 `SKILL.md` OpenCode 实测 | `fixed-awaiting-qa` | 已推送至 `origin/main` 并重启 `OnlyWhen.app`，待用户用 OpenCode 复测端到端接入速度与零残留。 |
-| 完整 Playwright E2E 复跑 | `open` | 已更新 `e2e/test_e2e.mjs` 内联二次确认与 fail-closed 断言，待完整复跑 6 道门禁。 |
+| 完整 Playwright E2E | `fixed-awaiting-qa` | 双用户套件已通过，覆盖收件箱自动配置失败后的手动设置、字段回传、取消清空及零写入。 |
+| 仅支持网页登录授权的邮箱 | `deferred` | 本次收件箱走密码或授权码的加密 IMAP。OAuth2、POP 和 Exchange 需要各自的账户接入流程。 |
 | Windows OpenCode 实机修复 | `open` | 需 Windows 端恢复在线后，从新版 Mac 桌面包执行修复并验证实际启动。 |
 | 真实 Cloudflare 中继与跨设备连接码 | `deferred` | 热重载已就绪，待部署真实外网中继并完成跨机实测。 |
 
@@ -38,4 +42,4 @@
 ## 5. 下一步
 
 1. 用 OpenCode 实测线上最新版微信 `SKILL.md` 接入流程（确认无外部监听残留且 App 端即刻出现账号）。
-2. 运行完整 Playwright E2E 套件验证全部 6 道门禁。
+2. 用实际企业邮箱授权码在日常应用里验收首次添加和后续新邮件监听。

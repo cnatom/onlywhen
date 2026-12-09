@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import imaplib
+import json
+import threading
+import urllib.request
 from dataclasses import replace
 from email.message import EmailMessage
 from pathlib import Path
@@ -15,10 +19,13 @@ from tomcat.mail.accounts import (
     resolve_active_targets,
     set_inbox_secret,
 )
+from tomcat.mail.actions import ActionTokenService
+from tomcat.mail.imap import ImapSettings
 from tomcat.mail.transport import MemoryMailTransport
 from tomcat.mail.watch import MailWatcher
 from tomcat.outputs.base import OutputMessage
 from tomcat.outputs.email_out import EmailOutput
+from tomcat.server.app import serve_actions
 
 
 class _FakeImapConn:
@@ -49,6 +56,84 @@ def _make_raw_mail(subject: str, sender: str, msg_id: str, body: str) -> bytes:
     msg["Message-ID"] = msg_id
     msg.set_content(body)
     return msg.as_bytes()
+
+
+def test_verified_inbox_setup_reuses_transport_in_watcher_and_keeps_first_delivery(tmp_path, monkeypatch):
+    cfg = load_config(home=tmp_path)
+    store = Store(cfg.paths.db_path)
+    xml = b"""<clientConfig version="1.1"><emailProvider id="corp.invalid">
+        <incomingServer type="imap">
+          <hostname>mail.corp.invalid</hostname><port>1143</port>
+          <socketType>STARTTLS</socketType><authentication>password-cleartext</authentication>
+          <username>%EMAILLOCALPART%</username>
+        </incomingServer>
+      </emailProvider></clientConfig>"""
+    (tmp_path / "isp").mkdir()
+    (tmp_path / "isp" / "corp.invalid.xml").write_bytes(xml)
+
+    def no_remote_lookup(*args, **kwargs):
+        raise OSError("No external network in this fixture")
+
+    monkeypatch.setattr("tomcat.mail.autoconfig._get_xml", no_remote_lookup)
+    monkeypatch.setattr("tomcat.mail.autoconfig.resolve", no_remote_lookup)
+    expected = ImapSettings("mail.corp.invalid", 1143, "alice", "starttls")
+
+    class Inbox(_FakeImapConn):
+        def response(self, code):
+            assert code == "UIDNEXT"
+            return code, [b"1"]
+
+        def shutdown(self):
+            pass
+
+    inbox = Inbox({1: _make_raw_mail("First new message", "qa@example.com", "<first@corp>", "hello")})
+
+    def connect(settings, password, *, timeout, verify_tls=True):
+        assert settings == expected and timeout > 0 and verify_tls
+        if password != "fixture-password":
+            raise imaplib.IMAP4.error("Invalid password")
+        return inbox
+
+    monkeypatch.setattr("tomcat.mail.autoconfig.login_inbox", connect)
+    monkeypatch.setattr("tomcat.mail.watch.login_inbox", connect)
+    server = serve_actions("127.0.0.1", 0, store, ActionTokenService(store, "token"), home=tmp_path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def post(suffix, **body):
+        request = urllib.request.Request(
+            f"{base}/api/channels/email/inboxes/{suffix}",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return json.load(response)
+
+    try:
+        rejected = post("add", email="alice@corp.invalid", password="wrong")
+        assert rejected["code"] == "authentication"
+        assert list_email_inboxes(cfg.mail, store) == []
+        added = post("add", email="alice@corp.invalid", password="fixture-password")
+        entry = added["inbox"]
+        assert all(entry[key] == value for key, value in expected.fields().items())
+        assert "fixture-password" not in json.dumps(added)
+
+        watcher = MailWatcher(cfg, Store(cfg.paths.db_path))
+        assert watcher.poll_once(verified_only=True) == 1
+        assert store.get(f"mail_watch_last_uid:{entry['id']}") == 1
+        saved_again = post("add", email="alice@corp.invalid", password="fixture-password")
+        assert saved_again["inbox"]["id"] == entry["id"]
+        assert store.get(f"mail_watch_last_uid:{entry['id']}") == 1
+
+        assert post("toggle", id=entry["id"], enabled=False)["ok"]
+        assert MailWatcher(cfg, Store(cfg.paths.db_path)).poll_once(verified_only=True) == 0
+        assert post("delete", id=entry["id"])["ok"]
+        assert resolve_active_inboxes(cfg.mail, Store(cfg.paths.db_path)) == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def test_resolve_active_inboxes_merges_primary_and_sqlite_without_leaking_secrets(
@@ -179,8 +264,6 @@ def test_mail_watcher_polls_multiple_inboxes_with_isolated_watermarks(tmp_path: 
     assert added == 2
     assert store.get("mail_watch_last_uid") == 11
     assert store.get("mail_watch_last_uid:inbox:work") == 101
-
-    import json
 
     with store.connect() as db:
         rows = db.execute("SELECT payload FROM events").fetchall()

@@ -6,11 +6,13 @@ import html
 import os
 import re
 import secrets
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from tomcat.mail.accounts import delete_inbox_secret, set_inbox_secret
+from tomcat.mail.accounts import delete_inbox_secret, save_verified_inbox, set_inbox_secret
+from tomcat.mail.autoconfig import InboxSetupError, verify_inbox_setup
 from tomcat.presets import MAIL_PRESETS, apply_web_setup
 from tomcat.server.context import ServerContext
 from tomcat.server.http import Request, Router
@@ -40,6 +42,8 @@ def _humanize_mail_error(smtp_res: dict[str, Any], imap_res: dict[str, Any]) -> 
 
 
 def register(router: Router, ctx: ServerContext) -> None:
+    inbox_write_lock = threading.Lock()
+
     def _proxy_email_mutation(req: Request, body: dict[str, Any]) -> bool:
         proxied = ctx.proxy_remote_rpc(
             "POST", req.path, body, timeout=18.0, offline_msg="远程设备无响应，请确认对方在线"
@@ -87,6 +91,24 @@ def register(router: Router, ctx: ServerContext) -> None:
         )
         req.send_html(200, sample_html.encode("utf-8"))
 
+    @router.post("/api/channels/email/inboxes/add")
+    def post_inbox_add(req: Request) -> None:
+        body = req.read_json()
+        if _proxy_email_mutation(req, body):
+            return
+        addr = str(body.get("email") or "").strip()
+        if not _is_valid_email(addr) or len(addr) > 254 or any(c in addr for c in "\r\n\0"):
+            req.send_json(200, {"ok": False, "code": "invalid_email", "error": "邮箱地址格式不正确"})
+            return
+        try:
+            settings, initial_uid = verify_inbox_setup({**body, "email": addr}, home=ctx.home)
+        except InboxSetupError as exc:
+            req.send_json(200, {"ok": False, "code": exc.code, "error": str(exc)})
+            return
+        with inbox_write_lock:
+            entry = save_verified_inbox(ctx.store, addr, settings.fields(), body["password"], initial_uid)
+        req.send_json(200, {"ok": True, "inbox": entry})
+
     @router.post("/api/channels/email/inboxes/save")
     def post_inbox_save(req: Request) -> None:
         body = req.read_json()
@@ -105,51 +127,52 @@ def register(router: Router, ctx: ServerContext) -> None:
         imap_port = int(body.get("imap_port") or mp.get("imap_port") or 993)
         label = str(body.get("label") or addr.split("@")[0]).strip()
         iid = str(body.get("id") or f"inbox:{int(time.time() * 1000) % 1000000}")
-        raw_list = list(ctx.store.get("email_inboxes") or [])
-        entry = {
-            "id": iid,
-            "label": label,
-            "email": addr,
-            "imap_host": imap_host,
-            "imap_port": imap_port,
-            "preset": preset_key,
-            "enabled": bool(body.get("enabled", True)),
-            "has_password": bool(body.get("password")),
-        }
-        updated = False
-        for idx, x in enumerate(raw_list):
-            if isinstance(x, dict) and str(x.get("id")) == iid:
-                entry["has_password"] = bool(body.get("password") or x.get("has_password"))
-                raw_list[idx] = entry
-                updated = True
-                break
-        if not updated:
-            raw_list.append(entry)
-        ctx.store.put("email_inboxes", raw_list)
-        if body.get("password"):
-            set_inbox_secret(ctx.store, iid, str(body.get("password")))
-        cur_del = [x for x in (ctx.store.get("email_deleted_primaries") or []) if str(x).lower() != addr.lower()]
-        ctx.store.put("email_deleted_primaries", cur_del)
-        if ctx.home is not None and body.get("password") and imap_host:
-            from tomcat.config import load_config
+        with inbox_write_lock:
+            raw_list = list(ctx.store.get("email_inboxes") or [])
+            entry = {
+                "id": iid,
+                "label": label,
+                "email": addr,
+                "imap_host": imap_host,
+                "imap_port": imap_port,
+                "preset": preset_key,
+                "enabled": bool(body.get("enabled", True)),
+                "has_password": bool(body.get("password")),
+            }
+            updated = False
+            for idx, x in enumerate(raw_list):
+                if isinstance(x, dict) and str(x.get("id")) == iid:
+                    entry["has_password"] = bool(body.get("password") or x.get("has_password"))
+                    raw_list[idx] = entry
+                    updated = True
+                    break
+            if not updated:
+                raw_list.append(entry)
+            ctx.store.put("email_inboxes", raw_list)
+            if body.get("password"):
+                set_inbox_secret(ctx.store, iid, str(body.get("password")))
+            cur_del = [x for x in (ctx.store.get("email_deleted_primaries") or []) if str(x).lower() != addr.lower()]
+            ctx.store.put("email_deleted_primaries", cur_del)
+            if ctx.home is not None and body.get("password") and imap_host:
+                from tomcat.config import load_config
 
-            cur_cfg = load_config(home=ctx.home)
-            if not cur_cfg.mail.imap_user or cur_cfg.mail.imap_user.lower() == addr.lower():
-                apply_web_setup(
-                    ctx.home,
-                    {
-                        "mail_preset": preset_key or "icloud",
-                        "email": addr,
-                        "mail_password": str(body.get("password")),
-                        "smtp_host": str(body.get("smtp_host") or mp.get("smtp_host") or cur_cfg.mail.smtp_host or ""),
-                        "smtp_port": int(body.get("smtp_port") or mp.get("smtp_port") or cur_cfg.mail.smtp_port or 465),
-                        "imap_host": imap_host,
-                        "enable_imap": True,
-                        "harness_provider": cur_cfg.harness.provider or "auto",
-                        "user_name": cur_cfg.persona.user_name,
-                        "bot_name": cur_cfg.persona.bot_name,
-                    },
-                )
+                cur_cfg = load_config(home=ctx.home)
+                if not cur_cfg.mail.imap_user or cur_cfg.mail.imap_user.lower() == addr.lower():
+                    apply_web_setup(
+                        ctx.home,
+                        {
+                            "mail_preset": preset_key or "icloud",
+                            "email": addr,
+                            "mail_password": str(body.get("password")),
+                            "smtp_host": str(body.get("smtp_host") or mp.get("smtp_host") or cur_cfg.mail.smtp_host or ""),
+                            "smtp_port": int(body.get("smtp_port") or mp.get("smtp_port") or cur_cfg.mail.smtp_port or 465),
+                            "imap_host": imap_host,
+                            "enable_imap": True,
+                            "harness_provider": cur_cfg.harness.provider or "auto",
+                            "user_name": cur_cfg.persona.user_name,
+                            "bot_name": cur_cfg.persona.bot_name,
+                        },
+                    )
         req.send_json(200, {"ok": True, "inbox": entry})
 
     @router.post("/api/channels/email/inboxes/toggle")
@@ -159,27 +182,28 @@ def register(router: Router, ctx: ServerContext) -> None:
             return
         iid = str(body.get("id") or "").strip()
         enabled = bool(body.get("enabled", True))
-        raw_list = list(ctx.store.get("email_inboxes") or [])
-        found = False
-        for x in raw_list:
-            if isinstance(x, dict) and str(x.get("id")) == iid:
-                x["enabled"] = enabled
-                found = True
-        if not found and iid == "inbox:primary":
-            c0 = ctx.load_effective_config()
-            if c0 and c0.mail.imap_user:
-                raw_list.append(
-                    {
-                        "id": "inbox:primary",
-                        "label": "主收件箱",
-                        "email": c0.mail.imap_user,
-                        "imap_host": c0.mail.imap_host,
-                        "imap_port": c0.mail.imap_port or 993,
-                        "enabled": enabled,
-                        "builtin": True,
-                    }
-                )
-        ctx.store.put("email_inboxes", raw_list)
+        with inbox_write_lock:
+            raw_list = list(ctx.store.get("email_inboxes") or [])
+            found = False
+            for x in raw_list:
+                if isinstance(x, dict) and str(x.get("id")) == iid:
+                    x["enabled"] = enabled
+                    found = True
+            if not found and iid == "inbox:primary":
+                c0 = ctx.load_effective_config()
+                if c0 and c0.mail.imap_user:
+                    raw_list.append(
+                        {
+                            "id": "inbox:primary",
+                            "label": "主收件箱",
+                            "email": c0.mail.imap_user,
+                            "imap_host": c0.mail.imap_host,
+                            "imap_port": c0.mail.imap_port or 993,
+                            "enabled": enabled,
+                            "builtin": True,
+                        }
+                    )
+            ctx.store.put("email_inboxes", raw_list)
         req.send_json(200, {"ok": True, "id": iid, "enabled": enabled})
 
     @router.post("/api/channels/email/inboxes/delete")
@@ -188,26 +212,27 @@ def register(router: Router, ctx: ServerContext) -> None:
         if _proxy_email_mutation(req, body):
             return
         iid = str(body.get("id") or "").strip()
-        prev_list = list(ctx.store.get("email_inboxes") or [])
-        removed_emails: set[str] = set()
-        raw_list = []
-        for x in prev_list:
-            if isinstance(x, dict) and str(x.get("id")) == iid:
-                em = str(x.get("email") or "").strip().lower()
-                if em:
-                    removed_emails.add(em)
-            else:
-                raw_list.append(x)
-        if iid == "inbox:primary":
-            c0 = ctx.load_effective_config()
-            if c0 and c0.mail.imap_user:
-                removed_emails.add(c0.mail.imap_user.strip().lower())
-        ctx.store.put("email_inboxes", raw_list)
-        delete_inbox_secret(ctx.store, iid)
-        if removed_emails:
-            cur_del = {str(x).lower() for x in (ctx.store.get("email_deleted_primaries") or []) if isinstance(x, str)}
-            cur_del.update(removed_emails)
-            ctx.store.put("email_deleted_primaries", sorted(cur_del))
+        with inbox_write_lock:
+            prev_list = list(ctx.store.get("email_inboxes") or [])
+            removed_emails: set[str] = set()
+            raw_list = []
+            for x in prev_list:
+                if isinstance(x, dict) and str(x.get("id")) == iid:
+                    em = str(x.get("email") or "").strip().lower()
+                    if em:
+                        removed_emails.add(em)
+                else:
+                    raw_list.append(x)
+            if iid == "inbox:primary":
+                c0 = ctx.load_effective_config()
+                if c0 and c0.mail.imap_user:
+                    removed_emails.add(c0.mail.imap_user.strip().lower())
+            ctx.store.put("email_inboxes", raw_list)
+            delete_inbox_secret(ctx.store, iid)
+            if removed_emails:
+                cur_del = {str(x).lower() for x in (ctx.store.get("email_deleted_primaries") or []) if isinstance(x, str)}
+                cur_del.update(removed_emails)
+                ctx.store.put("email_deleted_primaries", sorted(cur_del))
         req.send_json(200, {"ok": True})
 
     @router.post("/api/channels/email/targets/save")

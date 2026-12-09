@@ -8,6 +8,8 @@ always share one single source of truth.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from tomcat.config import MailConfig
@@ -41,6 +43,53 @@ def get_inbox_secret(store: Store, inbox_id: str) -> str:
     if not isinstance(raw, dict):
         return ""
     return str(raw.get(str(inbox_id)) or "")
+
+
+def save_verified_inbox(
+    store: Store, email: str, settings: dict[str, Any], password: str, initial_uid: int
+) -> dict[str, Any]:
+    """Commit the verified connection, secret and primary restore together."""
+    address = email.lower()
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        data = {
+            row["key"]: json.loads(row["value"])
+            for row in db.execute(
+                "SELECT key, value FROM meta WHERE key IN (?, ?, ?)",
+                ("email_inboxes", INBOX_SECRETS_META_KEY, "email_deleted_primaries"),
+            )
+        }
+        entries = [row for row in data.get("email_inboxes") or [] if isinstance(row, dict)]
+        old = next((row for row in entries if str(row.get("email") or "").lower() == address), {})
+        inbox_id = old.get("id") or "inbox:" + hashlib.sha256(address.encode()).hexdigest()[:24]
+        entry = {
+            **old,
+            **settings,
+            "id": inbox_id,
+            "email": email,
+            "label": old.get("label") or email.partition("@")[0],
+            "enabled": True,
+            "has_password": True,
+            "verified": True,
+        }
+        db.executemany(
+            "INSERT OR REPLACE INTO meta VALUES (?, ?)",
+            (
+                ("email_inboxes", json.dumps([row for row in entries if row.get("id") != inbox_id] + [entry])),
+                (INBOX_SECRETS_META_KEY, json.dumps({**(data.get(INBOX_SECRETS_META_KEY) or {}), inbox_id: password})),
+                ("email_deleted_primaries", json.dumps([
+                    addr for addr in data.get("email_deleted_primaries") or [] if str(addr).lower() != address
+                ])),
+            ),
+        )
+        watermark = f"mail_watch_last_uid:{inbox_id}"
+        if old.get("verified") and (
+            old.get("imap_host"), old.get("imap_user")
+        ) == (settings["imap_host"], settings["imap_user"]):
+            db.execute("INSERT OR IGNORE INTO meta VALUES (?, ?)", (watermark, json.dumps(initial_uid)))
+        else:
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (watermark, json.dumps(initial_uid)))
+    return entry
 
 
 def list_email_inboxes(
@@ -102,6 +151,11 @@ def resolve_active_inboxes(mail_cfg: MailConfig | None, store: Store) -> list[di
                 "email": addr,
                 "imap_host": imap_host,
                 "imap_port": imap_port,
+                "imap_user": str(item.get("imap_user") or addr),
+                "imap_security": str(item.get("imap_security") or "tls"),
+                "imap_auth": str(item.get("imap_auth") or "password"),
+                "imap_public_only": bool(item.get("imap_public_only")),
+                "verified": bool(item.get("verified")),
                 "password": password,
                 "is_primary": bool(
                     iid == "inbox:primary"

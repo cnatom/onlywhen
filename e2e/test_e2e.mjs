@@ -266,11 +266,42 @@ async function runFreshPersona(browser) {
   await page.screenshot({ path: path.join(SHOT_DIR, "fresh-03-email-empty.png") });
 
   await clickWithAudit(page, page.locator("#btn-toggle-add-inbox"), "Fresh: 展开添加收件箱");
-  await page.fill("#em-addr", "alice@qq.com");
-  assert(!(await page.locator("#em-custom-fields").isVisible()), "@qq.com should auto-detect without IMAP/SMTP inputs");
-  await page.fill("#em-addr", "alice@corp.internal");
-  assert(await page.locator("#em-custom-fields").isVisible(), "Unknown domain should reveal IMAP/SMTP inputs");
+  await page.fill("#em-addr", "alice@corp.invalid");
+  await page.fill("#em-pass", "sandbox-password");
+  assert(!(await page.locator("#em-custom-fields").isVisible()), "Unknown domains must start with automatic setup");
+  assert(!(await page.locator("#em-manual-toggle").isVisible()), "Manual setup should appear after lookup fails");
+  await auditLayoutGeometry(page, "Fresh: 自动添加收件箱");
+  coveredE2E.add("email.inbox-address");
+  coveredE2E.add("email.inbox-password");
+  const inboxRequests = [];
+  const captureInbox = (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/api/channels/email/inboxes/add")) {
+      inboxRequests.push(req.postDataJSON());
+    }
+  };
+  page.on("request", captureInbox);
+  await clickWithAudit(page, page.locator("#em-btn-save-inbox"), "Fresh: 自动查找收件箱设置", { expectWrite: true });
+  await page.locator("#em-manual-toggle").waitFor({ state: "visible" });
+  assert(inboxRequests.length === 1 && !inboxRequests[0].imap_host, "Automatic setup sent manual server fields");
+  await clickWithAudit(page, page.locator("#em-manual-toggle"), "Fresh: 发现失败后展开手动设置");
+  await page.fill("#em-imap-host", "imap.corp.invalid");
+  await page.selectOption("#em-imap-security", "starttls");
+  assert(await page.inputValue("#em-imap-port") === "143", "STARTTLS must choose the standard port");
+  await page.fill("#em-imap-port", "1143");
+  await page.fill("#em-imap-user", "alice");
+  await auditLayoutGeometry(page, "Fresh: 手动收件箱设置");
+  for (const key of ["server", "port", "encryption", "login-name"]) coveredE2E.add(`email.inbox-${key}`);
+  await clickWithAudit(page, page.locator("#em-btn-save-inbox"), "Fresh: 验证手动收件箱设置", { expectWrite: true });
+  page.off("request", captureInbox);
+  const manualInbox = inboxRequests[1];
+  assert(manualInbox?.imap_host === "imap.corp.invalid" && manualInbox.imap_user === "alice"
+    && manualInbox.imap_security === "starttls" && manualInbox.imap_port === 1143, "Manual settings did not reach the backend");
+  const { email: savedEmail } = await (await page.request.get(`${FRESH_URL}/api/channels/config`)).json();
+  assert(savedEmail.inboxes.length === 0, "Failed mailbox verification wrote an inbox");
   await clickWithAudit(page, page.locator("#em-btn-cancel-inbox"), "Fresh: 取消添加收件箱");
+  await clickWithAudit(page, page.locator("#btn-toggle-add-inbox"), "Fresh: 重新打开收件箱表单");
+  assert(await page.inputValue("#em-pass") === "", "Cancel must clear the password");
+  await clickWithAudit(page, page.locator("#em-btn-cancel-inbox"), "Fresh: 关闭收件箱表单");
 
   await clickWithAudit(page, page.locator("#btn-toggle-add-target"), "Fresh: 展开添加提醒邮箱");
   await page.fill("#tg-email", "newuser@icloud.com");
@@ -373,6 +404,17 @@ async function runFreshPersona(browser) {
     assert((await (await page.request.get(`${VETERAN_URL}/api/overview`)).json()).memory === marker, "Remote write missing");
     assert((await (await page.request.get(`${FRESH_URL}/api/overview`)).json()).memory === localOverview.memory, "Remote write changed local memory");
 
+    await page.click('[data-tab="switches"]');
+    await page.click('[data-ch-id="email"]');
+    await page.click("#btn-toggle-add-inbox");
+    await page.fill("#em-addr", "remote@corp.invalid");
+    await page.fill("#em-pass", "sandbox-password");
+    const remoteInbox = page.waitForResponse((r) => r.url().endsWith("/api/channels/email/inboxes/add"));
+    await page.click("#em-btn-save-inbox");
+    assert((await remoteInbox).url().startsWith(VETERAN_URL), "Inbox discovery must run on the selected device");
+    await page.locator("#em-manual-toggle").waitFor({ state: "visible" });
+    await page.click("#em-btn-cancel-inbox");
+
     await page.click("#btn-settings");
     await page.click('[data-set-section="link"]');
     await auditLayoutGeometry(page, "Fresh: 直连设备列表");
@@ -419,6 +461,8 @@ async function runVeteranPersona(browser) {
   });
 
   let injectToggleFault = false;
+  let injectInboxAddFault = false;
+  let inboxAddAttempts = 0;
   let injectWechatSaveFault = false;
   let injectHarnessModelFault = false;
   await page.route("**/api/**", async (route) => {
@@ -428,6 +472,15 @@ async function runVeteranPersona(browser) {
       return;
     }
     await sleep(700);
+    if (injectInboxAddFault && req.url().endsWith("/api/channels/email/inboxes/add")) {
+      inboxAddAttempts++;
+      await route.fulfill({
+        status: 504,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false, error: "远程设备无响应，请确认对方在线" }),
+      });
+      return;
+    }
     if (injectToggleFault && req.url().includes("/api/channels/email/inboxes/toggle")) {
       await route.fulfill({
         status: 504,
@@ -500,6 +553,25 @@ async function runVeteranPersona(browser) {
   await page.click('[data-ch-id="email"]');
   await page.waitForSelector('label.sw:has([data-inbox-sw="inbox:icloud_demo"])');
   await page.screenshot({ path: path.join(SHOT_DIR, "veteran-03-email-list.png") });
+
+  await page.click("#btn-toggle-add-inbox");
+  await page.fill("#em-addr", "retry@corp.invalid");
+  await page.fill("#em-pass", "sandbox-password");
+  allowHttpFault = true;
+  injectInboxAddFault = true;
+  await page.locator("#em-btn-save-inbox").evaluate((button) => {
+    button.click();
+    button.click();
+  });
+  assert(await page.locator("#em-btn-save-inbox").isDisabled(), "Inbox submit must lock immediately");
+  await page.waitForFunction(() => document.querySelector("#em-probe")?.textContent.includes("远程设备无响应"));
+  assert(inboxAddAttempts === 1, "Double-clicking submitted twice");
+  assert(!(await page.locator("#em-btn-save-inbox").isDisabled()), "Inbox submit must recover after 504");
+  assert(await page.inputValue("#em-addr") === "retry@corp.invalid", "The form must retain the draft after 504");
+  assert(!(await page.locator(".kv-row", { hasText: "retry@corp.invalid" }).count()), "504 created an inbox in the view");
+  await page.click("#em-btn-cancel-inbox");
+  injectInboxAddFault = false;
+  allowHttpFault = false;
 
   const targetRow = page.locator(".kv-row", { has: page.locator('[data-inbox-sw="inbox:icloud_demo"]') });
   const swLabel = targetRow.locator("label.sw");
@@ -621,13 +693,14 @@ async function runVeteranPersona(browser) {
   const urgentText = "@我 紧急！支付回调 500，请在 15 分钟内给出回滚方案";
   const urgent = await ingestWechat("qa-urgent", urgentText);
   assert(urgent.enqueued && urgent.reacted && urgent.pet_mode === "silent", "Urgent mention did not trigger in quiet mode");
-  await page.getByText(urgentText, { exact: true }).waitFor({ state: "visible", timeout: 4000 });
+  const urgentSignal = page.locator("#feed-list").getByText(urgentText, { exact: true });
+  await urgentSignal.waitFor({ state: "visible", timeout: 4000 });
   const repeated = await ingestWechat("qa-urgent", urgentText);
   assert(!repeated.enqueued && !repeated.reacted, "Retried message triggered a second alert");
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.click('[data-feed-nav="active"]');
-  await page.getByText(urgentText, { exact: true }).waitFor({ state: "visible", timeout: 4000 });
-  assert((await page.getByText(urgentText, { exact: true }).count()) === 1, "Urgent alert did not persist exactly once");
+  await urgentSignal.waitFor({ state: "visible", timeout: 4000 });
+  assert((await urgentSignal.count()) === 1, "Urgent alert did not persist exactly once");
   console.log("  ✓ Quiet mode ignores noise and shows a single urgent signal immediately and after reload");
 
   // 4d. Marketplace layout geometry audit (catches wrapped tags like 已/安/装!)

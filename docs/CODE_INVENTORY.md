@@ -16,6 +16,7 @@
 | 统一数据目录、配置与环境解析 | `src/tomcat/config.py` | Python | CLI / Server / Desktop | active |
 | SQLite 持久化与原子元数据更新 | `src/tomcat/core/store.py`（`SCHEMA_VERSION = 1`、`update_meta`、`list_open_loops`） | Python | 全后端 | active |
 | 多账号邮箱收件箱与提醒目标解析 | `src/tomcat/mail/accounts.py`（`list_email_inboxes`、`resolve_active_inboxes`、`list_email_targets`、`resolve_active_targets`） | Python | API / `MailWatcher` / `EmailOutput` | active |
+| 收件箱自动配置与连接 | `src/tomcat/mail/autoconfig.py`（发现、探测、验证）、`src/tomcat/mail/imap.py`（同一套加密与认证） | Python | 收件箱 API / `MailWatcher` | active |
 | HTTP 控制面路由与请求/CORS 校验 | `src/tomcat/server/http.py`、`src/tomcat/server/app.py` | Python | Desktop / Web / Companion | active |
 | 服务依赖容器与远程 E2EE 热重载桥接 | `src/tomcat/server/context.py`、`src/tomcat/server/relay_bridge.py`（`RelayBridgeManager`） | Python | 全路由 / 中继 | active |
 | HTTP 领域路由 | `src/tomcat/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
