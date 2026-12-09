@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tomcat.mail.render import email_html, html_to_text, plain_for_chat, sanitize_html, split_subject
+from onlywhen.mail.render import email_html, html_to_text, plain_for_chat, sanitize_html, split_subject
 
 
 def test_sanitize_strips_scripts_and_rewrites_wide_fixed_width() -> None:

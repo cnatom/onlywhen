@@ -46,8 +46,8 @@
       <p>Run <code>owhen output list</code> to verify three conditions for that surface: <code>enabled: true</code>, <code>configured: true</code>, and that the event urgency meets <code>min_urgency</code>. Use <code>owhen output test &lt;name&gt;</code> to isolate transport issues.</p>
 
       <h2>Writing a Third-Party Input Plugin</h2>
-      <p>Expose a class implementing <code>CollectorPlugin</code> under the <code>tomcat.plugins</code> entry point group in your <code>pyproject.toml</code>:</p>
-      <pre><code>[project.entry-points."tomcat.plugins"]
+      <p>Expose a class implementing <code>CollectorPlugin</code> under the <code>onlywhen.plugins</code> entry point group in your <code>pyproject.toml</code>:</p>
+      <pre><code>[project.entry-points."onlywhen.plugins"]
 my_source = "my_pkg.plugin:MySourcePlugin"</code></pre>
       <p>Install it with <code>owhen plugin install my-pkg</code> and toggle it in <code>/ui</code>.</p>
     </article>

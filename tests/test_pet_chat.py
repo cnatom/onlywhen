@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tomcat.core.store import Store
+from onlywhen.core.store import Store
 
 
 def test_pet_messages_store_with_quote_metadata(tmp_path: Path) -> None:
@@ -57,7 +57,7 @@ def test_loop_archive_restore_and_permanent_delete(tmp_path: Path) -> None:
 
 
 def test_plugin_marketplace_catalog_and_install(tmp_path: Path) -> None:
-    from tomcat.plugins.catalog import list_marketplace
+    from onlywhen.plugins.catalog import list_marketplace
 
     items = list_marketplace(installed_ids={"email", "wechat"}, enabled_ids={"wechat"})
     ids = {x["id"] for x in items}
@@ -66,7 +66,7 @@ def test_plugin_marketplace_catalog_and_install(tmp_path: Path) -> None:
 
 
 def test_engine_vision_detection_and_pet_message_images(tmp_path: Path) -> None:
-    from tomcat.harness.catalog import infer_model_vision
+    from onlywhen.harness.catalog import infer_model_vision
 
     assert infer_model_vision("qwen-vl-max") is True
     assert infer_model_vision("gpt-4o-mini") is True

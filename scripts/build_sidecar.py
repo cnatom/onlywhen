@@ -48,8 +48,8 @@ def main() -> int:
     BIN_DIR.mkdir(parents=True, exist_ok=True)
 
     sep = ";" if is_win else ":"
-    wechat_ui = ROOT / "src" / "tomcat" / "plugins" / "wechat" / "ui"
-    wechat_skill = ROOT / "src" / "tomcat" / "plugins" / "wechat" / "SKILL.md"
+    wechat_ui = ROOT / "src" / "onlywhen" / "plugins" / "wechat" / "ui"
+    wechat_skill = ROOT / "src" / "onlywhen" / "plugins" / "wechat" / "SKILL.md"
     work_dir = ROOT / "build" / "sidecar"
     work_dir.mkdir(parents=True, exist_ok=True)
 
@@ -71,21 +71,21 @@ def main() -> int:
         "--paths",
         str(ROOT / "src"),
         "--add-data",
-        f"{wechat_ui}{sep}tomcat/plugins/wechat/ui",
+        f"{wechat_ui}{sep}onlywhen/plugins/wechat/ui",
         "--add-data",
-        f"{wechat_skill}{sep}tomcat/plugins/wechat",
+        f"{wechat_skill}{sep}onlywhen/plugins/wechat",
         "--hidden-import",
-        "tomcat.plugins.wechat",
+        "onlywhen.plugins.wechat",
         "--hidden-import",
-        "tomcat.harness.codex",
+        "onlywhen.harness.codex",
         "--hidden-import",
-        "tomcat.harness.opencode",
+        "onlywhen.harness.opencode",
         "--hidden-import",
-        "tomcat.harness.hermes",
+        "onlywhen.harness.hermes",
         "--hidden-import",
-        "tomcat.harness.claude",
+        "onlywhen.harness.claude",
         "--hidden-import",
-        "tomcat.harness.direct",
+        "onlywhen.harness.direct",
         str(ENTRY),
     ]
     print("Building sidecar:", " ".join(cmd))

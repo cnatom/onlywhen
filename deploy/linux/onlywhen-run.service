@@ -1,0 +1,10 @@
+# Copy to ~/.config/systemd/user/ and replace /PATH/TO/ONLYWHEN, then:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now onlywhen-run.timer
+[Unit]
+Description=Tom Cat single heartbeat tick
+
+[Service]
+Type=oneshot
+WorkingDirectory=/PATH/TO/ONLYWHEN
+ExecStart=/PATH/TO/ONLYWHEN/.venv/bin/onlywhen --home /PATH/TO/ONLYWHEN run

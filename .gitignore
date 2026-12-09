@@ -37,6 +37,9 @@ desktop/src-tauri/binaries/
 .wrangler/
 e2e/screenshots/
 e2e/node_modules/
+e2e/package-lock.json
+e2e/qa_report.md
+e2e/interaction_audit.json
 e2e/explorer_runs/
 e2e/explorer_memory/
 e2e/explorer_report.md

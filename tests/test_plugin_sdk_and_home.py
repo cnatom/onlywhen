@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tomcat.cli import main as cli_main
-from tomcat.config import load_config, resolve_home
-from tomcat.core.store import Store
-from tomcat.plugins.catalog import install_marketplace_plugin, list_marketplace, uninstall_marketplace_plugin
-from tomcat.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
+from onlywhen.cli import main as cli_main
+from onlywhen.config import load_config, resolve_home
+from onlywhen.core.store import Store
+from onlywhen.plugins.catalog import (
+    install_marketplace_plugin,
+    list_marketplace,
+    uninstall_marketplace_plugin,
+)
+from onlywhen.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
 
 
 def test_resolve_home_defaults_to_dot_onlywhen(monkeypatch) -> None:
@@ -93,7 +97,7 @@ def test_plugin_sdk_scaffold_validate_install_publish_uninstall(tmp_path: Path) 
 
 
 def test_wechat_account_pause_persists_and_blocks_ingest(tmp_path: Path) -> None:
-    from tomcat.plugins.wechat import (
+    from onlywhen.plugins.wechat import (
         WeChatPlugin,
         is_wechat_account_enabled,
         list_wechat_accounts,
@@ -126,7 +130,7 @@ def test_wechat_account_pause_persists_and_blocks_ingest(tmp_path: Path) -> None
 def test_npm_global_install_recovers_from_eexist_conflict(monkeypatch) -> None:
     import subprocess
 
-    from tomcat.harness import catalog
+    from onlywhen.harness import catalog
 
     calls: list[list[str]] = []
 

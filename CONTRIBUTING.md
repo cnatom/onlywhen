@@ -21,10 +21,10 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 ## Writing a Third-Party Plugin
 
-Implement `CollectorPlugin` (`src/tomcat/plugins/base.py`) and expose it via `pyproject.toml`:
+Implement `CollectorPlugin` (`src/onlywhen/plugins/base.py`) and expose it via `pyproject.toml`:
 
 ```toml
-[project.entry-points."tomcat.plugins"]
+[project.entry-points."onlywhen.plugins"]
 my_plugin = "my_pkg.plugin:MyPlugin"
 ```
 

@@ -5,12 +5,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from tomcat.agent.judge import Judge, must_speak
-from tomcat.agent.runner import FakeRunner
-from tomcat.config import Config
-from tomcat.core.store import Store
-from tomcat.scheduling.reminders import ReminderService
-from tomcat.scheduling.timers import TimerService
+from onlywhen.agent.judge import Judge, must_speak
+from onlywhen.agent.runner import FakeRunner
+from onlywhen.config import Config
+from onlywhen.core.store import Store
+from onlywhen.scheduling.reminders import ReminderService
+from onlywhen.scheduling.timers import TimerService
 
 
 def test_judge_tool_loop_and_action_execution(

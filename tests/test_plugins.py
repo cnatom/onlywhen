@@ -9,9 +9,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from tomcat.core.store import Store
-from tomcat.plugins.github_trending import GitHubTrendingPlugin, parse_github_trending
-from tomcat.plugins.wechat import WeChatPlugin
+from onlywhen.core.store import Store
+from onlywhen.plugins.github_trending import GitHubTrendingPlugin, parse_github_trending
+from onlywhen.plugins.wechat import WeChatPlugin
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 

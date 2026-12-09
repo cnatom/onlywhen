@@ -7,7 +7,7 @@ labels: bug
 ## Environment
 - OS: (Windows / macOS / Linux / Docker)
 - Python version:
-- Output of `tomcat doctor` (redact any personal details):
+- Output of `onlywhen doctor` (redact any personal details):
 
 ## Steps to Reproduce
 1. ...

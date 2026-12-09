@@ -5,18 +5,18 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-from tomcat.agent.judge import Judge
-from tomcat.agent.runner import FakeRunner
-from tomcat.config import Config, OutputToggleConfig
-from tomcat.core.store import Store
-from tomcat.mail.actions import ActionTokenService
-from tomcat.mail.transport import MemoryMailTransport
-from tomcat.outputs.base import OutputMessage
-from tomcat.outputs.email_out import EmailOutput
-from tomcat.outputs.html_feed import HtmlFeedOutput
-from tomcat.outputs.switchboard import OutputSwitchboard
-from tomcat.runtime.dispatcher import Dispatcher
-from tomcat.scheduling.timers import TimerService
+from onlywhen.agent.judge import Judge
+from onlywhen.agent.runner import FakeRunner
+from onlywhen.config import Config, OutputToggleConfig
+from onlywhen.core.store import Store
+from onlywhen.mail.actions import ActionTokenService
+from onlywhen.mail.transport import MemoryMailTransport
+from onlywhen.outputs.base import OutputMessage
+from onlywhen.outputs.email_out import EmailOutput
+from onlywhen.outputs.html_feed import HtmlFeedOutput
+from onlywhen.outputs.switchboard import OutputSwitchboard
+from onlywhen.runtime.dispatcher import Dispatcher
+from onlywhen.scheduling.timers import TimerService
 
 
 def test_independent_output_switches_and_html_feed(tmp_path: Path) -> None:

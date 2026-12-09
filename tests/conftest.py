@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from tomcat.config import CalendarConfig, Config
-from tomcat.core.store import Store
-from tomcat.mail.transport import MemoryMailTransport
-from tomcat.scheduling.calendar_caldav import MemoryCalendarProvider
-from tomcat.scheduling.reminders import ReminderService
-from tomcat.scheduling.timers import TimerService
+from onlywhen.config import CalendarConfig, Config
+from onlywhen.core.store import Store
+from onlywhen.mail.transport import MemoryMailTransport
+from onlywhen.scheduling.calendar_caldav import MemoryCalendarProvider
+from onlywhen.scheduling.reminders import ReminderService
+from onlywhen.scheduling.timers import TimerService
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 

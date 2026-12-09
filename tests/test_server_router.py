@@ -8,10 +8,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from tomcat.core.store import SCHEMA_VERSION, Store
-from tomcat.mail.actions import ActionTokenService
-from tomcat.server.app import execute_action, serve_actions
-from tomcat.server.http import _is_allowed_cors_origin
+from onlywhen.core.store import SCHEMA_VERSION, Store
+from onlywhen.mail.actions import ActionTokenService
+from onlywhen.server.app import execute_action, serve_actions
+from onlywhen.server.http import _is_allowed_cors_origin
 
 
 def test_cors_origin_exact_host_matching() -> None:
@@ -132,10 +132,10 @@ def test_runtime_port_and_qa_regression_fixes(tmp_path: Path) -> None:
     import urllib.error
     import urllib.request
 
-    from tomcat.core.store import Store
-    from tomcat.mail.actions import ActionTokenService
-    from tomcat.server.app import serve_actions
-    from tomcat.server.routes.pet import _humanize_pet_error
+    from onlywhen.core.store import Store
+    from onlywhen.mail.actions import ActionTokenService
+    from onlywhen.server.app import serve_actions
+    from onlywhen.server.routes.pet import _humanize_pet_error
 
     store = Store(tmp_path / "onlywhen.sqlite3")
     tokens = ActionTokenService(store, "test-secret")

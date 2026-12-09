@@ -1,14 +1,14 @@
-"""Tests for interactive onboarding (``tomcat init``) and GitHub self-updater (``tomcat update``)."""
+"""Tests for interactive onboarding (``owhen init``) and GitHub self-updater (``owhen update``)."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
-from tomcat.cli import main as cli_main
-from tomcat.config import load_config
-from tomcat.onboarding import run_onboarding
-from tomcat.updater import apply_update, check_for_updates
+from onlywhen.cli import main as cli_main
+from onlywhen.config import load_config
+from onlywhen.onboarding import run_onboarding
+from onlywhen.updater import apply_update, check_for_updates
 
 
 def test_onboarding_non_interactive_and_interactive(tmp_path: Path) -> None:

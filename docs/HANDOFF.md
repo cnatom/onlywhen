@@ -10,8 +10,8 @@
 
 ## 2. 本轮刚完成（`refactor/engineering-baseline`）
 
-- 彻底退役 `mail.action_server` 门面与 `src/tomcat/channels/` 冗余抽象层（`telegram` 归入 `outputs/telegram.py`，`weixin` 归入 `plugins/wechat/output.py`，删除 `outputs/channels_out.py`）。
-- 彻底完成插件与核心解耦：新增 `src/tomcat/plugins/hooks.py`（`PluginHooks`），将插件专属 prompt / `singleton_kinds` / `must_speak_kinds` 迁出核心；将 `wangda` / `cert` 转为独立标准插件移至 `examples/plugins/`；`discover_plugins` 支持直接加载 `<home>/plugins` 目录插件。
+- 彻底退役 `mail.action_server` 门面与 `src/onlywhen/channels/` 冗余抽象层（`telegram` 归入 `outputs/telegram.py`，`weixin` 归入 `plugins/wechat/output.py`，删除 `outputs/channels_out.py`）。
+- 彻底完成插件与核心解耦：新增 `src/onlywhen/plugins/hooks.py`（`PluginHooks`），将插件专属 prompt / `singleton_kinds` / `must_speak_kinds` 迁出核心；将 `wangda` / `cert` 转为独立标准插件移至 `examples/plugins/`；`discover_plugins` 支持直接加载 `<home>/plugins` 目录插件。
 - `Store` 升级至 `SCHEMA_VERSION = 2`：将 `telegram_receipt` / `weixin_receipt` 迁移收敛为通用 `receipts` JSON 列（保留存量数据并补充迁移回归单测）。
 - 统一 `OutputSwitchboard.send_test` 消除 CLI 与 HTTP 路由重复实现；`doctor` 与远程配置镜像消除对具体插件名的硬编码。
 

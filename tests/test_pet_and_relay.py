@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from tomcat.core.store import Store
-from tomcat.mail.actions import ActionTokenService
-from tomcat.outputs.base import OutputMessage
-from tomcat.outputs.pet_out import PetEventBroker, PetOutput, discover_codex_pets
-from tomcat.relay import get_pairing, init_pairing, join_pairing, open_envelope, seal_envelope
-from tomcat.server.app import serve_actions
+from onlywhen.core.store import Store
+from onlywhen.mail.actions import ActionTokenService
+from onlywhen.outputs.base import OutputMessage
+from onlywhen.outputs.pet_out import PetEventBroker, PetOutput, discover_codex_pets
+from onlywhen.relay import get_pairing, init_pairing, join_pairing, open_envelope, seal_envelope
+from onlywhen.server.app import serve_actions
 
 
 def test_discover_codex_pets_v1_and_v2(tmp_path: Path) -> None:

@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from tomcat.config import Config, HarnessConfig, ModelConfig, load_config
-from tomcat.harness.claude import ClaudeCodeHarness, _extract_claude_text
-from tomcat.harness.codex import CodexHarness, _extract_codex_text
-from tomcat.harness.hermes import HermesHarness, _extract_hermes_text
-from tomcat.harness.opencode import OpenCodeHarness, _extract_opencode_text
-from tomcat.harness.registry import (
+from onlywhen.config import Config, HarnessConfig, ModelConfig, load_config
+from onlywhen.harness.claude import ClaudeCodeHarness, _extract_claude_text
+from onlywhen.harness.codex import CodexHarness, _extract_codex_text
+from onlywhen.harness.hermes import HermesHarness, _extract_hermes_text
+from onlywhen.harness.opencode import OpenCodeHarness, _extract_opencode_text
+from onlywhen.harness.registry import (
     BUILT_IN_HARNESSES,
     build_harness,
     detect_harnesses,

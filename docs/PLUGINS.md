@@ -20,10 +20,10 @@ owhen plugin install <package-or-git-url>
 
 ## Writing a Custom Input Plugin
 
-Expose a `CollectorPlugin` subclass via the `tomcat.plugins` entry-point group in your `pyproject.toml`:
+Expose a `CollectorPlugin` subclass via the `onlywhen.plugins` entry-point group in your `pyproject.toml`:
 
 ```toml
-[project.entry-points."tomcat.plugins"]
+[project.entry-points."onlywhen.plugins"]
 my_source = "my_pkg.plugin:MySourcePlugin"
 ```
 

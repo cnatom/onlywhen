@@ -5,10 +5,10 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from tomcat.agent.dream import DreamCycle
-from tomcat.agent.runner import FakeRunner
-from tomcat.config import Config
-from tomcat.core.store import Store
+from onlywhen.agent.dream import DreamCycle
+from onlywhen.agent.runner import FakeRunner
+from onlywhen.config import Config
+from onlywhen.core.store import Store
 
 
 def test_dream_thresholds_and_memory_backup_without_touching_loops(
