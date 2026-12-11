@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import threading
 from collections.abc import Sequence
@@ -27,10 +28,28 @@ from onlywhen.server.app import serve_actions
 from onlywhen.server.relay_bridge import RelayBridgeManager
 
 
+def _use_color() -> bool:
+    if os.environ.get("NO_COLOR"):
+        return False
+    return bool(sys.stdout is not None and sys.stdout.isatty())
+
+
+def _c(code: str, text: str) -> str:
+    if not _use_color():
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
 def _dump(data: Any) -> None:
     if sys.stdout is None:
         return
     print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _out(text: str) -> None:
+    if sys.stdout is None:
+        return
+    print(text)
 
 
 def _run_foreground_server(args: argparse.Namespace, cfg: Config, orch: Orchestrator) -> int:
@@ -100,17 +119,31 @@ def _cmd_start(args: argparse.Namespace, cfg: Config) -> int:
     host = (args.host or "").strip() or cfg.mail.action_host
     port = int(args.port or 0) or cfg.mail.action_port
     res = start_background_server(cfg.paths.home, host=host, port=port)
-    _dump(res)
+    if args.as_json:
+        _dump(res)
+    elif res.get("ok"):
+        url_str = res.get("url") or ""
+        if res.get("already_running"):
+            _out(f"{_c('32', '✓')} OnlyWhen 已在后台运行 {_c('2', f'({url_str})')}")
+        else:
+            _out(f"{_c('32', '✓')} OnlyWhen 已在后台启动 {_c('2', f'({url_str})')}")
+    else:
+        _out(f"{_c('31', '✗')} 启动失败：{res.get('error', '未知错误')}")
     return 0 if res.get("ok") else 1
 
 
-def _cmd_stop(cfg: Config) -> int:
+def _cmd_stop(args: argparse.Namespace, cfg: Config) -> int:
     res = stop_server(cfg.paths.home)
-    _dump(res)
+    if args.as_json:
+        _dump(res)
+    elif res.get("stopped"):
+        _out(f"{_c('32', '✓')} OnlyWhen 已停止")
+    else:
+        _out(f"{_c('2', '•')} OnlyWhen 当前未在运行")
     return 0 if res.get("ok") else 1
 
 
-def _cmd_status(cfg: Config) -> int:
+def _cmd_status(args: argparse.Namespace, cfg: Config) -> int:
     from onlywhen.relay import get_pairing
 
     status = get_status(cfg.paths.home, default_port=cfg.mail.action_port)
@@ -120,13 +153,51 @@ def _cmd_status(cfg: Config) -> int:
     if pairing:
         status["link_role"] = pairing.get("role", "")
         status["relay_url"] = pairing.get("relay_url", "")
-    _dump(status)
+
+    active_eng = str(orch.store.get("harness_provider") or "").strip()
+    status["active_engine"] = active_eng
+
+    if args.as_json:
+        _dump(status)
+        return 0
+
+    url_str = status.get("url") or ""
+    state_txt = (
+        f"{_c('32', '运行中')} {_c('2', f'({url_str})')}"
+        if status.get("running")
+        else _c("2", "未运行（运行 owhen start 启动）")
+    )
+    auto_txt = _c("32", "已开启") if status.get("autostart") else _c("2", "未开启（运行 owhen autostart on 开启）")
+    eng_txt = active_eng or _c("2", "自动检测")
+    link_txt = (
+        f"{_c('32', '已就绪')} {_c('2', '(运行 owhen link 查看连接码)')}"
+        if status.get("paired")
+        else _c("2", "未配置（运行 owhen link 生成连接码）")
+    )
+
+    _out("")
+    _out(f"  {_c('1;36', '◆ OnlyWhen')}  {state_txt}")
+    _out("")
+    _out(f"  {_c('2', '开机自启')}    {auto_txt}")
+    _out(f"  {_c('2', 'AI 引擎')}     {eng_txt}")
+    _out(f"  {_c('2', '跨设备连接')}  {link_txt}")
+    _out(f"  {_c('2', '数据目录')}    {_c('2', status['home'])}")
+    _out("")
     return 0
 
 
 def _cmd_autostart(args: argparse.Namespace, cfg: Config) -> int:
-    res = set_autostart(cfg.paths.home, enabled=(args.state == "on"))
-    _dump(res)
+    enabled = args.state == "on"
+    res = set_autostart(cfg.paths.home, enabled=enabled)
+    if args.as_json:
+        _dump(res)
+    elif res.get("ok"):
+        if enabled:
+            _out(f"{_c('32', '✓')} 已开启登录开机自动启动")
+        else:
+            _out(f"{_c('32', '✓')} 已关闭开机自动启动")
+    else:
+        _out(f"{_c('31', '✗')} 操作失败：{res.get('error', '未知错误')}")
     return 0 if res.get("ok") else 1
 
 
@@ -143,10 +214,16 @@ def _cmd_link(args: argparse.Namespace, cfg: Config) -> int:
         relay = (qs.get("relay") or [args.relay or DEFAULT_RELAY_URL])[0].strip()
         direct = (qs.get("direct") or [""])[0].strip()
         if not room or not secret:
-            _dump({"ok": False, "error": "连接码格式无效，需要 onlywhen://link?room=...&secret=..."})
+            if args.as_json:
+                _dump({"ok": False, "error": "连接码格式无效，需要 onlywhen://link?room=...&secret=..."})
+            else:
+                _out(f"{_c('31', '✗')} 连接码格式无效，请粘贴完整的 onlywhen://link?... 连接码")
             return 1
         rec = join_pairing(orch.store, room_id=room, secret=secret, relay_url=relay, direct_url=direct, role="companion")
-        _dump({"ok": True, "pairing": {k: v for k, v in rec.items() if k != "secret"}})
+        if args.as_json:
+            _dump({"ok": True, "pairing": {k: v for k, v in rec.items() if k != "secret"}})
+        else:
+            _out(f"{_c('32', '✓')} 已连接到远端设备 {_c('2', f'(room: {room[:8]})')}")
         return 0
 
     relay_url = (args.relay or "").strip() or DEFAULT_RELAY_URL
@@ -157,7 +234,14 @@ def _cmd_link(args: argparse.Namespace, cfg: Config) -> int:
     if rec.get("direct_url"):
         params["direct"] = rec["direct_url"]
     uri = "onlywhen://link?" + urlencode(params)
-    _dump({"ok": True, "link_uri": uri, "room_id": rec["room_id"], "relay_url": rec.get("relay_url", "")})
+    if args.as_json:
+        _dump({"ok": True, "link_uri": uri, "room_id": rec["room_id"], "relay_url": rec.get("relay_url", "")})
+    else:
+        _out("")
+        _out(f"  {_c('32', '✓')} 本机连接码（在另一台设备的 OnlyWhen →「+ 连接新设备」粘贴）：")
+        _out("")
+        _out(f"  {_c('1;36', uri)}")
+        _out("")
     return 0
 
 
@@ -170,10 +254,21 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
             purge = ans in ("y", "yes")
         confirm = input("确认卸载 OnlyWhen？[y/N] ").strip().lower()
         if confirm not in ("y", "yes"):
-            _dump({"ok": False, "cancelled": True})
+            if args.as_json:
+                _dump({"ok": False, "cancelled": True})
+            else:
+                _out("已取消卸载")
             return 0
     res = uninstall_onlywhen(home, purge=purge)
-    _dump(res)
+    if args.as_json:
+        _dump(res)
+    elif res.get("ok"):
+        if purge:
+            _out(f"{_c('32', '✓')} OnlyWhen 已彻底卸载（本地数据与配置已全部清空）")
+        else:
+            _out(f"{_c('32', '✓')} OnlyWhen 已卸载（本地数据已保留于 {home / 'userdata'}）")
+    else:
+        _out(f"{_c('31', '✗')} 卸载失败")
     return 0 if res.get("ok") else 1
 
 
@@ -193,9 +288,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "start":
         return _cmd_start(args, cfg)
     if args.cmd == "stop":
-        return _cmd_stop(cfg)
+        return _cmd_stop(args, cfg)
     if args.cmd == "status":
-        return _cmd_status(cfg)
+        return _cmd_status(args, cfg)
     if args.cmd == "autostart":
         return _cmd_autostart(args, cfg)
     if args.cmd == "link":

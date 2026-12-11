@@ -61,3 +61,29 @@ def test_external_footprint_registry_and_zero_residue_uninstall(tmp_path: Path, 
     for group_paths in external_footprint_paths(ow_home, target_os="linux").values():
         for p in group_paths:
             assert not p.exists()
+
+
+def test_cli_human_and_json_output(tmp_path: Path, capsys) -> None:
+    import json
+
+    from onlywhen.cli import main as cli_main
+
+    assert cli_main(["--home", str(tmp_path), "status"]) == 0
+    human = capsys.readouterr().out
+    assert "OnlyWhen" in human
+    assert not human.lstrip().startswith("{")
+
+    assert cli_main(["--home", str(tmp_path), "--json", "status"]) == 0
+    raw = json.loads(capsys.readouterr().out)
+    assert raw["ok"] is True
+    assert raw["home"] == str(tmp_path.resolve())
+
+
+def test_windows_hidden_popen_never_uses_detached_process() -> None:
+    import subprocess
+
+    from onlywhen.lifecycle import _windows_hidden_popen_kwargs
+
+    kw = _windows_hidden_popen_kwargs()
+    detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+    assert (kw["creationflags"] & detached) == 0

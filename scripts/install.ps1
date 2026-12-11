@@ -24,12 +24,13 @@ $VenvDir      = Join-Path $HomeDir 'venv'
 $SrcDir       = Join-Path $HomeDir 'src'
 $LogFile      = Join-Path $HomeDir 'install.log'
 $Port         = 18790
+$PathModified = $false
 
 New-Item -ItemType Directory -Force -Path $HomeDir | Out-Null
-Set-Content -Path $LogFile -Value ("=== OnlyWhen Install Log $(Get-Date -Format o) ===`r`n") -Encoding UTF8
+[System.IO.File]::WriteAllText($LogFile, "=== OnlyWhen Install Log $(Get-Date -Format o) ===`r`n", [System.Text.UTF8Encoding]::new($false))
 
 # ---------------------------------------------------------------------------
-# Terminal UI helpers (zero-dependency Clack / npx skills add style)
+# Terminal UI helpers (zero-dependency Clack style via [Console]::Write)
 # ---------------------------------------------------------------------------
 $UseColor = $false
 try {
@@ -45,33 +46,57 @@ try {
     }
 } catch {}
 
-$ESC   = [char]27
-$C_RST = if ($UseColor) { "$ESC[0m" } else { '' }
-$C_BLD = if ($UseColor) { "$ESC[1m" } else { '' }
-$C_DIM = if ($UseColor) { "$ESC[2m" } else { '' }
-$C_GRN = if ($UseColor) { "$ESC[32m" } else { '' }
-$C_RED = if ($UseColor) { "$ESC[31m" } else { '' }
-$C_CYN = if ($UseColor) { "$ESC[36m" } else { '' }
-$CLR   = if ($UseColor) { "$ESC[2K" } else { '' }
+$ESC    = [char]27
+$C_RST  = if ($UseColor) { "$ESC[0m" } else { '' }
+$C_BLD  = if ($UseColor) { "$ESC[1m" } else { '' }
+$C_DIM  = if ($UseColor) { "$ESC[2m" } else { '' }
+$C_GRN  = if ($UseColor) { "$ESC[32m" } else { '' }
+$C_RED  = if ($UseColor) { "$ESC[31m" } else { '' }
+$C_CYN  = if ($UseColor) { "$ESC[36m" } else { '' }
+$CLR    = if ($UseColor) { "$ESC[2K" } else { '' }
+$FRAMES = @('⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏')
+
+function Out-Raw([string]$Text) {
+    try { [Console]::Write($Text) } catch { Write-Host -NoNewline $Text }
+}
+
+function Out-Line([string]$Text = '') {
+    Out-Raw ($Text + "`r`n")
+}
 
 function Write-Banner {
-    Write-Host ""
-    Write-Host "  ${C_BLD}${C_CYN}◆ OnlyWhen${C_RST} ${C_DIM}· 一键安装与跨设备连接${C_RST}"
-    Write-Host "  ${C_DIM}│${C_RST}"
+    Out-Line ""
+    Out-Line "  ${C_BLD}${C_CYN}◆ OnlyWhen${C_RST} ${C_DIM}· 一键安装与跨设备连接${C_RST}"
+    Out-Line "  ${C_DIM}│${C_RST}"
 }
 
 function Write-StepDone([string]$Label, [double]$Seconds, [string]$Detail = '') {
     $timeTxt = "{0:F1}s" -f $Seconds
     $extra   = if ($Detail) { " ${C_DIM}($Detail)${C_RST}" } else { '' }
-    Write-Host "`r${CLR}  ${C_GRN}✓${C_RST} ${Label}${extra}  ${C_DIM}${timeTxt}${C_RST}"
+    Out-Line "`r${CLR}  ${C_GRN}✓${C_RST} ${Label}${extra}  ${C_DIM}${timeTxt}${C_RST}"
 }
 
 function Write-StepFail([string]$Label, [string]$Reason) {
-    Write-Host "`r${CLR}  ${C_RED}✗${C_RST} ${Label}"
-    Write-Host "  ${C_DIM}│${C_RST}"
-    Write-Host "  ${C_RED}错误：${C_RST}${Reason}"
-    Write-Host "  ${C_DIM}详细日志已保存至：${LogFile}${C_RST}"
-    Write-Host ""
+    Out-Line "`r${CLR}  ${C_RED}✗${C_RST} ${Label}"
+    Out-Line "  ${C_DIM}│${C_RST}"
+    Out-Line "  ${C_RED}错误：${C_RST}${Reason}"
+    Out-Line "  ${C_DIM}详细日志已保存至：${LogFile}${C_RST}"
+    Out-Line ""
+}
+
+function Write-SpinnerFrame([int]$Tick, [string]$Label, [double]$Seconds, [string]$SubStatus = '') {
+    if (-not $UseColor) { return }
+    $ch = $FRAMES[$Tick % $FRAMES.Count]
+    $t  = "{0:F1}s" -f $Seconds
+    $sub = ''
+    if ($SubStatus) {
+        $clean = ($SubStatus -replace '[\r\n\t]+', ' ').Trim()
+        if ($clean.Length -gt 44) { $clean = $clean.Substring(0, 41) + '...' }
+        $sub = " ${C_DIM}($clean · $t)${C_RST}"
+    } else {
+        $sub = " ${C_DIM}($t)${C_RST}"
+    }
+    Out-Raw "`r${CLR}  ${C_CYN}${ch}${C_RST} ${Label}${sub}"
 }
 
 function Read-MenuChoice {
@@ -84,7 +109,7 @@ function Read-MenuChoice {
     if ($EnvOverride) {
         foreach ($it in $Items) {
             if (-not $it.Header -and $it.Value -eq $EnvOverride) {
-                Write-Host "  ${C_GRN}✓${C_RST} ${Title}：${C_DIM}$($it.Short)${C_RST}"
+                Out-Line "  ${C_GRN}✓${C_RST} ${Title}：${C_DIM}$($it.Short)${C_RST}"
                 return $it.Value
             }
         }
@@ -99,30 +124,28 @@ function Read-MenuChoice {
     }
     if (-not $IsInteractive -or -not $UseColor) {
         $chosen = $Items[$selectable[$pos]]
-        Write-Host "  ${C_GRN}✓${C_RST} ${Title}：${C_DIM}$($chosen.Short)${C_RST}"
+        Out-Line "  ${C_GRN}✓${C_RST} ${Title}：${C_DIM}$($chosen.Short)${C_RST}"
         return $chosen.Value
     }
 
     $totalLines = $Items.Count + 1
     $render = {
         param([int]$curIdx, [bool]$first)
-        if (-not $first) {
-            Write-Host -NoNewline "$ESC[${totalLines}A"
-        }
-        Write-Host "${CLR}  ${C_CYN}◇${C_RST} ${C_BLD}${Title}${C_RST} ${C_DIM}(↑↓ 移动，回车确认)${C_RST}"
+        if (-not $first) { Out-Raw "$ESC[${totalLines}A" }
+        Out-Line "`r${CLR}  ${C_CYN}◇${C_RST} ${C_BLD}${Title}${C_RST} ${C_DIM}(↑↓ 移动，回车确认)${C_RST}"
         for ($i = 0; $i -lt $Items.Count; $i++) {
             $it = $Items[$i]
             if ($it.Header) {
-                Write-Host "${CLR}  ${C_DIM}│  $($it.Label)${C_RST}"
+                Out-Line "`r${CLR}  ${C_DIM}│  $($it.Label)${C_RST}"
             } elseif ($i -eq $curIdx) {
-                Write-Host "${CLR}  ${C_DIM}│${C_RST}  ${C_CYN}● $($it.Label)${C_RST}"
+                Out-Line "`r${CLR}  ${C_DIM}│${C_RST}  ${C_CYN}● $($it.Label)${C_RST}"
             } else {
-                Write-Host "${CLR}  ${C_DIM}│${C_RST}  ${C_DIM}○ $($it.Label)${C_RST}"
+                Out-Line "`r${CLR}  ${C_DIM}│${C_RST}  ${C_DIM}○ $($it.Label)${C_RST}"
             }
         }
     }
 
-    Write-Host -NoNewline "$ESC[?25l"
+    Out-Raw "$ESC[?25l"
     try {
         & $render $selectable[$pos] $true
         while ($true) {
@@ -136,23 +159,19 @@ function Read-MenuChoice {
             } elseif ($key.Key -eq [ConsoleKey]::Enter) {
                 break
             } elseif ($key.Key -eq [ConsoleKey]::Escape) {
-                Write-Host -NoNewline "$ESC[?25h"
-                Write-Host ""
+                Out-Raw "$ESC[?25h`r`n"
                 exit 130
             }
         }
     } finally {
-        Write-Host -NoNewline "$ESC[?25h"
+        Out-Raw "$ESC[?25h"
     }
 
-    # Collapse menu into single confirmed line
-    Write-Host -NoNewline "$ESC[${totalLines}A"
-    for ($l = 0; $l -lt $totalLines; $l++) {
-        Write-Host "${CLR}"
-    }
-    Write-Host -NoNewline "$ESC[${totalLines}A"
+    Out-Raw "$ESC[${totalLines}A"
+    for ($l = 0; $l -lt $totalLines; $l++) { Out-Line "`r${CLR}" }
+    Out-Raw "$ESC[${totalLines}A"
     $chosen = $Items[$selectable[$pos]]
-    Write-Host "  ${C_GRN}✓${C_RST} ${Title}：${C_DIM}$($chosen.Short)${C_RST}"
+    Out-Line "`r${CLR}  ${C_GRN}✓${C_RST} ${Title}：${C_DIM}$($chosen.Short)${C_RST}"
     return $chosen.Value
 }
 
@@ -176,34 +195,87 @@ function Resolve-PypiIndex {
     return 'https://mirrors.aliyun.com/pypi/simple/'
 }
 
-function Invoke-Logged([string]$Exe, [string[]]$Arguments) {
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } | Out-File -FilePath $LogFile -Append -Encoding UTF8
-        return $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $prev
+function Format-ArgString([string[]]$Arguments) {
+    ($Arguments | ForEach-Object {
+        if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+    }) -join ' '
+}
+
+function Invoke-Logged {
+    param(
+        [string]$Exe,
+        [string[]]$Arguments,
+        [string]$SpinnerLabel = '',
+        [System.Diagnostics.Stopwatch]$Stopwatch = $null
+    )
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $Exe
+    $psi.Arguments = Format-ArgString $Arguments
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $psi.StandardErrorEncoding  = [System.Text.UTF8Encoding]::new($false)
+
+    $proc = [System.Diagnostics.Process]::new()
+    $proc.StartInfo = $psi
+    [void]$proc.Start()
+
+    $outTask = $proc.StandardOutput.ReadLineAsync()
+    $errTask = $proc.StandardError.ReadLineAsync()
+    $lastLine = ''
+    $tick = 0
+    $localSw = if ($Stopwatch) { $Stopwatch } else { [System.Diagnostics.Stopwatch]::StartNew() }
+
+    while (-not $proc.HasExited -or $outTask -ne $null -or $errTask -ne $null) {
+        if ($outTask -ne $null -and $outTask.IsCompleted) {
+            $ln = $outTask.Result
+            if ($null -eq $ln) { $outTask = $null }
+            else {
+                [System.IO.File]::AppendAllText($LogFile, $ln + "`r`n", [System.Text.UTF8Encoding]::new($false))
+                if ($ln.Trim().Length -gt 0) { $lastLine = $ln.Trim() }
+                $outTask = $proc.StandardOutput.ReadLineAsync()
+            }
+        }
+        if ($errTask -ne $null -and $errTask.IsCompleted) {
+            $ln = $errTask.Result
+            if ($null -eq $ln) { $errTask = $null }
+            else {
+                [System.IO.File]::AppendAllText($LogFile, $ln + "`r`n", [System.Text.UTF8Encoding]::new($false))
+                if ($ln.Trim().Length -gt 0) { $lastLine = $ln.Trim() }
+                $errTask = $proc.StandardError.ReadLineAsync()
+            }
+        }
+        if ($SpinnerLabel) {
+            Write-SpinnerFrame -Tick $tick -Label $SpinnerLabel -Seconds $localSw.Elapsed.TotalSeconds -SubStatus $lastLine
+            $tick++
+        }
+        Start-Sleep -Milliseconds 100
     }
+    $proc.WaitForExit()
+    $rc = $proc.ExitCode
+    $proc.Dispose()
+    return $rc
 }
 
 function Invoke-Step {
     param([string]$Label, [scriptblock]$Action)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     if ($UseColor) {
-        Write-Host -NoNewline "  ${C_CYN}⠋${C_RST} ${Label}..."
+        Write-SpinnerFrame -Tick 0 -Label $Label -Seconds 0
     } else {
-        Write-Host "  - ${Label}..."
+        Out-Line "  - ${Label}..."
     }
     try {
-        $result = & $Action
+        $result = & $Action $sw
         $sw.Stop()
         $detail = if ($result -is [string] -and $result.Length -gt 0 -and $result.Length -lt 64) { $result } else { '' }
         Write-StepDone -Label $Label -Seconds $sw.Elapsed.TotalSeconds -Detail $detail
         return $result
     } catch {
         $sw.Stop()
-        Add-Content -Path $LogFile -Value ("`r`n[ERROR][$Label] " + $_.Exception.Message + "`r`n" + $_.ScriptStackTrace) -Encoding UTF8
+        [System.IO.File]::AppendAllText($LogFile, "`r`n[ERROR][$Label] $($_.Exception.Message)`r`n$($_.ScriptStackTrace)`r`n", [System.Text.UTF8Encoding]::new($false))
         Write-StepFail -Label $Label -Reason $_.Exception.Message
         exit 1
     }
@@ -233,9 +305,9 @@ function Download-WithProgress([string]$Url, [string]$DestPath, [string]$Label) 
                     $pct = [math]::Min(100, [math]::Floor(($done * 100.0) / $total))
                     $filled = [math]::Floor($pct / 5)
                     $bar = ('█' * $filled) + ('░' * (20 - $filled))
-                    Write-Host -NoNewline "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_CYN}${bar}${C_RST} ${pct}% ${C_DIM}(${mb})${C_RST}"
+                    Out-Raw "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_CYN}${bar}${C_RST} ${pct}% ${C_DIM}(${mb})${C_RST}"
                 } else {
-                    Write-Host -NoNewline "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_DIM}${mb}${C_RST}"
+                    Out-Raw "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_DIM}${mb}${C_RST}"
                 }
             }
         }
@@ -257,18 +329,31 @@ function Add-ToUserPath([string]$Dir) {
     if ($parts -notcontains $Dir) {
         $next = ($parts + $Dir) -join ';'
         [Environment]::SetEnvironmentVariable('Path', $next, 'User')
+        $script:PathModified = $true
     }
     if (($env:Path -split ';') -notcontains $Dir) {
         $env:Path = "$Dir;$env:Path"
     }
 }
 
+function Broadcast-EnvChange {
+    try {
+        Add-Type -Namespace Win32 -Name NativeMethods -MemberDefinition @'
+[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+'@ -ErrorAction SilentlyContinue
+        $r = [UIntPtr]::Zero
+        [void][Win32.NativeMethods]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]$r)
+    } catch {}
+}
+
 # ---------------------------------------------------------------------------
-# Upfront 3-step interactive selection (Clack / npx skills add style)
+# Upfront 3-step interactive selection
 # ---------------------------------------------------------------------------
 Write-Banner
 
 $ArchInfo = Invoke-Step -Label '检测系统环境' -Action {
+    param($sw)
     $arch = $env:PROCESSOR_ARCHITECTURE
     if (-not $arch) { $arch = 'AMD64' }
     $osCaption = 'Windows'
@@ -282,13 +367,11 @@ $ArchInfo = Invoke-Step -Label '检测系统环境' -Action {
     "$osCaption · $arch"
 }
 
-# Question 1: Desktop App vs Core Service (default: Desktop App)
 $WantDesktopChoice = Read-MenuChoice -Title '安装方式' -DefaultIndex 0 -EnvOverride $(if ($env:ONLYWHEN_INSTALL_DESKTOP -eq '0') { 'core' } elseif ($env:ONLYWHEN_INSTALL_DESKTOP -eq '1') { 'desktop' } else { '' }) -Items @(
     @{ Header = $false; Value = 'desktop'; Label = '完整桌面客户端（含图形界面与后台服务）'; Short = '完整桌面客户端' },
     @{ Header = $false; Value = 'core';    Label = '仅安装后台服务（轻量 · 适合作为被远程连接的电脑）'; Short = '仅后台服务' }
 )
 
-# Scan already-installed CLI harnesses for grouped engine picker
 $EngineDefs = @(
     @{ Name = 'opencode'; Bin = 'opencode'; Plain = 'OpenCode';    UninstLabel = 'OpenCode 免费模型（推荐 · 免登录 / 免 API Key，即开即用）' },
     @{ Name = 'claude';   Bin = 'claude';   Plain = 'Claude Code'; UninstLabel = 'Claude Code（需要 Claude 账号）' },
@@ -327,19 +410,20 @@ $EngineMenu += @{ Header = $false; Value = 'skip'; Label = '暂不配置（稍�
 
 $SelectedEngine = Read-MenuChoice -Title '默认 AI 引擎' -DefaultIndex $DefaultEngineIdx -EnvOverride ($env:ONLYWHEN_ENGINE) -Items $EngineMenu
 
-# Question 3: Autostart
 $WantAutostartChoice = Read-MenuChoice -Title '开机自动启动' -DefaultIndex 0 -EnvOverride $(if ($env:ONLYWHEN_AUTOSTART -eq '0') { 'no' } elseif ($env:ONLYWHEN_AUTOSTART -eq '1') { 'yes' } else { '' }) -Items @(
     @{ Header = $false; Value = 'yes'; Label = '是，登录系统后自动后台运行（推荐）'; Short = '已开启' },
     @{ Header = $false; Value = 'no';  Label = '否，需要时手动运行 owhen start'; Short = '暂不开启' }
 )
 
-Write-Host "  ${C_DIM}│${C_RST}"
+Out-Line "  ${C_DIM}│${C_RST}"
 
 # ---------------------------------------------------------------------------
-# Step 1: Optional native Desktop Installer via latest.json
+# Step 1: Optional native Desktop Installer (fast-path: reuses bundled owhen-engine.exe!)
 # ---------------------------------------------------------------------------
 $InstalledDesktop = $false
 $DesktopExePath   = $null
+$OwhenExe         = $null
+
 if ($WantDesktopChoice -eq 'desktop') {
     try {
         $manifest = Invoke-RestMethod -Uri $ManifestUrl -Headers @{ 'User-Agent' = 'OnlyWhen-Installer/0.3' } -TimeoutSec 4 -ErrorAction Stop
@@ -348,14 +432,15 @@ if ($WantDesktopChoice -eq 'desktop') {
             $installerTmp = Join-Path $env:TEMP 'OnlyWhen-Setup.exe'
             Download-WithProgress -Url ([string]$winAsset.url) -DestPath $installerTmp -Label '下载 OnlyWhen 桌面端'
             Invoke-Step -Label '安装 OnlyWhen 桌面端' -Action {
+                param($sw)
                 if ($winAsset.sha256) {
                     $actual = (Get-FileHash -Path $installerTmp -Algorithm SHA256).Hash.ToLowerInvariant()
                     if ($actual -ne ([string]$winAsset.sha256).ToLowerInvariant()) {
                         throw "安装包校验失败 (SHA256 mismatch)"
                     }
                 }
-                $p = Start-Process -FilePath $installerTmp -ArgumentList '/S' -Wait -PassThru
-                if ($p.ExitCode -ne 0) { throw "安装程序返回退出码 $($p.ExitCode)" }
+                $rc = Invoke-Logged -Exe $installerTmp -Arguments @('/S') -SpinnerLabel '安装 OnlyWhen 桌面端' -Stopwatch $sw
+                if ($rc -ne 0) { throw "安装程序返回退出码 $rc" }
                 Remove-Item -Force $installerTmp -ErrorAction SilentlyContinue
                 foreach ($cand in @(
                     (Join-Path $env:LOCALAPPDATA 'Programs\OnlyWhen\OnlyWhen.exe'),
@@ -364,87 +449,105 @@ if ($WantDesktopChoice -eq 'desktop') {
                 )) {
                     if (Test-Path $cand) { $script:DesktopExePath = $cand; break }
                 }
-                $script:InstalledDesktop = $true
-                '桌面端已安装'
+                if ($script:DesktopExePath) {
+                    $script:InstalledDesktop = $true
+                    $bundledEngine = Join-Path (Split-Path $script:DesktopExePath -Parent) 'owhen-engine.exe'
+                    if (Test-Path $bundledEngine) {
+                        $binDir = Join-Path $HomeDir 'bin'
+                        New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+                        $shimCmd = Join-Path $binDir 'owhen.cmd'
+                        [System.IO.File]::WriteAllText($shimCmd, "@echo off`r`n`"$bundledEngine`" %*`r`n", [System.Text.UTF8Encoding]::new($false))
+                        Add-ToUserPath $binDir
+                        $script:OwhenExe = $bundledEngine
+                    }
+                }
+                '已内置引擎，跳过 Python 环境'
             } | Out-Null
         }
     } catch {
-        Add-Content -Path $LogFile -Value "[INFO] Desktop release unavailable or skipped ($($_.Exception.Message)); installing core CLI.`r`n" -Encoding UTF8
+        [System.IO.File]::AppendAllText($LogFile, "[INFO] Desktop release unavailable or skipped ($($_.Exception.Message)); falling back to uv runtime.`r`n", [System.Text.UTF8Encoding]::new($false))
     }
 }
 
 # ---------------------------------------------------------------------------
-# Step 2: Install OnlyWhen CLI & Core Runtime via uv (zero-restart Python 3.12)
+# Step 2: Core Runtime via uv (ONLY when Desktop bundled engine is not installed)
 # ---------------------------------------------------------------------------
-$UvExe = Invoke-Step -Label '准备运行环境 (uv)' -Action {
-    $found = Get-Command uv -ErrorAction SilentlyContinue
-    if ($found) { return $found.Source }
-    $uvLocal = Join-Path $HOME '.local\bin\uv.exe'
-    if (-not (Test-Path $uvLocal)) {
-        $uvScript = (Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 20).TrimStart([char]0xFEFF)
-        $uvTmpPs1 = Join-Path $env:TEMP 'onlywhen-install-uv.ps1'
-        [System.IO.File]::WriteAllText($uvTmpPs1, $uvScript, [System.Text.UTF8Encoding]::new($false))
-        try {
-            $uvExit = Invoke-Logged 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uvTmpPs1)
-        } finally {
-            Remove-Item -Force $uvTmpPs1 -ErrorAction SilentlyContinue
+if (-not $OwhenExe) {
+    $UvExe = Invoke-Step -Label '准备运行环境 (uv)' -Action {
+        param($sw)
+        $found = Get-Command uv -ErrorAction SilentlyContinue
+        if ($found) { return $found.Source }
+        $uvLocal = Join-Path $HOME '.local\bin\uv.exe'
+        if (-not (Test-Path $uvLocal)) {
+            $uvScript = (Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 20).TrimStart([char]0xFEFF)
+            $uvTmpPs1 = Join-Path $env:TEMP 'onlywhen-install-uv.ps1'
+            [System.IO.File]::WriteAllText($uvTmpPs1, $uvScript, [System.Text.UTF8Encoding]::new($false))
+            try {
+                $uvExit = Invoke-Logged -Exe 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uvTmpPs1) -SpinnerLabel '准备运行环境 (uv)' -Stopwatch $sw
+            } finally {
+                Remove-Item -Force $uvTmpPs1 -ErrorAction SilentlyContinue
+            }
+            if ($uvExit -ne 0) { throw "uv 安装失败 (退出码 $uvExit)，详见 $LogFile" }
         }
-        if ($uvExit -ne 0) { throw "uv 安装失败 (退出码 $uvExit)，详见 $LogFile" }
+        Add-ToUserPath (Join-Path $HOME '.local\bin')
+        Add-ToUserPath (Join-Path $HOME '.cargo\bin')
+        $found2 = Get-Command uv -ErrorAction SilentlyContinue
+        if ($found2) { return $found2.Source }
+        if (Test-Path $uvLocal) { return $uvLocal }
+        throw '未能自动安装 uv，请检查网络连接'
     }
-    Add-ToUserPath (Join-Path $HOME '.local\bin')
-    Add-ToUserPath (Join-Path $HOME '.cargo\bin')
-    $found2 = Get-Command uv -ErrorAction SilentlyContinue
-    if ($found2) { return $found2.Source }
-    if (Test-Path $uvLocal) { return $uvLocal }
-    throw '未能自动安装 uv，请检查网络连接'
+
+    Invoke-Step -Label '安装 Python 3.12 与 OnlyWhen 核心服务' -Action {
+        param($sw)
+        if (-not (Test-Path (Join-Path $VenvDir 'Scripts\python.exe'))) {
+            $rc = Invoke-Logged -Exe $UvExe -Arguments @('venv', '--python', '3.12', $VenvDir) -SpinnerLabel '安装 Python 3.12 与 OnlyWhen 核心服务' -Stopwatch $sw
+            if ($rc -ne 0) { throw '创建 Python 3.12 虚拟环境失败，详见日志' }
+        }
+        $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
+        $pypiIdx = Resolve-PypiIndex
+        [System.IO.File]::AppendAllText($LogFile, "[INFO] Using PyPI index: $pypiIdx`r`n", [System.Text.UTF8Encoding]::new($false))
+        $zipPath = Join-Path $env:TEMP 'onlywhen-main.zip'
+        $downloaded = $false
+        foreach ($zUrl in $RepoZipUrls) {
+            try {
+                Invoke-WebRequest -Uri $zUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+                $downloaded = $true
+                break
+            } catch {
+                [System.IO.File]::AppendAllText($LogFile, "[WARN] Failed to fetch ${zUrl}: $($_.Exception.Message)`r`n", [System.Text.UTF8Encoding]::new($false))
+            }
+        }
+        if (-not $downloaded) { throw '下载 OnlyWhen 源码包失败，请检查网络连接' }
+        Remove-Item -Recurse -Force $SrcDir -ErrorAction SilentlyContinue
+        $extractTmp = Join-Path $env:TEMP 'onlywhen-extract'
+        Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
+        Expand-Archive -Path $zipPath -DestinationPath $extractTmp -Force
+        $inner = Get-ChildItem -Path $extractTmp -Directory | Select-Object -First 1
+        Move-Item -Path $inner.FullName -Destination $SrcDir
+        Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
+        Get-Process -Name 'owhen' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 300
+        $rc = Invoke-Logged -Exe $UvExe -Arguments @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir) -SpinnerLabel '安装 Python 3.12 与 OnlyWhen 核心服务' -Stopwatch $sw
+        if ($rc -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
+        Add-ToUserPath (Join-Path $VenvDir 'Scripts')
+        'Python 3.12'
+    } | Out-Null
+
+    $OwhenExe = Join-Path $VenvDir 'Scripts\owhen.exe'
+    if (-not (Test-Path $OwhenExe)) {
+        throw "未找到 owhen.exe：$OwhenExe"
+    }
 }
 
-Invoke-Step -Label '安装 Python 3.12 与 OnlyWhen 核心服务' -Action {
-    if (-not (Test-Path (Join-Path $VenvDir 'Scripts\python.exe'))) {
-        $rc = Invoke-Logged $UvExe @('venv', '--python', '3.12', $VenvDir)
-        if ($rc -ne 0) { throw '创建 Python 3.12 虚拟环境失败，详见日志' }
-    }
-    $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
-    $pypiIdx = Resolve-PypiIndex
-    Add-Content -Path $LogFile -Value "[INFO] Using PyPI index: $pypiIdx" -Encoding UTF8
-    $zipPath = Join-Path $env:TEMP 'onlywhen-main.zip'
-    $downloaded = $false
-    foreach ($zUrl in $RepoZipUrls) {
-        try {
-            Invoke-WebRequest -Uri $zUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
-            $downloaded = $true
-            break
-        } catch {
-            Add-Content -Path $LogFile -Value "[WARN] Failed to fetch ${zUrl}: $($_.Exception.Message)" -Encoding UTF8
-        }
-    }
-    if (-not $downloaded) { throw '下载 OnlyWhen 源码包失败，请检查网络连接' }
-    Remove-Item -Recurse -Force $SrcDir -ErrorAction SilentlyContinue
-    $extractTmp = Join-Path $env:TEMP 'onlywhen-extract'
-    Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
-    Expand-Archive -Path $zipPath -DestinationPath $extractTmp -Force
-    $inner = Get-ChildItem -Path $extractTmp -Directory | Select-Object -First 1
-    Move-Item -Path $inner.FullName -Destination $SrcDir
-    Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
-    Get-Process -Name 'owhen' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 300
-    $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir)
-    if ($rc -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
-    Add-ToUserPath (Join-Path $VenvDir 'Scripts')
-    'Python 3.12'
-} | Out-Null
-
-$OwhenExe = Join-Path $VenvDir 'Scripts\owhen.exe'
-if (-not (Test-Path $OwhenExe)) {
-    throw "未找到 owhen.exe：$OwhenExe"
-}
+if ($PathModified) { Broadcast-EnvChange }
 
 # ---------------------------------------------------------------------------
 # Step 3: Start service & optionally enable autostart via single source (owhen)
 # ---------------------------------------------------------------------------
 Invoke-Step -Label '启动后台服务' -Action {
-    $rc = Invoke-Logged $OwhenExe @('--home', $HomeDir, 'start')
+    param($sw)
+    $rc = Invoke-Logged -Exe $OwhenExe -Arguments @('--home', $HomeDir, 'start') -SpinnerLabel '启动后台服务' -Stopwatch $sw
     if ($rc -ne 0) { throw "本地服务启动失败，详见 $LogFile" }
     if ($InstalledDesktop -and $DesktopExePath) {
         Start-Process -FilePath $DesktopExePath
@@ -454,14 +557,15 @@ Invoke-Step -Label '启动后台服务' -Action {
 
 if ($WantAutostartChoice -eq 'yes') {
     Invoke-Step -Label '配置登录开机自启' -Action {
-        $rc = Invoke-Logged $OwhenExe @('--home', $HomeDir, 'autostart', 'on')
+        param($sw)
+        $rc = Invoke-Logged -Exe $OwhenExe -Arguments @('--home', $HomeDir, 'autostart', 'on') -SpinnerLabel '配置登录开机自启' -Stopwatch $sw
         if ($rc -ne 0) { throw '注册开机自启失败，详见日志' }
         '已开启'
     } | Out-Null
 }
 
 # ---------------------------------------------------------------------------
-# Step 4: Configure / auto-install selected default AI engine
+# Step 4: Configure / auto-install selected default AI engine (with live spinner!)
 # ---------------------------------------------------------------------------
 if ($SelectedEngine -and $SelectedEngine -ne 'skip') {
     $needsInstall = $true
@@ -470,14 +574,28 @@ if ($SelectedEngine -and $SelectedEngine -ne 'skip') {
     }
     if ($needsInstall) {
         Invoke-Step -Label "安装并启用默认引擎 ($SelectedEngine)" -Action {
+            param($sw)
             $body = @{ name = $SelectedEngine } | ConvertTo-Json -Compress
             $st = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/harnesses/install" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 20
             if ($st.status -eq 'running') {
-                for ($i = 0; $i -lt 150; $i++) {
-                    Start-Sleep -Seconds 2
-                    $cur = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/harnesses/upgrade/status?name=$SelectedEngine" -TimeoutSec 10
-                    if ($cur.status -eq 'done') { break }
-                    if ($cur.status -eq 'error') { throw ($cur.message) }
+                $curMsg = if ($st.message) { [string]$st.message } else { '准备运行环境...' }
+                $tick = 0
+                $lastPoll = 0
+                while ($sw.Elapsed.TotalSeconds -lt 300) {
+                    Write-SpinnerFrame -Tick $tick -Label "安装并启用默认引擎 ($SelectedEngine)" -Seconds $sw.Elapsed.TotalSeconds -SubStatus $curMsg
+                    $tick++
+                    if (($sw.ElapsedMilliseconds - $lastPoll) -ge 1500) {
+                        $lastPoll = $sw.ElapsedMilliseconds
+                        try {
+                            $cur = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/harnesses/upgrade/status?name=$SelectedEngine" -TimeoutSec 8
+                            if ($cur.message) { $curMsg = [string]$cur.message }
+                            if ($cur.status -eq 'done') { break }
+                            if ($cur.status -eq 'error') { throw ($cur.message) }
+                        } catch {
+                            if ($_.Exception.Message -and $_.Exception.Message -notmatch 'timed out') { throw }
+                        }
+                    }
+                    Start-Sleep -Milliseconds 100
                 }
             }
             $useBody = @{ provider = $SelectedEngine } | ConvertTo-Json -Compress
@@ -486,6 +604,7 @@ if ($SelectedEngine -and $SelectedEngine -ne 'skip') {
         } | Out-Null
     } else {
         Invoke-Step -Label "启用本机默认引擎 ($SelectedEngine)" -Action {
+            param($sw)
             $useBody = @{ provider = $SelectedEngine } | ConvertTo-Json -Compress
             Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/harnesses/use" -Method Post -ContentType 'application/json' -Body $useBody -TimeoutSec 10 | Out-Null
             '已启用'
@@ -497,6 +616,7 @@ if ($SelectedEngine -and $SelectedEngine -ne 'skip') {
 # Step 5: Generate E2EE link code & copy to clipboard
 # ---------------------------------------------------------------------------
 $LinkUri = Invoke-Step -Label '生成端到端加密连接码' -Action {
+    param($sw)
     $payload = @{ relay_url = $RelayUrl } | ConvertTo-Json -Compress
     $resp = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/link/init" -Method Post -ContentType 'application/json' -Body $payload -TimeoutSec 10
     if (-not $resp.ok -or -not $resp.link_uri) {
@@ -507,33 +627,37 @@ $LinkUri = Invoke-Step -Label '生成端到端加密连接码' -Action {
 }
 
 # ---------------------------------------------------------------------------
-# Completion Card
+# Restrained Completion Card (Claude Code / Bun style)
 # ---------------------------------------------------------------------------
-$WebUrl = "http://127.0.0.1:$Port"
-Write-Host "  ${C_DIM}│${C_RST}"
-Write-Host "  ${C_GRN}╭──────────────────────────────────────────────────────────────────╮${C_RST}"
-Write-Host "  ${C_GRN}│${C_RST}  ${C_BLD}${C_GRN}✓ 安装完成！连接码已自动复制到剪贴板${C_RST}                            ${C_GRN}│${C_RST}"
-Write-Host "  ${C_GRN}│${C_RST}                                                                  ${C_GRN}│${C_RST}"
-Write-Host "  ${C_GRN}│${C_RST}  ${C_DIM}在另一台电脑打开 OnlyWhen →「+ 连接新设备」直接粘贴下方连接码：${C_RST}   ${C_GRN}│${C_RST}"
-Write-Host "  ${C_GRN}╰──────────────────────────────────────────────────────────────────╯${C_RST}"
-Write-Host ""
-Write-Host "  ${C_BLD}${C_CYN}${LinkUri}${C_RST}"
-Write-Host ""
-if ($WantAutostartChoice -eq 'yes') {
-    Write-Host "  ${C_DIM}本机控制台：${WebUrl}   ·   已开启开机自启${C_RST}"
-} else {
-    Write-Host "  ${C_DIM}本机控制台：${WebUrl}   ·   未开启开机自启${C_RST}"
-    Write-Host "  ${C_DIM}手动启动：owhen start   ·   后续开启自启：owhen autostart on${C_RST}"
-}
-Write-Host "  ${C_DIM}常用命令：owhen status | owhen stop | owhen link | owhen uninstall${C_RST}"
-Write-Host ""
-
-# If launched standalone from Win+R (parent is explorer.exe), pause before closing
+$parentName = ''
 try {
     $selfProc = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop
     $parentProc = Get-CimInstance Win32_Process -Filter "ProcessId=$($selfProc.ParentProcessId)" -ErrorAction Stop
-    if ($parentProc.Name -ieq 'explorer.exe') {
-        Write-Host "  ${C_DIM}按回车键关闭此窗口...${C_RST}"
-        [void](Read-Host)
-    }
+    $parentName = [string]$parentProc.Name
 } catch {}
+
+Out-Line "  ${C_DIM}│${C_RST}"
+Out-Line "  ${C_GRN}╭──────────────────────────────────────────────────────────────────╮${C_RST}"
+Out-Line "  ${C_GRN}│${C_RST}  ${C_BLD}${C_GRN}✓ OnlyWhen 安装完成，连接码已复制到剪贴板${C_RST}                       ${C_GRN}│${C_RST}"
+Out-Line "  ${C_GRN}╰──────────────────────────────────────────────────────────────────╯${C_RST}"
+Out-Line ""
+Out-Line "  ${C_BLD}${C_CYN}${LinkUri}${C_RST}"
+Out-Line ""
+Out-Line "  ${C_BLD}下一步：${C_RST}在另一台电脑打开 OnlyWhen →「+ 连接新设备」粘贴上方连接码"
+Out-Line ""
+if ($WantAutostartChoice -eq 'yes') {
+    Out-Line "  ${C_DIM}已配置开机自动运行 · 随时可运行 owhen --help 查看管理命令${C_RST}"
+} else {
+    Out-Line "  ${C_DIM}之后需要手动启动或开启自启：${C_RST}"
+    Out-Line "    ${C_CYN}owhen start${C_RST}            ${C_DIM}启动后台服务${C_RST}"
+    Out-Line "    ${C_CYN}owhen autostart on${C_RST}     ${C_DIM}开启开机自动启动${C_RST}"
+}
+if ($PathModified -and $parentName -ieq 'cmd.exe') {
+    Out-Line "  ${C_DIM}提示：如当前窗口无法识别 owhen，重新打开终端即可${C_RST}"
+}
+Out-Line ""
+
+if ($parentName -ieq 'explorer.exe') {
+    Out-Line "  ${C_DIM}按回车键关闭此窗口...${C_RST}"
+    [void](Read-Host)
+}

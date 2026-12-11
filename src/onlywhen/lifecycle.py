@@ -301,6 +301,19 @@ def set_autostart(
     return {"ok": True, "autostart": True, "os": os_kind, "path": str(unit)}
 
 
+def _windows_hidden_popen_kwargs() -> dict[str, Any]:
+    """Return Popen kwargs that launch a Windows background process with zero console window."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    kwargs: dict[str, Any] = {"creationflags": flags}
+    si_cls = getattr(subprocess, "STARTUPINFO", None)
+    if si_cls is not None:
+        si = si_cls()
+        si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+        si.wShowWindow = 0  # SW_HIDE
+        kwargs["startupinfo"] = si
+    return kwargs
+
+
 def start_background_server(
     home: Path,
     *,
@@ -324,8 +337,7 @@ def start_background_server(
     try:
         kwargs: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": log_fh, "stderr": log_fh, "cwd": str(home)}
         if detect_platform() == "windows":
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-            kwargs["creationflags"] = flags
+            kwargs.update(_windows_hidden_popen_kwargs())
         else:
             kwargs["start_new_session"] = True
         proc = subprocess.Popen(cmd, **kwargs)
@@ -443,6 +455,7 @@ def uninstall_onlywhen(
             shim.unlink(missing_ok=True)
             removed.append(str(shim))
     if os_kind == "windows":
+        _remove_windows_user_path_entry(home / "bin")
         _remove_windows_user_path_entry(home / "venv" / "Scripts")
 
     # 4. Remove internal directories inside <home>
@@ -472,17 +485,17 @@ def uninstall_onlywhen(
                     ),
                 ],
                 cwd=tempfile.gettempdir(),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                **_windows_hidden_popen_kwargs(),
             )
             deferred_self_cleanup = True
         elif home.exists():
             shutil.rmtree(home, ignore_errors=True)
         removed.append(str(home))
     else:
-        for sub_name in ("venv", "src", "tools", "logs", "server.log", "install.log", "runtime.json", "start-onlywhen.vbs"):
+        for sub_name in ("bin", "venv", "src", "tools", "logs", "server.log", "install.log", "runtime.json", "start-onlywhen.vbs"):
             target = home / sub_name
             if not target.exists():
                 continue
@@ -496,10 +509,10 @@ def uninstall_onlywhen(
                         f"Start-Sleep -Seconds 2; Remove-Item -LiteralPath '{safe_target}' -Recurse -Force -ErrorAction SilentlyContinue",
                     ],
                     cwd=tempfile.gettempdir(),
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    **_windows_hidden_popen_kwargs(),
                 )
                 deferred_self_cleanup = True
             elif target.is_dir():
