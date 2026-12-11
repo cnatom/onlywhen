@@ -1,0 +1,600 @@
+#!/usr/bin/env python3
+"""Single-repo Git worktree lifecycle manager for OnlyWhen.
+
+Provides deterministic, safe worktree operations for parallel AI/human development:
+  - status : report whether current directory is the main or a linked worktree
+  - list   : list all worktrees with branch, HEAD, dirty state, and layout status
+  - doctor : audit worktrees for broken metadata, non-standard layout, dirty/detached state
+  - new    : create a sibling worktree (<repo>.wt-<slug>) on a validated branch
+  - merge  : rebase onto target, fast-forward target locally, verify ancestry, remove worktree
+  - remove : safely remove a clean merged or explicitly discarded linked worktree
+
+Never runs automatic commit, stash, reset, fetch, pull, or push.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+BRANCH_PATTERN = re.compile(
+    r"^(feat|fix|chore|docs|test|refactor)/[a-z0-9]+(?:-[a-z0-9]+)*$"
+)
+IN_PROGRESS_MARKERS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "rebase-merge",
+    "rebase-apply",
+)
+
+
+class WorktreeError(RuntimeError):
+    """Raised when a worktree precondition or git operation fails."""
+
+
+@dataclass(frozen=True)
+class WorktreeInfo:
+    path: Path
+    head: str
+    branch: str | None
+    is_main: bool
+    is_detached: bool
+    is_prunable: bool
+    exists: bool
+    is_dirty: bool
+    in_progress_ops: tuple[str, ...]
+    standard_layout: bool
+
+
+def run_git(
+    args: list[str],
+    *,
+    cwd: Path,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+    )
+    if check and proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        raise WorktreeError(f"git {' '.join(args)} failed: {detail}")
+    return proc
+
+
+def resolve_repo_context(start_dir: Path) -> tuple[Path, Path, bool]:
+    """Return (main_root, current_root, is_linked)."""
+    proc = run_git(["rev-parse", "--show-toplevel"], cwd=start_dir)
+    current_root = Path(proc.stdout.strip()).resolve()
+
+    git_dir_raw = run_git(["rev-parse", "--git-dir"], cwd=current_root).stdout.strip()
+    common_dir_raw = run_git(["rev-parse", "--git-common-dir"], cwd=current_root).stdout.strip()
+
+    git_dir = (current_root / git_dir_raw).resolve()
+    common_dir = (current_root / common_dir_raw).resolve()
+    is_linked = git_dir != common_dir
+
+    worktrees = parse_worktree_porcelain(current_root)
+    if not worktrees:
+        raise WorktreeError("Unable to discover worktrees from git.")
+    main_root = worktrees[0]["path"]
+    return main_root, current_root, is_linked
+
+
+def parse_worktree_porcelain(repo_dir: Path) -> list[dict[str, object]]:
+    proc = run_git(["worktree", "list", "--porcelain"], cwd=repo_dir)
+    entries: list[dict[str, object]] = []
+    current: dict[str, object] = {}
+
+    for line in proc.stdout.splitlines():
+        if not line.strip():
+            if current:
+                entries.append(current)
+                current = {}
+            continue
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            current["path"] = Path(value).resolve()
+        elif key == "HEAD":
+            current["head"] = value
+        elif key == "branch":
+            prefix = "refs/heads/"
+            current["branch"] = value[len(prefix) :] if value.startswith(prefix) else value
+            current["detached"] = False
+        elif key == "detached":
+            current["branch"] = None
+            current["detached"] = True
+        elif key == "prunable":
+            current["prunable"] = True
+
+    if current:
+        entries.append(current)
+    return entries
+
+
+def detect_in_progress_ops(wt_path: Path) -> tuple[str, ...]:
+    if not wt_path.exists():
+        return ()
+    proc = run_git(["rev-parse", "--git-dir"], cwd=wt_path, check=False)
+    if proc.returncode != 0:
+        return ()
+    git_dir = (wt_path / proc.stdout.strip()).resolve()
+    found = [marker for marker in IN_PROGRESS_MARKERS if (git_dir / marker).exists()]
+    return tuple(found)
+
+
+def is_worktree_dirty(wt_path: Path) -> bool:
+    if not wt_path.exists():
+        return False
+    proc = run_git(["status", "--porcelain=v1"], cwd=wt_path, check=False)
+    if proc.returncode != 0:
+        return False
+    return bool(proc.stdout.strip())
+
+
+def is_standard_layout(wt_path: Path, main_root: Path, is_main: bool) -> bool:
+    if is_main:
+        return True
+    expected_prefix = f"{main_root.name}.wt-"
+    return wt_path.parent == main_root.parent and wt_path.name.startswith(expected_prefix)
+
+
+def list_worktrees(repo_dir: Path) -> list[WorktreeInfo]:
+    raw_entries = parse_worktree_porcelain(repo_dir)
+    if not raw_entries:
+        return []
+    main_root = raw_entries[0]["path"]
+    assert isinstance(main_root, Path)
+
+    result: list[WorktreeInfo] = []
+    for idx, entry in enumerate(raw_entries):
+        wt_path = entry["path"]
+        assert isinstance(wt_path, Path)
+        is_main = idx == 0
+        exists = wt_path.exists()
+        branch = entry.get("branch")
+        head = str(entry.get("head", ""))
+        result.append(
+            WorktreeInfo(
+                path=wt_path,
+                head=head,
+                branch=str(branch) if branch is not None else None,
+                is_main=is_main,
+                is_detached=bool(entry.get("detached", False)),
+                is_prunable=bool(entry.get("prunable", False)),
+                exists=exists,
+                is_dirty=is_worktree_dirty(wt_path) if exists else False,
+                in_progress_ops=detect_in_progress_ops(wt_path) if exists else (),
+                standard_layout=is_standard_layout(wt_path, main_root, is_main),
+            )
+        )
+    return result
+
+
+def validate_branch_name(branch: str) -> str:
+    if not BRANCH_PATTERN.match(branch):
+        raise WorktreeError(
+            f"Invalid branch name '{branch}'. "
+            "Must match ^(feat|fix|chore|docs|test|refactor)/<kebab-case-slug>$."
+        )
+    return branch.split("/", 1)[1]
+
+
+def ensure_clean_worktree(info: WorktreeInfo, label: str) -> None:
+    if not info.exists:
+        raise WorktreeError(f"{label} worktree path does not exist: {info.path}")
+    if info.in_progress_ops:
+        ops = ", ".join(info.in_progress_ops)
+        raise WorktreeError(
+            f"{label} worktree has in-progress git operation(s) ({ops}): {info.path}"
+        )
+    if info.is_dirty:
+        raise WorktreeError(
+            f"{label} worktree is dirty (uncommitted or untracked changes): {info.path}. "
+            "Commit or clean changes manually before proceeding."
+        )
+
+
+def resolve_target_worktree_arg(raw_path: str, worktrees: list[WorktreeInfo]) -> WorktreeInfo:
+    candidate = Path(raw_path).expanduser().resolve()
+    for info in worktrees:
+        if info.path == candidate:
+            if info.is_main:
+                raise WorktreeError(f"Refusing to operate on main worktree: {info.path}")
+            return info
+    raise WorktreeError(f"Path is not a registered linked worktree: {candidate}")
+
+
+def branch_exists(repo_dir: Path, branch: str) -> bool:
+    proc = run_git(["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"], cwd=repo_dir, check=False)
+    return proc.returncode == 0
+
+
+def commit_exists(repo_dir: Path, ref: str) -> bool:
+    proc = run_git(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd=repo_dir, check=False)
+    return proc.returncode == 0
+
+
+def is_ancestor(repo_dir: Path, ancestor_ref: str, descendant_ref: str) -> bool:
+    proc = run_git(
+        ["merge-base", "--is-ancestor", ancestor_ref, descendant_ref],
+        cwd=repo_dir,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def bootstrap_worktree(wt_path: Path) -> str:
+    if not (wt_path / "pyproject.toml").exists():
+        return "skipped (no pyproject.toml)"
+    uv_bin = shutil.which("uv")
+    if not uv_bin:
+        return "skipped (uv not found on PATH)"
+
+    cmd = [uv_bin, "sync"]
+    if (wt_path / "uv.lock").exists():
+        cmd.append("--frozen")
+
+    proc = subprocess.run(cmd, cwd=str(wt_path), capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        print(f"WARNING: bootstrap `{' '.join(cmd)}` failed: {detail}", file=sys.stderr)
+        return "failed (run `uv sync` manually in worktree)"
+    return "ok (`uv sync`)"
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    cwd = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    main_root, current_root, is_linked = resolve_repo_context(cwd)
+    worktrees = list_worktrees(main_root)
+    current_info = next((wt for wt in worktrees if wt.path == current_root), None)
+    if current_info is None:
+        raise WorktreeError(f"Current directory is not registered as a worktree: {current_root}")
+
+    payload = {
+        "is_linked": is_linked,
+        "main_root": str(main_root),
+        "current_root": str(current_root),
+        "branch": current_info.branch,
+        "head": current_info.head[:8],
+        "is_detached": current_info.is_detached,
+        "is_dirty": current_info.is_dirty,
+        "in_progress_ops": list(current_info.in_progress_ops),
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        role = "linked worktree" if is_linked else "main worktree"
+        branch_display = current_info.branch or "DETACHED"
+        state = "dirty" if current_info.is_dirty else "clean"
+        print(f"role:      {role}")
+        print(f"current:   {current_root}")
+        print(f"main:      {main_root}")
+        print(f"branch:    {branch_display} ({current_info.head[:8]})")
+        print(f"state:     {state}")
+        if current_info.in_progress_ops:
+            print(f"git_ops:   {', '.join(current_info.in_progress_ops)}")
+    return 0
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    cwd = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    main_root, _, _ = resolve_repo_context(cwd)
+    worktrees = list_worktrees(main_root)
+
+    if args.json:
+        serialized = []
+        for wt in worktrees:
+            row = asdict(wt)
+            row["path"] = str(wt.path)
+            serialized.append(row)
+        print(json.dumps(serialized, indent=2))
+        return 0
+
+    for wt in worktrees:
+        role = "main  " if wt.is_main else "linked"
+        branch = wt.branch or "DETACHED"
+        flags: list[str] = []
+        if not wt.exists:
+            flags.append("MISSING")
+        else:
+            flags.append("dirty" if wt.is_dirty else "clean")
+        if wt.in_progress_ops:
+            flags.append(f"ops={','.join(wt.in_progress_ops)}")
+        if wt.is_prunable:
+            flags.append("prunable")
+        if not wt.standard_layout:
+            flags.append("non-standard-layout")
+        print(f"[{role}] {wt.path}  {branch} ({wt.head[:8]})  [{', '.join(flags)}]")
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    cwd = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    main_root, _, _ = resolve_repo_context(cwd)
+    worktrees = list_worktrees(main_root)
+
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    for wt in worktrees:
+        if not wt.exists or wt.is_prunable:
+            errors.append(f"Broken or missing worktree metadata: {wt.path}")
+            continue
+        if not wt.standard_layout:
+            warnings.append(
+                f"Non-standard layout (expected sibling {main_root.name}.wt-<slug>): {wt.path}"
+            )
+        if wt.is_detached:
+            warnings.append(f"Detached HEAD: {wt.path} ({wt.head[:8]})")
+        if wt.in_progress_ops:
+            warnings.append(
+                f"In-progress git operation ({', '.join(wt.in_progress_ops)}): {wt.path}"
+            )
+        if wt.is_dirty:
+            warnings.append(f"Dirty working tree: {wt.path}")
+
+    for msg in errors:
+        print(f"ERROR: {msg}")
+    for msg in warnings:
+        print(f"WARN:  {msg}")
+
+    if not errors and not warnings:
+        print(f"OK: {len(worktrees)} worktree(s) healthy.")
+    else:
+        print(f"Summary: {len(errors)} error(s), {len(warnings)} warning(s).")
+    return 1 if errors else 0
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    cwd = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    main_root, _, _ = resolve_repo_context(cwd)
+    worktrees = list_worktrees(main_root)
+    main_info = worktrees[0]
+
+    slug = validate_branch_name(args.branch)
+    ensure_clean_worktree(main_info, "Main")
+
+    base_ref = args.base
+    if not base_ref:
+        if main_info.is_detached or not main_info.branch:
+            raise WorktreeError(
+                "Main worktree is in detached HEAD state; pass --base explicitly."
+            )
+        base_ref = main_info.branch
+
+    if not commit_exists(main_root, base_ref):
+        raise WorktreeError(f"Base ref does not resolve to a commit: {base_ref}")
+
+    if branch_exists(main_root, args.branch):
+        raise WorktreeError(f"Branch already exists: {args.branch}")
+
+    target_path = (main_root.parent / f"{main_root.name}.wt-{slug}").resolve()
+    if target_path.exists():
+        raise WorktreeError(f"Target worktree directory already exists: {target_path}")
+
+    run_git(
+        ["worktree", "add", "-b", args.branch, str(target_path), base_ref],
+        cwd=main_root,
+    )
+
+    bootstrap_status = "skipped (--no-bootstrap)"
+    if not args.no_bootstrap:
+        bootstrap_status = bootstrap_worktree(target_path)
+
+    print("Created worktree:")
+    print(f"  branch:    {args.branch}")
+    print(f"  base:      {base_ref}")
+    print(f"  path:      {target_path}")
+    print(f"  bootstrap: {bootstrap_status}")
+    print(
+        "  runtime:   use an isolated --home and non-18790 port inside this worktree; "
+        "do not touch ~/.onlywhen or restart OnlyWhen.app until merged to main."
+    )
+    return 0
+
+
+def cmd_merge(args: argparse.Namespace) -> int:
+    cwd = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    main_root, _, _ = resolve_repo_context(cwd)
+    worktrees = list_worktrees(main_root)
+
+    source_info = resolve_target_worktree_arg(args.worktree, worktrees)
+    ensure_clean_worktree(source_info, "Source")
+    if source_info.is_detached or not source_info.branch:
+        raise WorktreeError(
+            f"Source worktree is detached HEAD; attach it to a branch before merging: {source_info.path}"
+        )
+
+    target_branch = args.target
+    if not branch_exists(main_root, target_branch):
+        raise WorktreeError(f"Target branch does not exist: {target_branch}")
+
+    target_info = next((wt for wt in worktrees if wt.branch == target_branch), None)
+    if target_info is None:
+        raise WorktreeError(
+            f"Target branch '{target_branch}' is not checked out in any worktree."
+        )
+    if target_info.path == source_info.path:
+        raise WorktreeError("Source and target worktree cannot be the same.")
+    ensure_clean_worktree(target_info, f"Target ({target_branch})")
+
+    rebase_proc = run_git(["rebase", target_branch], cwd=source_info.path, check=False)
+    if rebase_proc.returncode != 0:
+        run_git(["rebase", "--abort"], cwd=source_info.path, check=False)
+        detail = rebase_proc.stderr.strip() or rebase_proc.stdout.strip()
+        raise WorktreeError(
+            f"Rebase onto '{target_branch}' failed and was aborted automatically. "
+            f"Worktree and branch are preserved at {source_info.path}.\n{detail}"
+        )
+
+    source_head = run_git(["rev-parse", "HEAD"], cwd=source_info.path).stdout.strip()
+
+    ff_proc = run_git(
+        ["merge", "--ff-only", source_info.branch],
+        cwd=target_info.path,
+        check=False,
+    )
+    if ff_proc.returncode != 0:
+        detail = ff_proc.stderr.strip() or ff_proc.stdout.strip()
+        raise WorktreeError(
+            f"Fast-forward merge into '{target_branch}' failed; "
+            f"source worktree preserved at {source_info.path}.\n{detail}"
+        )
+
+    target_head = run_git(["rev-parse", "HEAD"], cwd=target_info.path).stdout.strip()
+    if not is_ancestor(target_info.path, source_head, target_head):
+        raise WorktreeError(
+            f"Post-merge ancestry check failed ({source_head} not ancestor of {target_head}); "
+            f"source worktree preserved at {source_info.path}."
+        )
+
+    run_git(["worktree", "remove", str(source_info.path)], cwd=main_root)
+
+    print("Merged and removed worktree:")
+    print(f"  source_branch: {source_info.branch} (local branch kept; not pushed)")
+    print(f"  target_branch: {target_branch} @ {target_head[:8]} (not pushed)")
+    print(f"  removed_path:  {source_info.path}")
+    print(
+        "  next_step:     if Python backend or desktop/plugin UI changed, rebuild OnlyWhen.app "
+        "via scripts/build_desktop.sh and restart on main."
+    )
+    return 0
+
+
+def cmd_remove(args: argparse.Namespace) -> int:
+    cwd = Path(args.repo).resolve() if args.repo else Path.cwd().resolve()
+    main_root, _, _ = resolve_repo_context(cwd)
+    worktrees = list_worktrees(main_root)
+
+    source_info = resolve_target_worktree_arg(args.worktree, worktrees)
+    ensure_clean_worktree(source_info, "Source")
+    if source_info.is_detached or not source_info.branch:
+        raise WorktreeError(
+            f"Refusing to remove detached worktree automatically: {source_info.path}"
+        )
+
+    if args.merged_into:
+        if args.delete_branch:
+            raise WorktreeError(
+                "--delete-branch is only allowed with --discard-unmerged --branch <branch>."
+            )
+        if not commit_exists(main_root, args.merged_into):
+            raise WorktreeError(f"Target ref does not resolve to a commit: {args.merged_into}")
+        source_head = run_git(["rev-parse", "HEAD"], cwd=source_info.path).stdout.strip()
+        if not is_ancestor(main_root, source_head, args.merged_into):
+            raise WorktreeError(
+                f"Worktree HEAD ({source_head[:8]}) is NOT merged into '{args.merged_into}'. "
+                "Use --discard-unmerged --branch <branch> if you intentionally want to discard it."
+            )
+        run_git(["worktree", "remove", str(source_info.path)], cwd=main_root)
+        print(f"Removed merged worktree: {source_info.path} (local branch '{source_info.branch}' kept)")
+        return 0
+
+    if args.discard_unmerged:
+        if not args.branch:
+            raise WorktreeError("--discard-unmerged requires --branch <exact-branch-name>.")
+        if source_info.branch != args.branch:
+            raise WorktreeError(
+                f"Branch mismatch: worktree is on '{source_info.branch}', not '{args.branch}'."
+            )
+        run_git(["worktree", "remove", str(source_info.path)], cwd=main_root)
+        if args.delete_branch:
+            run_git(["branch", "-D", args.branch], cwd=main_root)
+            print(
+                f"Removed unmerged worktree: {source_info.path} "
+                f"(deleted local branch '{args.branch}'; remote untouched)"
+            )
+        else:
+            print(
+                f"Removed unmerged worktree: {source_info.path} "
+                f"(local branch '{args.branch}' kept)"
+            )
+        return 0
+
+    raise WorktreeError("Specify either --merged-into <target> or --discard-unmerged --branch <branch>.")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="scripts/worktree",
+        description="Single-repo Git worktree manager for OnlyWhen.",
+    )
+    parser.add_argument(
+        "--repo",
+        help="Optional path inside the git repository (defaults to current working directory).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_status = sub.add_parser("status", help="Show whether current dir is main or linked worktree.")
+    p_status.add_argument("--json", action="store_true", help="Output JSON.")
+    p_status.set_defaults(func=cmd_status)
+
+    p_list = sub.add_parser("list", help="List all worktrees and their health.")
+    p_list.add_argument("--json", action="store_true", help="Output JSON.")
+    p_list.set_defaults(func=cmd_list)
+
+    p_doctor = sub.add_parser("doctor", help="Check worktrees for errors and warnings.")
+    p_doctor.set_defaults(func=cmd_doctor)
+
+    p_new = sub.add_parser("new", help="Create a new sibling worktree for a task.")
+    p_new.add_argument("--branch", required=True, help="Branch name: <type>/<kebab-case-slug>.")
+    p_new.add_argument("--base", help="Base ref (defaults to main worktree's current branch).")
+    p_new.add_argument(
+        "--no-bootstrap",
+        action="store_true",
+        help="Skip automatic `uv sync` bootstrap in the new worktree.",
+    )
+    p_new.set_defaults(func=cmd_new)
+
+    p_merge = sub.add_parser(
+        "merge",
+        help="Rebase linked worktree onto target, fast-forward target, and remove worktree.",
+    )
+    p_merge.add_argument("--worktree", required=True, help="Path to the linked worktree.")
+    p_merge.add_argument("--target", default="main", help="Target branch (default: main).")
+    p_merge.set_defaults(func=cmd_merge)
+
+    p_remove = sub.add_parser("remove", help="Remove a clean linked worktree.")
+    p_remove.add_argument("--worktree", required=True, help="Path to the linked worktree.")
+    mode = p_remove.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--merged-into", help="Verify worktree HEAD is merged into this ref.")
+    mode.add_argument(
+        "--discard-unmerged",
+        action="store_true",
+        help="Explicitly discard a clean unmerged worktree (requires --branch).",
+    )
+    p_remove.add_argument("--branch", help="Exact branch name (required with --discard-unmerged).")
+    p_remove.add_argument(
+        "--delete-branch",
+        action="store_true",
+        help="Also delete local branch (only valid with --discard-unmerged; never deletes remote).",
+    )
+    p_remove.set_defaults(func=cmd_remove)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except WorktreeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

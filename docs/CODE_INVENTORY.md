@@ -29,6 +29,7 @@
 | 桌面端协调入口与样式 | `desktop/src/main.ts`、`desktop/src/styles.css` | TypeScript + CSS | Desktop / Web UI | active |
 | 桌面端业务视图 | `desktop/src/views/{feed,pet_chat,channels,email_channel,marketplace,engines,engine_detail,engine_pollers,settings,settings_hosts,onboarding}.ts` | TypeScript | Desktop / Web UI | active |
 | 桌面端与 Sidecar 联编构建 | `scripts/build_desktop.sh`（PyInstaller `owhen-engine` + Tauri `OnlyWhen.app`） | Bash | 本地构建与部署 | active |
+| 单仓 Git Worktree 生命周期管理 | `scripts/worktree`、`docs/GIT_WORKTREE_STANDARD.md` | Python 3 (stdlib) | AI / 开发者并行开发 | active |
 | 确定性 E2E 6 条硬门禁 | `e2e/test_e2e.mjs`、`e2e/run_e2e.sh`（Docker `fresh:18899` + `veteran:18900`） | Node + Playwright | CI / 回归门禁 | active |
 | 物理机全真活体探索 QA 测试员 | `e2e/explore_qa.mjs`、`.agents/skills/onlywhen-qa-explorer/SKILL.md` | Node + OpenCode + Playwright MCP | 黑盒探索式 QA 与视觉巡逻 | active |
 | AI 社交剧场（虚拟 IM 多人聊天模拟器） | `e2e/im_theater.mjs`（零工具 LLM + 微信 `ingest` 协议） | Node + OpenCode | 活体探索 Stage 2 | active |
