@@ -6,7 +6,7 @@ import secrets
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from onlywhen.server.context import ServerContext
 from onlywhen.server.http import Request, Router
@@ -185,12 +185,22 @@ def register(router: Router, ctx: ServerContext) -> None:
         hid = str(body.get("id") or "").strip()
         new_name = str(body.get("name") or "").strip()
         if not hid or not new_name:
-            req.send_json(400, {"ok": False, "error": "id and name are required"})
+            req.send_json(400, {"ok": False, "error": "设备名称不能为空"})
+            return
+        if hid == "local":
+            ctx.store.put("local_host_name", new_name)
+            req.send_json(200, {"ok": True, **ctx.build_hosts_payload()})
             return
         saved = ctx.load_saved_hosts()
+        found = False
         for h in saved:
             if h["id"] == hid:
                 h["name"] = new_name
+                found = True
+                break
+        if not found:
+            req.send_json(404, {"ok": False, "error": f"未找到设备：{hid}"})
+            return
         ctx.store.put("saved_hosts", saved)
         req.send_json(200, {"ok": True, **ctx.build_hosts_payload()})
 
@@ -211,7 +221,7 @@ def register(router: Router, ctx: ServerContext) -> None:
 
     @router.post("/api/link/init")
     def post_link_init(req: Request) -> None:
-        from onlywhen.relay import DEFAULT_RELAY_URL, PAIRING_META_KEY, detect_lan_url
+        from onlywhen.relay import DEFAULT_RELAY_URL, PAIRING_META_KEY, build_link_uri, detect_lan_url
 
         body = req.read_json()
         relay_url = str(body.get("relay_url") or "").strip().rstrip("/") or DEFAULT_RELAY_URL
@@ -241,12 +251,12 @@ def register(router: Router, ctx: ServerContext) -> None:
         if str(ctx.store.get("selected_host_id") or "local") == "local":
             ctx.store.put(PAIRING_META_KEY, rec)
         ctx.reload_relay_bridge()
-        params = {"room": rec["room_id"], "secret": rec["secret"]}
-        if rec["relay_url"]:
-            params["relay"] = rec["relay_url"]
-        if rec["direct_url"]:
-            params["direct"] = rec["direct_url"]
-        link_uri = "onlywhen://link?" + urlencode(params)
+        link_uri = build_link_uri(
+            rec["room_id"],
+            rec["secret"],
+            relay_url=rec["relay_url"],
+            direct_url=rec["direct_url"],
+        )
         req.send_json(200, {"ok": True, "link_uri": link_uri, "room_id": rec["room_id"]})
 
     @router.post("/api/link/join")

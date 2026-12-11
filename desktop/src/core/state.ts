@@ -26,6 +26,9 @@ export interface AppState {
   addDeviceCmdPlatform: "win" | "unix";
   showSharePanel: boolean;
   generatedShareUri: string;
+  editingHostId: string;
+  editHostNameDraft: string;
+  revealEditHostLink: boolean;
   savedMemorySnapshot: string;
 
   cachedOverview: OverviewResponse | null;
@@ -69,6 +72,9 @@ export const appState: AppState = {
   addDeviceCmdPlatform: "win",
   showSharePanel: false,
   generatedShareUri: "",
+  editingHostId: "",
+  editHostNameDraft: "",
+  revealEditHostLink: false,
   savedMemorySnapshot: "",
 
   cachedOverview: null,

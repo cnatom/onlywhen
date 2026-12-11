@@ -1,6 +1,6 @@
 /** Cross-device connection, topbar host switcher, and local sharing settings view. */
 
-import { api, DEFAULT_SERVER, getServerToken, localApi, toast } from "../core/api";
+import { DEFAULT_SERVER, getServerToken, localApi, toast } from "../core/api";
 import { armInlineConfirm, esc } from "../core/dom";
 import { copyText } from "../core/platform";
 import { appState, navigateTab, reloadAll } from "../core/state";
@@ -96,10 +96,45 @@ export function renderLinkSettingsSection(
       const isLocal = h.id === "local";
       const isActive = h.id === activeHostId;
       const isOnline = isLocal || (isActive && h.online === true);
+      const isEditing = appState.editingHostId === h.id;
+      const displayName = h.name || (isLocal ? "本机" : h.id);
       const sub = isLocal ? "这台电脑" : isActive && !isOnline ? "远程设备 · 已离线" : "远程设备";
+      const linkUri = !isLocal ? String(h.link_uri || "") : "";
+      const linkLabel = h.kind === "direct" ? "设备地址（可复制给其他设备使用）" : "连接码（可复制给其他设备使用）";
+      const editPanelHtml = isEditing
+        ? `<div class="form-block" data-edit-panel="${esc(h.id)}" style="margin:6px 0 10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);">
+            <div>
+              <div class="field-lbl">设备名称</div>
+              <div style="display:flex;gap:8px;">
+                <input class="field-in" id="edit-host-name" value="${esc(appState.editHostNameDraft)}" placeholder="输入设备名称" autocomplete="off">
+                <button class="btn sm primary" id="btn-save-host-name" data-e2e="hosts.save-name" type="button" style="flex-shrink:0;">保存</button>
+              </div>
+            </div>
+            ${
+              linkUri
+                ? `<div style="margin-top:10px;">
+                    <div class="field-lbl">${linkLabel}</div>
+                    <div style="display:flex;gap:8px;">
+                      <input class="field-in" id="edit-host-link-uri" type="${appState.revealEditHostLink ? "text" : "password"}" value="${esc(linkUri)}" readonly style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;">
+                      <button class="btn sm" id="btn-toggle-host-link" data-e2e="hosts.toggle-link" type="button" style="flex-shrink:0;">${appState.revealEditHostLink ? "隐藏" : "显示"}</button>
+                      <button class="btn sm" id="btn-copy-host-link" data-e2e="hosts.copy-link" type="button" style="flex-shrink:0;">复制</button>
+                    </div>
+                  </div>`
+                : ""
+            }
+            ${
+              !isLocal
+                ? `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+                    <span style="font-size:12px;color:var(--muted);">移除后不会影响对方设备上的数据</span>
+                    <button class="btn sm danger" data-rm-host="${esc(h.id)}" data-e2e="hosts.remove" type="button" style="flex-shrink:0;">移除设备</button>
+                  </div>`
+                : ""
+            }
+          </div>`
+        : "";
       return `<div class="kv-row">
         <div class="kv-left">
-          <div class="kv-name"><span class="md-dot ${isOnline ? "online" : "idle"}"></span>${esc(h.name || (isLocal ? "本机" : h.id))}</div>
+          <div class="kv-name"><span class="md-dot ${isOnline ? "online" : "idle"}"></span>${esc(displayName)}</div>
           <div class="kv-desc">${sub}</div>
         </div>
         <div class="kv-right">
@@ -108,9 +143,9 @@ export function renderLinkSettingsSection(
               ? `<span class="tag ok">当前使用</span>`
               : `<button class="btn sm primary" data-use-host="${esc(h.id)}" type="button">切换</button>`
           }
-          ${!isLocal ? `<button class="btn sm danger" data-rm-host="${esc(h.id)}" type="button">移除</button>` : ""}
+          <button class="btn sm" data-edit-host="${esc(h.id)}" data-e2e="hosts.edit" type="button">${isEditing ? "收起" : "编辑"}</button>
         </div>
-      </div>`;
+      </div>${editPanelHtml}`;
     })
     .join("");
 
@@ -217,7 +252,7 @@ export function renderLinkSettingsSection(
   `;
 
   const generateShareLink = async (regenerate = false) => {
-    const res = await api("/api/link/init", { relay_url: savedRelay.trim(), direct_url: lanUrl, regenerate });
+    const res = await localApi("/api/link/init", { relay_url: savedRelay.trim(), direct_url: lanUrl, regenerate });
     appState.generatedShareUri = String(res.link_uri || "");
     const input = document.getElementById("link-generated-uri") as HTMLInputElement | null;
     if (input) input.value = appState.generatedShareUri;
@@ -238,6 +273,91 @@ export function renderLinkSettingsSection(
   detail.querySelectorAll<HTMLButtonElement>("[data-use-host]").forEach((b) =>
     b.addEventListener("click", () => selectHostById(b.dataset.useHost || "local"))
   );
+  detail.querySelectorAll<HTMLButtonElement>("[data-edit-host]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const hid = b.dataset.editHost || "";
+      if (appState.editingHostId === hid) {
+        appState.editingHostId = "";
+        appState.editHostNameDraft = "";
+        appState.revealEditHostLink = false;
+      } else {
+        const target = hostsList.find((item) => item.id === hid);
+        appState.editingHostId = hid;
+        appState.editHostNameDraft = String(target?.name || (hid === "local" ? "本机" : hid));
+        appState.revealEditHostLink = false;
+      }
+      rerender();
+      if (appState.editingHostId) {
+        window.setTimeout(() => {
+          const nameInput = document.getElementById("edit-host-name") as HTMLInputElement | null;
+          nameInput?.focus();
+          nameInput?.select();
+        }, 20);
+      }
+    })
+  );
+
+  const editNameInput = document.getElementById("edit-host-name") as HTMLInputElement | null;
+  editNameInput?.addEventListener("input", () => {
+    appState.editHostNameDraft = editNameInput.value;
+  });
+  const saveHostName = async () => {
+    const hid = appState.editingHostId;
+    if (!hid) return;
+    const newName = (editNameInput?.value ?? appState.editHostNameDraft).trim();
+    if (!newName) {
+      toast("请输入设备名称");
+      editNameInput?.focus();
+      return;
+    }
+    const saveBtn = document.getElementById("btn-save-host-name") as HTMLButtonElement | null;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "保存中…";
+    }
+    try {
+      const res = await localApi("/api/hosts/rename", { id: hid, name: newName });
+      if (res.hosts) appState.cachedHosts = res;
+      appState.editingHostId = "";
+      appState.editHostNameDraft = "";
+      appState.revealEditHostLink = false;
+      renderHostMenu();
+      const connLabel = document.getElementById("conn-label");
+      if (connLabel && appState.cachedHosts?.active_host_name) {
+        connLabel.textContent = appState.cachedHosts.active_host_name;
+      }
+      rerender();
+      toast("已更新设备名称");
+      await reloadAll(true);
+    } catch (e: any) {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "保存";
+      }
+      toast(e.message || "保存失败");
+    }
+  };
+  document.getElementById("btn-save-host-name")?.addEventListener("click", () => void saveHostName());
+  editNameInput?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      void saveHostName();
+    }
+  });
+  document.getElementById("btn-toggle-host-link")?.addEventListener("click", () => {
+    if (editNameInput) appState.editHostNameDraft = editNameInput.value;
+    appState.revealEditHostLink = !appState.revealEditHostLink;
+    rerender();
+  });
+  document.getElementById("btn-copy-host-link")?.addEventListener("click", () => {
+    const target = hostsList.find((item) => item.id === appState.editingHostId);
+    const val = String(target?.link_uri || "");
+    if (val) {
+      void copyText(val);
+      toast(target?.kind === "direct" ? "已复制设备地址" : "已复制连接码");
+    }
+  });
+
   detail.querySelectorAll<HTMLButtonElement>("[data-rm-host]").forEach((b) =>
     b.addEventListener("click", async () => {
       const hid = b.dataset.rmHost || "";
@@ -248,13 +368,18 @@ export function renderLinkSettingsSection(
         const wasActive = appState.cachedHosts?.active_host_id === hid;
         const res = await localApi("/api/hosts/remove", { id: hid });
         if (res.hosts) appState.cachedHosts = res;
+        if (appState.editingHostId === hid) {
+          appState.editingHostId = "";
+          appState.editHostNameDraft = "";
+          appState.revealEditHostLink = false;
+        }
         if (wasActive && res.active_host_id === "local") switchDeviceConnection();
         rerender();
         toast("已移除该远程设备");
         await reloadAll(true);
       } catch (e: any) {
         b.disabled = false;
-        b.textContent = "移除";
+        b.textContent = "移除设备";
         toast(e.message || "移除失败");
       }
     })

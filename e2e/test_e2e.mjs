@@ -444,10 +444,40 @@ async function runFreshPersona(browser) {
     await page.click("#btn-settings");
     await page.click('[data-set-section="link"]');
     await auditLayoutGeometry(page, "Fresh: 直连设备列表");
+    await clickWithAudit(page, page.locator(`[data-edit-host="${remoteId}"]`), "Fresh: 展开远程设备编辑面板");
+    assert(
+      (await page.locator("#edit-host-link-uri").getAttribute("type")) === "password",
+      "Host link code should be masked by default"
+    );
+    await clickWithAudit(page, page.locator("#btn-toggle-host-link"), "Fresh: 显示远程设备连接地址");
+    assert(
+      (await page.locator("#edit-host-link-uri").getAttribute("type")) === "text" &&
+        (await page.locator("#edit-host-link-uri").inputValue()) === VETERAN_URL,
+      "Revealed host link should match the saved direct URL"
+    );
+    await clickWithAudit(page, page.locator("#btn-copy-host-link"), "Fresh: 复制远程设备连接地址");
+    await page.fill("#edit-host-name", "测试远程设备");
+    await clickWithAudit(page, page.locator("#btn-save-host-name"), "Fresh: 保存远程设备名称", {
+      expectWrite: true,
+      allowRemoved: true,
+    });
+    await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent === "测试远程设备");
+    await page.click(`[data-edit-host="${remoteId}"]`);
     const rmHostBtn = page.locator(`[data-rm-host="${remoteId}"]`);
     await rmHostBtn.click();
     await rmHostBtn.click();
     await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent.startsWith("本机"));
+    await clickWithAudit(page, page.locator('[data-edit-host="local"]'), "Fresh: 展开本机编辑面板");
+    await page.fill("#edit-host-name", "我的主力机");
+    await clickWithAudit(page, page.locator("#btn-save-host-name"), "Fresh: 保存本机名称", {
+      expectWrite: true,
+      allowRemoved: true,
+    });
+    await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent === "我的主力机");
+    await page.click('[data-edit-host="local"]');
+    await page.fill("#edit-host-name", "本机");
+    await page.click("#btn-save-host-name");
+    await page.waitForFunction(() => document.querySelector("#conn-label")?.textContent === "本机");
     await page.click('[data-tab="memory"]');
     await page.waitForFunction((memory) => document.querySelector("#mem-text")?.value === memory, localOverview.memory);
     await page.reload({ waitUntil: "domcontentloaded" });

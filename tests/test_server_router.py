@@ -188,3 +188,71 @@ def test_runtime_port_and_qa_regression_fixes(tmp_path: Path) -> None:
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_hosts_rename_and_link_uri(tmp_path: Path) -> None:
+    """Renaming local/remote hosts persists and saved relay hosts expose a copyable link_uri."""
+    import json
+    import threading
+    import urllib.error
+    import urllib.request
+    from urllib.parse import parse_qs, urlparse
+
+    from onlywhen.core.store import Store
+    from onlywhen.mail.actions import ActionTokenService
+    from onlywhen.server.app import serve_actions
+
+    store = Store(tmp_path / "hosts.sqlite3")
+    tokens = ActionTokenService(store, "test-secret")
+    srv = serve_actions("127.0.0.1", 0, store, tokens, home=tmp_path)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+
+    def _req(path: str, data: dict | None = None) -> tuple[int, dict]:
+        raw = json.dumps(data).encode("utf-8") if data is not None else None
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}{path}",
+            data=raw,
+            headers={"Content-Type": "application/json"} if raw is not None else {},
+            method="POST" if data is not None else "GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode("utf-8"))
+
+    try:
+        # 1. Rename local host
+        code, res = _req("/api/hosts/rename", {"id": "local", "name": "MacBook Pro"})
+        assert code == 200 and res["ok"] is True
+        assert res["active_host_name"] == "MacBook Pro"
+        assert res["hosts"][0]["name"] == "MacBook Pro"
+
+        # 2. Add relay host and verify link_uri is reconstructed for reuse
+        link_uri = "onlywhen://link?room=a83be81234567890&secret=sec_abc123&relay=https%3A%2F%2Frelay.example.com"
+        code, added = _req("/api/hosts/add", {"link_uri": link_uri, "name": "办公室电脑", "activate": False})
+        assert code == 200 and added["ok"] is True
+        remote = next(h for h in added["hosts"] if h["id"] != "local")
+        assert remote["name"] == "办公室电脑"
+        parsed = parse_qs(urlparse(remote["link_uri"]).query)
+        assert parsed["room"] == ["a83be81234567890"]
+        assert parsed["secret"] == ["sec_abc123"]
+        assert parsed["relay"] == ["https://relay.example.com"]
+
+        # 3. Rename remote host and verify persistence
+        code, renamed = _req("/api/hosts/rename", {"id": remote["id"], "name": "实验室主机"})
+        assert code == 200 and renamed["ok"] is True
+        updated = next(h for h in renamed["hosts"] if h["id"] == remote["id"])
+        assert updated["name"] == "实验室主机"
+        assert updated["link_uri"] == remote["link_uri"]
+
+        # 4. Validation: empty name -> 400, unknown id -> 404
+        code, _ = _req("/api/hosts/rename", {"id": "local", "name": "   "})
+        assert code == 400
+        code, _ = _req("/api/hosts/rename", {"id": "host:missing", "name": "Nope"})
+        assert code == 404
+    finally:
+        srv.shutdown()
+        srv.server_close()

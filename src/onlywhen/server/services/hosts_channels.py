@@ -37,7 +37,7 @@ def load_saved_hosts(ctx: ServerContext) -> list[dict[str, Any]]:
 
 
 def build_hosts_payload(ctx: ServerContext) -> dict[str, Any]:
-    from onlywhen.relay import get_pairing, get_relay_transport_status
+    from onlywhen.relay import build_link_uri, get_pairing, get_relay_transport_status
 
     saved = load_saved_hosts(ctx)
     sel = str(ctx.store.get("selected_host_id") or "").strip()
@@ -54,23 +54,37 @@ def build_hosts_payload(ctx: ServerContext) -> dict[str, Any]:
     relay_status = get_relay_transport_status(pairing) if (pairing and pairing.get("role") == "companion") else {}
     active_relay_online = bool(relay_status.get("connected") and relay_status.get("peer_online"))
 
-    local_name = "本机"
-    host_nm = str(getattr(ctx.config.persona, "host_name", "") or "").strip() if ctx.config is not None else ""
-    if host_nm and host_nm not in ("本机", "localhost", "127.0.0.1"):
-        local_name = f"本机（{host_nm}）"
+    local_override = str(ctx.store.get("local_host_name") or "").strip()
+    if local_override:
+        local_name = local_override
+    else:
+        local_name = "本机"
+        host_nm = str(getattr(ctx.config.persona, "host_name", "") or "").strip() if ctx.config is not None else ""
+        if host_nm and host_nm not in ("本机", "localhost", "127.0.0.1"):
+            local_name = f"本机（{host_nm}）"
     all_hosts: list[dict[str, Any]] = [{"id": "local", "name": local_name, "kind": "local", "online": True}]
     for h in saved:
         kind = str(h.get("kind") or ("relay" if h.get("relay_url") else "direct"))
         is_selected = h["id"] == sel
         is_online = active_relay_online if (is_selected and kind == "relay") else False
+        room_id = str(h.get("room_id") or "")
+        secret = str(h.get("secret") or "")
+        relay_url = str(h.get("relay_url") or "")
+        direct_url = str(h.get("direct_url") or "")
+        link_uri = (
+            build_link_uri(room_id, secret, relay_url=relay_url, direct_url=direct_url)
+            if kind == "relay"
+            else direct_url
+        )
         all_hosts.append(
             {
                 "id": h["id"],
                 "name": str(h.get("name") or h["id"]),
                 "kind": kind,
-                "room_id": str(h.get("room_id") or ""),
-                "relay_url": str(h.get("relay_url") or ""),
-                "direct_url": str(h.get("direct_url") or ""),
+                "room_id": room_id,
+                "relay_url": relay_url,
+                "direct_url": direct_url,
+                "link_uri": link_uri,
                 "has_token": bool(h.get("token")),
                 "online": is_online,
             }

@@ -20,6 +20,7 @@ import secrets
 import threading
 import time
 from typing import Any
+from urllib.parse import urlencode
 
 from onlywhen.core.store import Store
 from onlywhen.relay_ws import WebSocketClosedError, WebSocketError, WebSocketHandshakeError, WSClient
@@ -126,6 +127,26 @@ def join_pairing(
 def get_pairing(store: Store) -> dict[str, Any] | None:
     raw = store.get(PAIRING_META_KEY)
     return dict(raw) if isinstance(raw, dict) and raw.get("secret") else None
+
+
+def build_link_uri(
+    room_id: str,
+    secret: str,
+    *,
+    relay_url: str = "",
+    direct_url: str = "",
+) -> str:
+    """Build a canonical onlywhen://link?... URI from pairing credentials."""
+    rid = room_id.strip()
+    sec = secret.strip()
+    if not rid or not sec:
+        return ""
+    params: dict[str, str] = {"room": rid, "secret": sec}
+    if relay_url.strip():
+        params["relay"] = relay_url.strip()
+    if direct_url.strip():
+        params["direct"] = direct_url.strip()
+    return "onlywhen://link?" + urlencode(params)
 
 
 # ---------------------------------------------------------------------------

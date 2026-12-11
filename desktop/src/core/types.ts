@@ -18,6 +18,7 @@ export interface HostInfo {
   room_id?: string;
   relay_url?: string;
   direct_url?: string;
+  link_uri?: string;
   has_token?: boolean;
   online?: boolean;
 }
