@@ -427,6 +427,8 @@ Invoke-Step -Label '安装 Python 3.12 与 OnlyWhen 核心服务' -Action {
     Move-Item -Path $inner.FullName -Destination $SrcDir
     Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
+    Get-Process -Name 'owhen' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
     $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir)
     if ($rc -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
     Add-ToUserPath (Join-Path $VenvDir 'Scripts')

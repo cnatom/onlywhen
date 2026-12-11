@@ -332,9 +332,13 @@ def hydrate_process_path(*, force: bool = False) -> str:
             if not shell_path:
                 shell_path = _read_path_from_launchctl()
 
+        from onlywhen.harness.managed_tools import tools_bin_dirs
+
+        managed_dirs = os.pathsep.join(tools_bin_dirs())
         common_dirs = os.pathsep.join(list_common_cli_dirs())
-        # Priority: login shell PATH > existing process PATH > static common CLI dirs
-        merged = _merge_path_entries(shell_path, current)
+        # Priority: managed ~/.onlywhen/tools > login shell PATH > existing process PATH > static common CLI dirs
+        merged = _merge_path_entries(managed_dirs, shell_path)
+        merged = _merge_path_entries(merged, current)
         merged = _merge_path_entries(merged, common_dirs)
         if merged:
             os.environ["PATH"] = merged

@@ -227,6 +227,13 @@ def _start_engine_job(
                     job.update(status="error", message=out or f"{verb}失败（退出码 {rc}）")
                 return
 
+            from onlywhen.harness.managed_tools import tools_bin_dirs
+
+            cur_path = os.environ.get("PATH") or ""
+            cur_parts = [p for p in cur_path.split(os.pathsep) if p]
+            add_parts = [d for d in tools_bin_dirs() if d not in cur_parts]
+            if add_parts:
+                os.environ["PATH"] = os.pathsep.join(add_parts + cur_parts)
             invalidate_model_cache(engine_name)
             invalidate_npm_cache(engine_name)
             invalidate_version_cache()
