@@ -874,6 +874,8 @@ async function runVeteranPersona(browser) {
   console.log(`  ✓ Dark primary button contrast ${ratio.toFixed(2)}:1`);
   await page.click('[data-set-section="general"]');
   await clickWithAudit(page, page.locator('[data-theme-pick="system"]'), "Veteran: 恢复跟随系统外观");
+  await clickWithAudit(page, page.locator('[data-e2e="settings.check-update"]'), "Veteran: 检查应用更新");
+  await page.waitForSelector('[data-e2e="settings.check-update"]:not(:disabled)', { timeout: 5000 });
 
   await page.click('[data-set-section="pet"]');
   await page.waitForSelector("#set-mode-comp");

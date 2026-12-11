@@ -1,13 +1,11 @@
-"""Tests for interactive onboarding (``owhen init``) and GitHub self-updater (``owhen update``)."""
+"""Tests for interactive onboarding (``owhen init``)."""
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 from onlywhen.config import load_config
 from onlywhen.onboarding import run_onboarding
-from onlywhen.updater import apply_update, check_for_updates
 
 
 def test_onboarding_non_interactive_and_interactive(tmp_path: Path) -> None:
@@ -61,56 +59,6 @@ def test_onboarding_non_interactive_and_interactive(tmp_path: Path) -> None:
     env_text = (tmp_path / ".env").read_text(encoding="utf-8")
     assert "ONLYWHEN_API_KEY=sk-test-key" in env_text
     assert "ONLYWHEN_SMTP_PASSWORD=smtp-secret" in env_text
-
-
-def _git(cwd: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
-
-
-def test_updater_check_dirty_guard_and_fast_forward(tmp_path: Path) -> None:
-    remote = tmp_path / "remote.git"
-    seed = tmp_path / "seed"
-    client = tmp_path / "client"
-    remote.mkdir()
-    seed.mkdir()
-
-    _git(remote, "init", "--bare", "-b", "main")
-    _git(seed, "init", "-b", "main")
-    _git(seed, "config", "user.email", "test@example.com")
-    _git(seed, "config", "user.name", "Test")
-    (seed / "README.md").write_text("v1\n", encoding="utf-8")
-    _git(seed, "add", ".")
-    _git(seed, "commit", "-m", "v1")
-    _git(seed, "remote", "add", "origin", str(remote))
-    _git(seed, "push", "-u", "origin", "main")
-
-    _git(tmp_path, "clone", str(remote), str(client))
-    st0 = check_for_updates(client)
-    assert st0["ok"] is True
-    assert st0["up_to_date"] is True
-
-    # Push upstream v2
-    (seed / "README.md").write_text("v2\n", encoding="utf-8")
-    _git(seed, "commit", "-am", "v2 release")
-    _git(seed, "push", "origin", "main")
-
-    st1 = check_for_updates(client)
-    assert st1["ok"] is True
-    assert st1["up_to_date"] is False
-    assert st1["behind"] == 1
-
-    # Dirty working tree blocks apply_update
-    (client / "dirty.txt").write_text("uncommitted", encoding="utf-8")
-    blocked = apply_update(client, reinstall=False)
-    assert blocked["ok"] is False
-    assert "uncommitted" in blocked["error"]
-    (client / "dirty.txt").unlink()
-
-    # Clean tree fast-forwards smoothly
-    applied = apply_update(client, reinstall=False)
-    assert applied["ok"] is True
-    assert applied["updated"] is True
-    assert (client / "README.md").read_text(encoding="utf-8") == "v2\n"
 
 
 

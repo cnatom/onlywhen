@@ -1,7 +1,7 @@
 """Argument parser definition for the OnlyWhen CLI (``owhen`` / ``onlywhen``).
 
-Keep the public CLI minimal (7 core commands):
-  start | stop | status | autostart | link | plugin | uninstall
+Keep the public CLI minimal (8 core commands):
+  start | stop | status | autostart | link | plugin | update | uninstall
 """
 
 from __future__ import annotations
@@ -52,6 +52,12 @@ def build_parser() -> argparse.ArgumentParser:
     plg_pub = plg_sub.add_parser("publish-info", help="生成商店发布信息")
     plg_pub.add_argument("path", help="插件目录路径")
     plg_pub.add_argument("--tag", default="", help="发布版本号 (如 v0.1.0)")
+
+    p_upd = sub.add_parser("update", help="检查并更新 OnlyWhen 到最新版本")
+    p_upd.add_argument("--check", action="store_true", help="仅检查更新，不执行安装")
+    p_upd.add_argument("--yes", "-y", action="store_true", help="跳过交互确认")
+    p_upd.add_argument("--force", action="store_true", help="即使版本一致也强制重新安装")
+    p_upd.add_argument("--delay", type=float, default=0.0, help=argparse.SUPPRESS)
 
     p_un = sub.add_parser("uninstall", help="卸载 OnlyWhen（加 --purge 同时清空本地数据）")
     p_un.add_argument("--purge", action="store_true", help="同时删除本地数据与配置 (~/.onlywhen)")

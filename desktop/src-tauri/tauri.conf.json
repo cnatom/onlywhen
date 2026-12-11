@@ -46,6 +46,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "externalBin": [
       "binaries/owhen-engine"
@@ -54,5 +55,14 @@
       "icons/icon.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://onlywhen.atengmu.top/latest.json",
+        "https://github.com/cnatom/onlywhen/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY1RkM3M0QzOUEyNjgzM0IKUldRN2d5YWEwM1A4OWJ6UTNqc0RYc0dUN1VtWVZ6OTRCejUyaFl0Ti96ckI5bERRcDdUSWRianEK"
+    }
   }
 }

@@ -45,6 +45,9 @@ jobs:
 
   deploy-installer:
     runs-on: ubuntu-latest
+    outputs:
+      source_sha256: ${{ steps.bundle.outputs.source_sha256 }}
+      commit_short: ${{ steps.bundle.outputs.commit_short }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,7 +62,8 @@ jobs:
           path: ~/.npm
           key: wrangler-npx-${{ runner.os }}-v1
 
-      - name: Prepare installer scripts & lightweight source bundle
+      - id: bundle
+        name: Prepare installer scripts & lightweight source bundle
         run: |
           python3 -c '
           from pathlib import Path
@@ -72,6 +76,10 @@ jobs:
           git archive --format=zip --prefix=onlywhen-main/ HEAD \
             pyproject.toml README.md LICENSE src skills \
             -o /tmp/onlywhen-main.zip
+          SRC_SHA="$(sha256sum /tmp/onlywhen-main.zip | awk '{print $1}')"
+          COMMIT_SHORT="${GITHUB_SHA:0:8}"
+          echo "source_sha256=${SRC_SHA}" >> "$GITHUB_OUTPUT"
+          echo "commit_short=${COMMIT_SHORT}" >> "$GITHUB_OUTPUT"
 
       - name: Upload installer scripts & source bundle to Cloudflare R2
         env:
@@ -139,24 +147,31 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: desktop
           args: ${{ matrix.args }}
 
-      - name: Upload macOS DMG artifact
+      - name: Upload macOS DMG & updater artifacts
         if: matrix.platform == 'macos-latest'
         uses: actions/upload-artifact@v4
         with:
           name: macos-arm64-bundle
-          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          path: |
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz
+            desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
           if-no-files-found: error
 
-      - name: Upload Windows Setup EXE artifact
+      - name: Upload Windows Setup EXE & updater artifacts
         if: matrix.platform == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64-bundle
-          path: desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
           if-no-files-found: error
 
   publish-release:
@@ -186,29 +201,46 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SOURCE_SHA256: ${{ needs.deploy-installer.outputs.source_sha256 }}
+          COMMIT_SHORT: ${{ needs.deploy-installer.outputs.commit_short }}
         run: |
           set -euo pipefail
           VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
           TAG="v${VERSION}"
+          PUB_DATE="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
           DMG_SRC="$(find /tmp/release-artifacts/macos-arm64-bundle -name '*.dmg' | head -n 1)"
           EXE_SRC="$(find /tmp/release-artifacts/windows-x64-bundle -name '*-setup.exe' | head -n 1)"
+          MAC_TAR_SRC="$(find /tmp/release-artifacts/macos-arm64-bundle -name '*.app.tar.gz' | head -n 1 || true)"
+          MAC_SIG_SRC="$(find /tmp/release-artifacts/macos-arm64-bundle -name '*.app.tar.gz.sig' | head -n 1 || true)"
+          WIN_SIG_SRC="$(find /tmp/release-artifacts/windows-x64-bundle -name '*-setup.exe.sig' | head -n 1 || true)"
+
           DMG_NAME="OnlyWhen-${VERSION}-macos-arm64.dmg"
           EXE_NAME="OnlyWhen-${VERSION}-windows-x64-setup.exe"
+          MAC_TAR_NAME="OnlyWhen-${VERSION}-macos-arm64.app.tar.gz"
           cp "$DMG_SRC" "/tmp/${DMG_NAME}"
           cp "$EXE_SRC" "/tmp/${EXE_NAME}"
           DMG_SHA="$(sha256sum "/tmp/${DMG_NAME}" | awk '{print $1}')"
           EXE_SHA="$(sha256sum "/tmp/${EXE_NAME}" | awk '{print $1}')"
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" --clobber
-            gh release edit "$TAG" --latest
-          else
-            gh release create "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" \
-              --target "${GITHUB_SHA}" \
-              --title "OnlyWhen ${TAG}" \
-              --generate-notes \
-              --latest
+          UPLOAD_FILES=("/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}")
+          MAC_TAR_URL=""
+          MAC_SIG=""
+          WIN_SIG=""
+          if [[ -n "$MAC_TAR_SRC" && -f "$MAC_TAR_SRC" ]]; then
+            cp "$MAC_TAR_SRC" "/tmp/${MAC_TAR_NAME}"
+            MAC_TAR_SHA="$(sha256sum "/tmp/${MAC_TAR_NAME}" | awk '{print $1}')"
+            MAC_TAR_URL="https://onlywhen.atengmu.top/releases/${TAG}/${MAC_TAR_NAME}?sha=${MAC_TAR_SHA:0:8}"
+            UPLOAD_FILES+=("/tmp/${MAC_TAR_NAME}")
+            npx --yes wrangler r2 object put "onlywhen-dist/releases/${TAG}/${MAC_TAR_NAME}" \
+              --remote --file "/tmp/${MAC_TAR_NAME}" \
+              --content-type "application/gzip"
+          fi
+          if [[ -n "$MAC_SIG_SRC" && -f "$MAC_SIG_SRC" ]]; then
+            MAC_SIG="$(tr -d '\r\n' < "$MAC_SIG_SRC")"
+          fi
+          if [[ -n "$WIN_SIG_SRC" && -f "$WIN_SIG_SRC" ]]; then
+            WIN_SIG="$(tr -d '\r\n' < "$WIN_SIG_SRC")"
           fi
 
           npx --yes wrangler r2 object put "onlywhen-dist/releases/${TAG}/${DMG_NAME}" \
@@ -218,19 +250,50 @@ jobs:
             --remote --file "/tmp/${EXE_NAME}" \
             --content-type "application/vnd.microsoft.portable-executable"
 
-          cat > /tmp/latest.json <<JSON
-          {
-            "version": "${VERSION}",
-            "macos_arm64": {
-              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${DMG_NAME}?sha=${DMG_SHA:0:8}",
-              "sha256": "${DMG_SHA}"
-            },
-            "windows_x64": {
-              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${EXE_NAME}?sha=${EXE_SHA:0:8}",
-              "sha256": "${EXE_SHA}"
-            }
+          python3 - <<PY > /tmp/latest.json
+          import json
+          platforms = {}
+          mac_url = "${MAC_TAR_URL}"
+          mac_sig = "${MAC_SIG}"
+          win_url = "https://onlywhen.atengmu.top/releases/${TAG}/${EXE_NAME}?sha=${EXE_SHA:0:8}"
+          win_sig = "${WIN_SIG}"
+          if mac_url and mac_sig:
+              platforms["darwin-aarch64"] = {"url": mac_url, "signature": mac_sig}
+          if win_url and win_sig:
+              platforms["windows-x86_64"] = {"url": win_url, "signature": win_sig}
+          manifest = {
+              "version": "${VERSION}",
+              "commit": "${COMMIT_SHORT}",
+              "pub_date": "${PUB_DATE}",
+              "notes": "OnlyWhen ${TAG}",
+              "platforms": platforms,
+              "source_zip": {
+                  "url": "https://onlywhen.atengmu.top/onlywhen-main.zip?sha=${SOURCE_SHA256:0:8}",
+                  "sha256": "${SOURCE_SHA256}",
+              },
+              "macos_arm64": {
+                  "url": "https://onlywhen.atengmu.top/releases/${TAG}/${DMG_NAME}?sha=${DMG_SHA:0:8}",
+                  "sha256": "${DMG_SHA}",
+              },
+              "windows_x64": {
+                  "url": win_url,
+                  "sha256": "${EXE_SHA}",
+              },
           }
-          JSON
+          print(json.dumps(manifest, indent=2, ensure_ascii=False))
+          PY
+
+          UPLOAD_FILES+=("/tmp/latest.json")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${UPLOAD_FILES[@]}" --clobber
+            gh release edit "$TAG" --latest
+          else
+            gh release create "$TAG" "${UPLOAD_FILES[@]}" \
+              --target "${GITHUB_SHA}" \
+              --title "OnlyWhen ${TAG}" \
+              --generate-notes \
+              --latest
+          fi
 
           npx --yes wrangler r2 object put "onlywhen-dist/latest.json" \
             --remote --file /tmp/latest.json \

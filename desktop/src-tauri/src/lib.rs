@@ -342,9 +342,16 @@ fn show_pet_context_menu(
     Ok(())
 }
 
+#[tauri::command]
+fn prepare_for_update(app: tauri::AppHandle) {
+    app.state::<EngineGuard>().shutdown();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(EngineGuard(Mutex::new(None)))
         .manage(PetLayoutGuard(Mutex::new(PetWindowState {
             expanded: false,
@@ -357,7 +364,8 @@ pub fn run() {
             set_pet_visible,
             get_pet_visible,
             set_pet_expanded,
-            show_pet_context_menu
+            show_pet_context_menu,
+            prepare_for_update
         ])
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();

@@ -3,6 +3,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api, clearToast, DEFAULT_SERVER, getServerUrl, localApi, toast } from "./core/api";
 import { initDesktopChrome, resizeWebPetOverlay } from "./core/platform";
+import { scheduleBackgroundUpdateCheck } from "./core/updater";
 import {
   appState,
   registerCoordinator,
@@ -202,6 +203,11 @@ document.querySelectorAll<HTMLButtonElement>(".tab-pill").forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.tab!));
 });
 settingsBtn.addEventListener("click", () => switchView("settings"));
+document.getElementById("btn-update-pill")?.addEventListener("click", () => {
+  appState.activeSettingSection = "general";
+  switchView("settings");
+});
+scheduleBackgroundUpdateCheck();
 
 connChipEl.addEventListener("click", (e) => {
   e.stopPropagation();

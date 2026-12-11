@@ -1,6 +1,6 @@
 """OnlyWhen — The silence-first AI secretary that interrupts you only when it actually matters."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from onlywhen.config import Config, load_config
 from onlywhen.runtime.orchestrator import Orchestrator

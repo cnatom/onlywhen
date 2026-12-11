@@ -13,12 +13,12 @@ from onlywhen.lifecycle import (
 )
 
 
-def test_cli_exposes_only_7_core_commands() -> None:
+def test_cli_exposes_only_core_commands() -> None:
     parser = build_parser()
     sub_actions = [a for a in parser._actions if getattr(a, "choices", None)]
     assert sub_actions, "expected top-level subcommands"
     cmds = set(sub_actions[0].choices.keys())
-    assert cmds == {"start", "stop", "status", "autostart", "link", "plugin", "uninstall"}
+    assert cmds == {"start", "stop", "status", "autostart", "link", "plugin", "update", "uninstall"}
 
 
 def test_external_footprint_registry_and_zero_residue_uninstall(tmp_path: Path, monkeypatch) -> None:

@@ -66,6 +66,23 @@ def register(router: Router, ctx: ServerContext) -> None:
     def get_health(req: Request) -> None:
         req.send_json(200, {"ok": True})
 
+    @router.get("/api/system/update", auth="local_or_link")
+    def get_system_update(req: Request) -> None:
+        from onlywhen.updater import check_for_update
+
+        home = ctx.home or Path.home() / ".onlywhen"
+        force = req.query("force") == "1"
+        res = check_for_update(home, force=force)
+        req.send_json(200, res)
+
+    @router.post("/api/system/update", auth="local_or_link")
+    def post_system_update(req: Request) -> None:
+        from onlywhen.updater import trigger_background_update
+
+        home = ctx.home or Path.home() / ".onlywhen"
+        code, payload = trigger_background_update(home)
+        req.send_json(code, payload)
+
     @router.get("/favicon.ico", auth="public")
     def get_favicon(req: Request) -> None:
         req.send_no_content()

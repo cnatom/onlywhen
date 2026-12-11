@@ -249,6 +249,45 @@ def _cmd_link(args: argparse.Namespace, cfg: Config) -> int:
     return 0
 
 
+def _cmd_update(args: argparse.Namespace) -> int:
+    import time
+
+    from onlywhen.updater import apply_self_update, check_for_update
+
+    home = resolve_home(args.home)
+    delay = float(getattr(args, "delay", 0.0) or 0.0)
+    if delay > 0:
+        time.sleep(min(delay, 10.0))
+
+    if args.check:
+        res = check_for_update(home, force=True)
+        if args.as_json:
+            _dump(res)
+            return 0 if res.get("ok") else 1
+        if not res.get("ok"):
+            _out(f"{_c('31', '✗')} 检查更新失败：{res.get('error') or '未知错误'}")
+            return 1
+        cur = res.get("current_version") or ""
+        lat = res.get("latest_version") or cur
+        if res.get("update_available"):
+            _out(f"{_c('36', '●')} 发现新版本：v{cur} → v{lat}")
+            if res.get("can_self_update"):
+                _out("  运行 owhen update 即可更新")
+        else:
+            _out(f"{_c('32', '✓')} 已是最新版本 (v{cur})")
+        return 0
+
+    res = apply_self_update(home, force=bool(args.force), restart=True)
+    if args.as_json:
+        _dump(res)
+        return 0 if res.get("ok") else 1
+    if res.get("ok"):
+        _out(f"{_c('32', '✓')} {res.get('message') or '更新完成'}")
+        return 0
+    _out(f"{_c('31', '✗')} {res.get('error') or '更新失败'}")
+    return 1
+
+
 def _cmd_uninstall(args: argparse.Namespace) -> int:
     home = resolve_home(args.home)
     purge = bool(args.purge)
@@ -291,6 +330,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(raw_argv)
 
+    if args.cmd == "update":
+        return _cmd_update(args)
     if args.cmd == "uninstall":
         return _cmd_uninstall(args)
 

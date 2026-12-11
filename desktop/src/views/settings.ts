@@ -5,6 +5,15 @@ import { esc } from "../core/dom";
 import { applyTheme, getTheme, setPetVisible } from "../core/platform";
 import { appState, type SettingSection, type ThemePref } from "../core/state";
 import {
+  checkUpdates,
+  hasRemoteBackendUpdate,
+  installDesktopUpdate,
+  isConnectedToRemoteHost,
+  subscribeUpdateState,
+  triggerRemoteBackendUpdate,
+  updateState,
+} from "../core/updater";
+import {
   renderHostMenu as renderHostMenuBase,
   renderLinkSettingsSection,
 } from "./settings_hosts";
@@ -53,6 +62,11 @@ export function initSettingsBindings(): void {
       renderSettingsDetail();
     })
   );
+  subscribeUpdateState(() => {
+    if (appState.currentTab === "settings" && appState.activeSettingSection === "general") {
+      renderSettingsDetail();
+    }
+  });
 }
 
 export function renderSettingsDetail(): void {
@@ -113,10 +127,53 @@ export function renderSettingsDetail(): void {
           <div class="kv-row">
             <div class="kv-left">
               <div class="kv-name">应用版本</div>
-              <div class="kv-desc">OnlyWhen 独立桌面端</div>
+              <div class="kv-desc">${esc(
+                updateState.desktopAvailable
+                  ? `发现新版本 v${updateState.desktopVersion}，点击即可下载并重启更新`
+                  : updateState.lastError
+                  ? updateState.lastError
+                  : updateState.checkedOnce
+                  ? `当前 v${updateState.backendInfo?.current_version || "0.3.0"} · 已是最新版本`
+                  : "OnlyWhen 独立桌面端 · v0.3.0"
+              )}</div>
             </div>
-            <span class="kv-val">v0.3.0</span>
+            <div class="kv-right" style="gap:8px;">
+              ${
+                updateState.desktopAvailable
+                  ? `<button class="btn sm primary" id="btn-install-desktop-update" data-e2e="settings.install-update" type="button" ${
+                      updateState.installingDesktop ? "disabled" : ""
+                    }>${updateState.installingDesktop ? "更新中…" : `更新至 v${esc(updateState.desktopVersion)}`}</button>`
+                  : `<button class="btn sm" id="btn-check-update" data-e2e="settings.check-update" type="button" ${
+                      updateState.checking ? "disabled" : ""
+                    }>${updateState.checking ? "检查中…" : "检查更新"}</button>`
+              }
+            </div>
           </div>
+          ${
+            hasRemoteBackendUpdate()
+              ? `<div class="kv-row">
+                  <div class="kv-left">
+                    <div class="kv-name">远程设备更新</div>
+                    <div class="kv-desc">${esc(appState.cachedHosts?.active_host_name || "远程设备")}可更新至 v${esc(
+                      updateState.backendInfo?.latest_version || ""
+                    )}</div>
+                  </div>
+                  <div class="kv-right">
+                    <button class="btn sm primary" id="btn-update-remote-host" data-e2e="settings.update-remote" type="button" ${
+                      updateState.remoteUpdating ? "disabled" : ""
+                    }>${updateState.remoteUpdating ? "更新中…" : "更新远程设备"}</button>
+                  </div>
+                </div>`
+              : isConnectedToRemoteHost() && updateState.backendInfo?.ok
+              ? `<div class="kv-row">
+                  <div class="kv-left">
+                    <div class="kv-name">远程设备版本</div>
+                    <div class="kv-desc">${esc(appState.cachedHosts?.active_host_name || "远程设备")}已是最新</div>
+                  </div>
+                  <span class="kv-val">v${esc(updateState.backendInfo.current_version || "0.3.0")}</span>
+                </div>`
+              : ""
+          }
         </div>
       </div>
     `;
@@ -126,6 +183,15 @@ export function renderSettingsDetail(): void {
         renderSettingsDetail();
       })
     );
+    document.getElementById("btn-check-update")?.addEventListener("click", () => {
+      void checkUpdates({ force: true, silent: false });
+    });
+    document.getElementById("btn-install-desktop-update")?.addEventListener("click", () => {
+      void installDesktopUpdate();
+    });
+    document.getElementById("btn-update-remote-host")?.addEventListener("click", () => {
+      void triggerRemoteBackendUpdate();
+    });
     return;
   }
 
