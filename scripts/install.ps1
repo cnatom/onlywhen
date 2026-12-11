@@ -156,7 +156,11 @@ $ArchInfo = Invoke-Step -Label '检测系统环境' -Action {
     if (-not $arch) { $arch = 'AMD64' }
     $osCaption = 'Windows'
     try {
-        $osCaption = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).Caption -replace 'Microsoft ', ''
+        $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+        $build = [int]$cv.CurrentBuildNumber
+        $verName = if ($build -ge 22000) { 'Windows 11' } else { 'Windows 10' }
+        $ed = if ($cv.EditionID) { " $($cv.EditionID)" } else { '' }
+        $osCaption = "$verName$ed"
     } catch {}
     "$osCaption · $arch"
 }
@@ -202,7 +206,15 @@ if (-not $InstalledDesktop) {
         $uvLocal = Join-Path $HOME '.local\bin\uv.exe'
         if (-not (Test-Path $uvLocal)) {
             $uvScript = (Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 20).TrimStart([char]0xFEFF)
-            & ([scriptblock]::Create($uvScript)) *>> $LogFile
+            $uvTmpPs1 = Join-Path $env:TEMP 'onlywhen-install-uv.ps1'
+            [System.IO.File]::WriteAllText($uvTmpPs1, $uvScript, [System.Text.UTF8Encoding]::new($false))
+            try {
+                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $uvTmpPs1 *>> $LogFile
+                $uvExit = $LASTEXITCODE
+            } finally {
+                Remove-Item -Force $uvTmpPs1 -ErrorAction SilentlyContinue
+            }
+            if ($uvExit -ne 0) { throw "uv 安装失败 (退出码 $uvExit)，详见 $LogFile" }
         }
         Add-ToUserPath (Join-Path $HOME '.local\bin')
         Add-ToUserPath (Join-Path $HOME '.cargo\bin')
