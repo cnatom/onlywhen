@@ -2,14 +2,11 @@ name: Desktop Build (macOS & Windows)
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "desktop/**"
-      - "src/**"
-      - "scripts/build_sidecar.py"
-      - "pyproject.toml"
-      - ".github/workflows/desktop.yml"
+    tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-desktop:
@@ -54,3 +51,81 @@ jobs:
         with:
           projectPath: desktop
           args: ${{ matrix.args }}
+
+      - name: Upload macOS DMG artifact
+        if: matrix.platform == 'macos-latest' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64-bundle
+          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+      - name: Upload Windows Setup EXE artifact
+        if: matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-bundle
+          path: desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  publish-release:
+    needs: build-desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/release-artifacts
+
+      - name: Publish to GitHub Releases & Cloudflare R2
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          DMG_SRC="$(find /tmp/release-artifacts/macos-arm64-bundle -name '*.dmg' | head -n 1)"
+          EXE_SRC="$(find /tmp/release-artifacts/windows-x64-bundle -name '*-setup.exe' | head -n 1)"
+          DMG_NAME="OnlyWhen-${VERSION}-macos-arm64.dmg"
+          EXE_NAME="OnlyWhen-${VERSION}-windows-x64-setup.exe"
+          cp "$DMG_SRC" "/tmp/${DMG_NAME}"
+          cp "$EXE_SRC" "/tmp/${EXE_NAME}"
+          DMG_SHA="$(sha256sum "/tmp/${DMG_NAME}" | awk '{print $1}')"
+          EXE_SHA="$(sha256sum "/tmp/${EXE_NAME}" | awk '{print $1}')"
+
+          gh release create "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" \
+            --title "OnlyWhen ${TAG}" \
+            --generate-notes \
+            --clobber || gh release upload "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" --clobber
+
+          npx --yes wrangler r2 object put "onlywhen-dist/releases/${TAG}/${DMG_NAME}" \
+            --remote --file "/tmp/${DMG_NAME}" \
+            --content-type "application/x-apple-diskimage"
+          npx --yes wrangler r2 object put "onlywhen-dist/releases/${TAG}/${EXE_NAME}" \
+            --remote --file "/tmp/${EXE_NAME}" \
+            --content-type "application/vnd.microsoft.portable-executable"
+
+          cat > /tmp/latest.json <<JSON
+          {
+            "version": "${VERSION}",
+            "macos_arm64": {
+              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${DMG_NAME}",
+              "sha256": "${DMG_SHA}"
+            },
+            "windows_x64": {
+              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${EXE_NAME}",
+              "sha256": "${EXE_SHA}"
+            }
+          }
+          JSON
+
+          npx --yes wrangler r2 object put "onlywhen-dist/latest.json" \
+            --remote --file /tmp/latest.json \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "no-cache"

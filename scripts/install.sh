@@ -5,7 +5,9 @@
 set -euo pipefail
 
 REPO_URL="${ONLYWHEN_REPO_URL:-https://github.com/cnatom/onlywhen.git}"
-RELEASE_API="https://api.github.com/repos/cnatom/onlywhen/releases/latest"
+MANIFEST_URL="https://onlywhen.atengmu.top/latest.json"
+SOURCE_ZIP_PRIMARY="https://onlywhen.atengmu.top/onlywhen-main.zip"
+SOURCE_ZIP_FALLBACK="https://github.com/cnatom/onlywhen/archive/refs/heads/main.zip"
 RELAY_URL="${ONLYWHEN_DEFAULT_RELAY_URL:-https://onlywhen-relay.atengmu.top}"
 HOME_DIR="${ONLYWHEN_HOME:-$HOME/.onlywhen}"
 VENV_DIR="$HOME_DIR/venv"
@@ -89,21 +91,32 @@ ARCH_NAME="$(uname -m)"
 printf "  %s✓%s 检测系统环境 %s(%s · %s)%s\n" "$C_GRN" "$C_RST" "$C_DIM" "$OS_NAME" "$ARCH_NAME" "$C_RST"
 
 # ---------------------------------------------------------------------------
-# Optional: Install native macOS Desktop App if a Release .dmg is published
+# Optional: Install native macOS Desktop App via latest.json (if published)
 # ---------------------------------------------------------------------------
 INSTALLED_MAC_APP=0
-if [ "$OS_NAME" = "Darwin" ]; then
-  DMG_URL="$(curl -fsSL --max-time 6 -H "User-Agent: OnlyWhen-Installer/0.3" "$RELEASE_API" 2>/dev/null \
-    | grep -Eo 'https://[^"]+OnlyWhen[^"]*\.dmg' | head -n 1 || true)"
+if [ "$OS_NAME" = "Darwin" ] && [ "$ARCH_NAME" = "arm64" ]; then
+  MANIFEST_JSON="$(curl -fsSL --max-time 3 -H "User-Agent: OnlyWhen-Installer/0.3" "$MANIFEST_URL" 2>/dev/null || true)"
+  DMG_URL=""
+  DMG_SHA256=""
+  if [ -n "$MANIFEST_JSON" ] && command -v python3 >/dev/null 2>&1; then
+    DMG_URL="$(printf "%s" "$MANIFEST_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('macos_arm64') or {}).get('url',''))" 2>/dev/null || true)"
+    DMG_SHA256="$(printf "%s" "$MANIFEST_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('macos_arm64') or {}).get('sha256',''))" 2>/dev/null || true)"
+  fi
   if [ -n "$DMG_URL" ]; then
     install_mac_dmg() {
       local dmg="/tmp/OnlyWhen-latest.dmg"
       local mnt="/tmp/onlywhen_dmg_mnt"
       curl -fSL "$DMG_URL" -o "$dmg"
+      if [ -n "$DMG_SHA256" ] && command -v shasum >/dev/null 2>&1; then
+        local actual
+        actual="$(shasum -a 256 "$dmg" | awk '{print $1}')"
+        [ "$actual" = "$DMG_SHA256" ]
+      fi
       mkdir -p "$mnt"
       hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
       rm -rf "/Applications/OnlyWhen.app"
       cp -R "$mnt/OnlyWhen.app" "/Applications/OnlyWhen.app"
+      xattr -cr "/Applications/OnlyWhen.app" 2>/dev/null || true
       hdiutil detach "$mnt" || true
       rm -f "$dmg"
     }
@@ -128,21 +141,52 @@ if [ "$INSTALLED_MAC_APP" -eq 0 ]; then
   }
   run_step "准备运行环境 (uv)" ensure_uv
 
+  resolve_pypi_index() {
+    if [ -n "${UV_DEFAULT_INDEX:-}" ]; then
+      printf "%s" "$UV_DEFAULT_INDEX"
+      return
+    fi
+    if [ -n "${PIP_INDEX_URL:-}" ]; then
+      printf "%s" "$PIP_INDEX_URL"
+      return
+    fi
+    for idx in \
+      "https://pypi.org/simple/" \
+      "https://mirrors.aliyun.com/pypi/simple/" \
+      "https://pypi.tuna.tsinghua.edu.cn/simple/"; do
+      if curl -fsSI --max-time 2.5 "$idx" >/dev/null 2>&1; then
+        printf "%s" "$idx"
+        return
+      fi
+    done
+    printf "%s" "https://mirrors.aliyun.com/pypi/simple/"
+  }
+
   install_onlywhen_core() {
     export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     if [ ! -x "$VENV_DIR/bin/python" ]; then
       uv venv --python 3.12 "$VENV_DIR"
     fi
-    if command -v git >/dev/null 2>&1; then
+    local pypi_idx
+    pypi_idx="$(resolve_pypi_index)"
+    echo "[INFO] Using PyPI index: $pypi_idx"
+    local zip_tmp="/tmp/onlywhen-main-$$.zip"
+    if curl -fsSL --max-time 30 "$SOURCE_ZIP_PRIMARY" -o "$zip_tmp" || curl -fsSL --max-time 30 "$SOURCE_ZIP_FALLBACK" -o "$zip_tmp"; then
+      rm -rf "$SRC_DIR"
+      mkdir -p "$SRC_DIR"
+      "$VENV_DIR/bin/python" -c "import zipfile,sys,shutil,pathlib; z=zipfile.ZipFile(sys.argv[1]); tmp=pathlib.Path(sys.argv[2]+'.tmp'); shutil.rmtree(tmp,True); z.extractall(tmp); inner=next(tmp.iterdir()); shutil.rmtree(sys.argv[2],True); shutil.move(str(inner), sys.argv[2]); shutil.rmtree(tmp,True)" "$zip_tmp" "$SRC_DIR"
+      rm -f "$zip_tmp"
+      uv pip install --python "$VENV_DIR/bin/python" --default-index "$pypi_idx" --upgrade "$SRC_DIR"
+    elif command -v git >/dev/null 2>&1; then
       if [ -d "$SRC_DIR/.git" ]; then
         git -C "$SRC_DIR" pull --ff-only
       else
         rm -rf "$SRC_DIR"
         git clone --depth 1 "$REPO_URL" "$SRC_DIR"
       fi
-      uv pip install --python "$VENV_DIR/bin/python" --upgrade "$SRC_DIR"
+      uv pip install --python "$VENV_DIR/bin/python" --default-index "$pypi_idx" --upgrade "$SRC_DIR"
     else
-      uv pip install --python "$VENV_DIR/bin/python" --upgrade "https://github.com/cnatom/onlywhen/archive/refs/heads/main.tar.gz"
+      return 1
     fi
     mkdir -p "$HOME/.local/bin"
     ln -sf "$VENV_DIR/bin/owhen" "$HOME/.local/bin/owhen"
@@ -208,7 +252,7 @@ UNIT
   fi
 
   local ok=0
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 60); do
     if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
       ok=1
       break

@@ -19,7 +19,7 @@ $RepoZipUrls  = @(
     'https://onlywhen.atengmu.top/onlywhen-main.zip',
     'https://github.com/cnatom/onlywhen/archive/refs/heads/main.zip'
 )
-$ReleaseApi   = 'https://api.github.com/repos/cnatom/onlywhen/releases/latest'
+$ManifestUrl  = 'https://onlywhen.atengmu.top/latest.json'
 $RelayUrl     = if ($env:ONLYWHEN_DEFAULT_RELAY_URL) { $env:ONLYWHEN_DEFAULT_RELAY_URL } else { 'https://onlywhen-relay.atengmu.top' }
 $HomeDir      = Join-Path $HOME '.onlywhen'
 $VenvDir      = Join-Path $HomeDir 'venv'
@@ -200,17 +200,23 @@ $ArchInfo = Invoke-Step -Label '检测系统环境' -Action {
 }
 
 # ---------------------------------------------------------------------------
-# Step 2: Check for native Desktop Installer on GitHub Releases (if published)
+# Step 2: Check for native Desktop Installer via latest.json (if published)
 # ---------------------------------------------------------------------------
 $InstalledDesktop = $false
 $DesktopExePath   = $null
 try {
-    $rel = Invoke-RestMethod -Uri $ReleaseApi -Headers @{ 'User-Agent' = 'OnlyWhen-Installer/0.3' } -TimeoutSec 3 -ErrorAction Stop
-    $asset = $rel.assets | Where-Object { $_.name -match 'OnlyWhen.*Setup.*\.exe$' -or $_.name -match 'OnlyWhen.*x64.*\.exe$' } | Select-Object -First 1
-    if ($asset -and $asset.browser_download_url) {
-        $installerTmp = Join-Path $env:TEMP $asset.name
-        Download-WithProgress -Url $asset.browser_download_url -DestPath $installerTmp -Label '下载 OnlyWhen 桌面端'
+    $manifest = Invoke-RestMethod -Uri $ManifestUrl -Headers @{ 'User-Agent' = 'OnlyWhen-Installer/0.3' } -TimeoutSec 3 -ErrorAction Stop
+    $winAsset = $manifest.windows_x64
+    if ($winAsset -and $winAsset.url) {
+        $installerTmp = Join-Path $env:TEMP 'OnlyWhen-Setup.exe'
+        Download-WithProgress -Url ([string]$winAsset.url) -DestPath $installerTmp -Label '下载 OnlyWhen 桌面端'
         Invoke-Step -Label '安装 OnlyWhen 桌面端' -Action {
+            if ($winAsset.sha256) {
+                $actual = (Get-FileHash -Path $installerTmp -Algorithm SHA256).Hash.ToLowerInvariant()
+                if ($actual -ne ([string]$winAsset.sha256).ToLowerInvariant()) {
+                    throw "安装包校验失败 (SHA256 mismatch)"
+                }
+            }
             $p = Start-Process -FilePath $installerTmp -ArgumentList '/S' -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "安装程序返回退出码 $($p.ExitCode)" }
             Remove-Item -Force $installerTmp -ErrorAction SilentlyContinue

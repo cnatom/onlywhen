@@ -19,16 +19,17 @@
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| 在 `Win11-OnlyWhen` 全新虚拟机实测 `install.ps1` | `open` | 在虚拟机任意终端（CMD / PowerShell）跑 `powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"`，实测全链路连接 Mac。 |
-| GitHub Actions 桌面端自动发版 | `open` | 补充 `.github/workflows/release.yml` 自动打包 Windows `.exe` / macOS `.dmg` 到 GitHub Releases。 |
+| 在 `Win11-OnlyWhen` 全新虚拟机实测 `install.ps1` | `done` | 已通过 `vmrun` 实测 CMD 一键命令 `powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"` 全程跑通并生成连接码。 |
+| GitHub Actions + Cloudflare R2 自动发版基础设施 | `done` | `onlywhen.atengmu.top` 已迁至 Cloudflare R2（`onlywhen-dist`），配置 `deploy-installer.yml` 与 `desktop.yml` tag 自动发版 + `latest.json`。 |
 | 纯净 macOS 虚拟机（`tart`） | `open` | 待 Windows 远端机验收后，用 `tart` 搭纯净 macOS 测双端全新体验。 |
 | 仅支持网页登录授权的邮箱 | `deferred` | 本次收件箱走密码或授权码的加密 IMAP。OAuth2、POP 和 Exchange 需要各自的账户接入流程。 |
 
 ## 4. 环境事项
 
-- 中继服务：`https://onlywhen-relay.atengmu.top`；一键安装短链：`https://onlywhen.atengmu.top/install.ps1` & `/install.sh`（均由 `ssh google` Caddy 托管，DNS 在 Cloudflare）。
+- 中继服务：`https://onlywhen-relay.atengmu.top`（`ssh google` Go 中继 + Caddy）；一键安装与发版分发：`https://onlywhen.atengmu.top`（Cloudflare R2 `onlywhen-dist` + GitHub Actions 自动同步）。
 - 本地 Windows 测试机：`~/Virtual Machines.localized/Win11-OnlyWhen.vmwarevm`（已打 `day0` 快照，账号 `atom` / `onlywhen`）。
 
 ## 5. 下一步
 
-1. 在 `Win11-OnlyWhen` 虚拟机任意终端（CMD / PowerShell）运行 `powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"`，验收一键安装、开机自启与 Mac 端跨机 WSS 连接体验。
+1. 在 Mac OnlyWhen 里粘贴 `Win11-OnlyWhen` 虚拟机生成的连接码，实测 Mac ↔ Win11 跨机 WSS RPC、AI 对话流式输出与微信插件。
+2. 推送本次提交后，可在需要时打 `git tag v0.3.0 && git push origin v0.3.0` 触发首次全自动桌面端发版（`.dmg` + `.exe` + `latest.json`）。
