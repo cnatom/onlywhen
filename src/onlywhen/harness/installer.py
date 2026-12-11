@@ -238,7 +238,7 @@ def _start_engine_job(
             invalidate_npm_cache(engine_name)
             invalidate_version_cache()
             after_path, after_ver = find_best_cli_binary(engine_name)
-            if not after_path or not after_ver:
+            if not after_path or (engine_name != "hermes" and not after_ver):
                 with _UPGRADE_LOCK:
                     job.update(status="error", version="", message=f"{meta['label']} 仍无法在此设备上启动")
                 return

@@ -462,7 +462,14 @@ def uninstall_onlywhen(
                     "powershell.exe",
                     "-NoProfile",
                     "-Command",
-                    f"Start-Sleep -Seconds 2; Remove-Item -LiteralPath '{safe_path}' -Recurse -Force -ErrorAction SilentlyContinue",
+                    (
+                        "Start-Sleep -Seconds 2; "
+                        f"Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | "
+                        f"Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.StartsWith('{safe_path}', [System.StringComparison]::OrdinalIgnoreCase) }} | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; "
+                        "Start-Sleep -Milliseconds 500; "
+                        f"Remove-Item -LiteralPath '{safe_path}' -Recurse -Force -ErrorAction SilentlyContinue"
+                    ),
                 ],
                 cwd=tempfile.gettempdir(),
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
