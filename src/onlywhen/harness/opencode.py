@@ -6,7 +6,6 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
-from pathlib import Path
 
 from onlywhen.harness.base import (
     HarnessError,
@@ -101,14 +100,10 @@ class OpenCodeHarness:
                 authenticated=False,
                 detail="Not found on PATH (see https://opencode.ai)",
             )
-        auth_candidates = [
-            Path.home() / ".local" / "share" / "opencode" / "auth.json",
-            Path.home() / ".config" / "opencode" / "opencode.json",
-            Path.home() / ".opencode" / "config.json",
-        ]
-        has_cfg = any(p.is_file() for p in auth_candidates) or bool(
-            os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
-        )
+        from onlywhen.harness.auth import discover_engine_account
+
+        acct = discover_engine_account("opencode")
+        has_cfg = bool(acct.get("account_label"))
         detail = (
             f"Attached to {self.server_url}"
             if self.server_url
@@ -118,7 +113,8 @@ class OpenCodeHarness:
             name=self.name,
             label=self.label,
             installed=True,
-            authenticated=True,
+            authenticated=has_cfg or bool(self.server_url),
+            works_without_auth=True,
             binary_path=path,
             version=version,
             detail=detail,

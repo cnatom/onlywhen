@@ -53,7 +53,16 @@ export function renderEngineDetailView(harData: HarnessesResponse, cbs: EngineDe
   const authSess = activeAuthSessions.get(eng.name) || null;
   const acctLabel = String(eng.account_label || "").trim();
   const acctPlan = String(eng.account_plan || "").trim();
-  const acctText = acctLabel ? (acctPlan ? `${acctLabel} · ${acctPlan}` : acctLabel) : eng.authenticated ? "已登录" : "尚未登录";
+  const hasAccount = Boolean(acctLabel || eng.authenticated);
+  const acctText = acctLabel
+    ? acctPlan
+      ? `${acctLabel} · ${acctPlan}`
+      : acctLabel
+    : eng.authenticated
+    ? "已登录"
+    : eng.works_without_auth
+    ? "未登录（当前使用内置免费模型）"
+    : "尚未登录";
   const hasUpdate = Boolean(eng.update_available && eng.latest_version);
   const subParts = [eng.version || eng.detail || eng.tagline || ""];
   if (isUpgrading) subParts.push("后台正在升级，切换页面不会中断…");
@@ -102,7 +111,7 @@ export function renderEngineDetailView(harData: HarnessesResponse, cbs: EngineDe
               <div class="kv-left">
                 <div class="kv-name">当前账号</div>
                 <div class="kv-desc" style="display:flex;align-items:center;gap:6px;">
-                  <span class="md-dot ${eng.authenticated || acctLabel ? "online" : "off"}"></span>
+                  <span class="md-dot ${hasAccount ? "online" : "off"}"></span>
                   <span id="eng-account-label">${esc(acctText)}</span>
                 </div>
               </div>
@@ -114,7 +123,7 @@ export function renderEngineDetailView(harData: HarnessesResponse, cbs: EngineDe
                       }>${
                         authSess && (authSess.status === "starting" || authSess.status === "pending")
                           ? "等待授权中…"
-                          : eng.authenticated || acctLabel
+                          : hasAccount
                           ? "切换账号"
                           : "登录账号"
                       }</button>`

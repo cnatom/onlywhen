@@ -340,12 +340,13 @@ class HarnessStatusManager:
             cur_reasoning = "low" if "low" in allowed_levels else allowed_levels[0]
 
         visible_sidebar = bool(sidebar_map[name]) if name in sidebar_map else installed
+        works_without_auth = bool(base_info.get("works_without_auth"))
         health_err = str(disc.get("health_error") or "")
         if not installed:
             eng_state = "not_installed"
         elif health_err:
             eng_state = "broken"
-        elif not is_auth and not real_models:
+        elif not is_auth and not works_without_auth and not real_models:
             eng_state = "needs_auth"
         else:
             eng_state = "ready"
@@ -360,6 +361,7 @@ class HarnessStatusManager:
             **base_info,
             "installed": installed,
             "authenticated": is_auth,
+            "works_without_auth": works_without_auth,
             "version": clean_ver_display,
             "current_version": upd_info.get("current_version", ""),
             "latest_version": upd_info.get("latest_version", ""),

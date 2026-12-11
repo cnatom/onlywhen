@@ -200,3 +200,104 @@ def test_opencode_repair_reports_failure_until_cli_can_start(monkeypatch) -> Non
         else:
             assert result["version"] == "1.2.3"
             assert result["binary_path"] == binary
+
+
+def test_opencode_detect_unauthenticated_is_still_ready(monkeypatch, tmp_path) -> None:
+    from onlywhen.doctor import _probe_model
+    from onlywhen.harness.auth import discover_engine_account
+    from onlywhen.harness.base import HarnessInfo
+    from onlywhen.harness.status_manager import HarnessStatusManager
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    monkeypatch.setattr("pathlib.Path.home", lambda: fake_home)
+    for var in ("XDG_DATA_HOME", "LOCALAPPDATA", "APPDATA", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("onlywhen.harness.versions.resolve_cli_binary", lambda _b, _n: ("/usr/local/bin/opencode", "1.19.6"))
+
+    # Empty auth.json and provider-less opencode.json must NOT count as authenticated
+    (fake_home / ".local" / "share" / "opencode").mkdir(parents=True)
+    (fake_home / ".local" / "share" / "opencode" / "auth.json").write_text("{}", encoding="utf-8")
+    (fake_home / ".config" / "opencode").mkdir(parents=True)
+    (fake_home / ".config" / "opencode" / "opencode.json").write_text('{"theme": "dark"}', encoding="utf-8")
+
+    info = OpenCodeHarness().detect()
+    assert info.installed is True
+    assert info.authenticated is False
+    assert info.works_without_auth is True
+    assert info.ready is True
+    assert discover_engine_account("opencode") == {"account_label": "", "account_plan": ""}
+
+    # Auto harness resolution still picks OpenCode when it is ready via free models
+    cfg = Config.for_testing(tmp_path, harness=HarnessConfig(provider="auto"))
+    monkeypatch.setattr("onlywhen.harness.registry.detect_harnesses", lambda _c: [info])
+    assert resolve_harness(cfg, role="judge").name == "opencode"
+
+    # doctor _probe_model runs (does not skip) when OpenCode is ready without user auth
+    oc = OpenCodeHarness()
+    monkeypatch.setattr(oc, "run", lambda _sys, _usr, budget=30: "OK")
+    probe = _probe_model(cfg, oc)
+    assert probe["ok"] is True
+    assert probe.get("skipped") is not True
+
+    # status_manager reports state="ready" with authenticated=False and works_without_auth=True
+    entry = HarnessStatusManager._assemble_entry(
+        name="opencode",
+        meta={"label": "OpenCode", "tagline": "", "package": "opencode-ai"},
+        base_info=info.to_dict(),
+        installed=True,
+        is_auth=info.authenticated,
+        cur_ver_raw=info.version,
+        disc={"models": [], "default_model": "", "default_reasoning": "", "health_error": ""},
+        upd_info={"current_version": "1.19.6", "latest_version": "", "update_available": False},
+        acct_info={"account_label": "", "account_plan": ""},
+        model_map={},
+        reason_map={},
+        sidebar_map={},
+        upg_job={"status": "idle", "message": ""},
+        auth_sess={"status": "idle"},
+        infer_model_vision=lambda _m: False,
+    )
+    assert entry["state"] == "ready"
+    assert entry["authenticated"] is False
+    assert entry["works_without_auth"] is True
+
+    # Unauthenticated non-free harness (e.g. codex) still requires auth
+    codex_unauth = HarnessInfo(name="codex", label="Codex", installed=True, authenticated=False)
+    assert codex_unauth.ready is False
+
+
+def test_opencode_detect_recognizes_local_credentials(monkeypatch, tmp_path) -> None:
+    from onlywhen.harness.auth import discover_engine_account
+
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    local_appdata = tmp_path / "LocalAppData"
+    monkeypatch.setattr("pathlib.Path.home", lambda: fake_home)
+    for var in ("XDG_DATA_HOME", "APPDATA", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(local_appdata))
+    monkeypatch.setattr("onlywhen.harness.versions.resolve_cli_binary", lambda _b, _n: (r"C:\nodejs\opencode.cmd", "1.19.6"))
+
+    # Windows LOCALAPPDATA\opencode\auth.json
+    (local_appdata / "opencode").mkdir(parents=True)
+    (local_appdata / "opencode" / "auth.json").write_text('{"openai": {"type": "api", "key": "sk-test"}}', encoding="utf-8")
+    info = OpenCodeHarness().detect()
+    assert info.authenticated is True
+    assert discover_engine_account("opencode") == {"account_label": "openai", "account_plan": "已登录"}
+
+    # Remove auth.json -> env var key counts as authenticated
+    (local_appdata / "opencode" / "auth.json").unlink()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-env")
+    assert OpenCodeHarness().detect().authenticated is True
+    assert discover_engine_account("opencode") == {"account_label": "环境变量 API Key", "account_plan": ""}
+
+    # Remove env var, write opencode.json with provider
+    monkeypatch.delenv("OPENAI_API_KEY")
+    (fake_home / ".config" / "opencode").mkdir(parents=True)
+    (fake_home / ".config" / "opencode" / "opencode.json").write_text(
+        '{"provider": {"anthropic": {"options": {"apiKey": "sk-ant"}}}}',
+        encoding="utf-8",
+    )
+    assert OpenCodeHarness().detect().authenticated is True
+    assert discover_engine_account("opencode") == {"account_label": "anthropic", "account_plan": "已配置"}

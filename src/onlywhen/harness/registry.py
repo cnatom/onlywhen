@@ -101,7 +101,7 @@ def resolve_harness(
 
     if chosen.lower() == "auto":
         for info in detect_harnesses(config):
-            if info.installed and info.authenticated:
+            if info.ready:
                 return build_harness(info.name, config)
         # Fallback to direct-api even if unauthenticated so error messages stay clear
         return DirectAPIHarness(config.model)

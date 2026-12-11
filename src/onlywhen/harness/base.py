@@ -27,6 +27,11 @@ class HarnessInfo:
     binary_path: str = ""
     version: str = ""
     detail: str = ""
+    works_without_auth: bool = False
+
+    @property
+    def ready(self) -> bool:
+        return self.installed and (self.authenticated or self.works_without_auth)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -37,6 +42,7 @@ class HarnessInfo:
             "binary_path": self.binary_path,
             "version": self.version,
             "detail": self.detail,
+            "works_without_auth": self.works_without_auth,
         }
 
 

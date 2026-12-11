@@ -25,9 +25,7 @@ def _probe_model(config: Config, runner: ModelRunner) -> dict[str, Any]:
         detect_fn = getattr(runner, "detect", None)
         if callable(detect_fn):
             info = detect_fn()
-            if not info.installed:
-                return {"ok": False, "skipped": True, "harness": harness_name, "detail": info.detail}
-            if not info.authenticated:
+            if not info.ready:
                 return {"ok": False, "skipped": True, "harness": harness_name, "detail": info.detail}
     elif not config.model.api_key and (config.harness.provider or "direct-api") == "direct-api":
         return {"ok": False, "skipped": True, "harness": harness_name or "direct-api", "detail": f"missing env {config.model.api_key_env}"}

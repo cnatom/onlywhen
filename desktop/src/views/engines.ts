@@ -32,7 +32,7 @@ export function renderEnginesView(harData: HarnessesResponse): void {
 
   const mkRow = (h: HarnessItem) => {
     const isAct = h.name === active;
-    const ready = h.installed && h.authenticated;
+    const ready = h.state ? h.state === "ready" : Boolean(h.installed && (h.authenticated || h.works_without_auth));
     const dotCls = isAct ? "online" : ready ? "idle" : "off";
     return `<button class="md-item ${appState.activeEngineId === h.name ? "active" : ""}" data-eng-id="${esc(h.name)}" type="button">
       <span class="md-icon">${engineIcon(h.name)}</span>

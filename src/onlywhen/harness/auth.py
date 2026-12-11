@@ -157,6 +157,7 @@ def discover_engine_account(engine_name: str) -> dict[str, str]:
         for cand in (
             Path.home() / ".config" / "opencode" / "opencode.json",
             Path.home() / ".opencode" / "opencode.json",
+            Path.home() / ".opencode" / "config.json",
         ):
             if cand.is_file():
                 try:
@@ -164,9 +165,31 @@ def discover_engine_account(engine_name: str) -> dict[str, str]:
                     provs = data.get("provider") if isinstance(data, dict) else None
                     if isinstance(provs, dict) and provs:
                         names = [str(k) for k in provs.keys() if k][:3]
-                        return {"account_label": " / ".join(names), "account_plan": "已配置"}
+                        if names:
+                            return {"account_label": " / ".join(names), "account_plan": "已配置"}
                 except Exception:
                     pass
+        auth_files: list[Path] = [Path.home() / ".local" / "share" / "opencode" / "auth.json"]
+        for env_dir in ("XDG_DATA_HOME", "LOCALAPPDATA", "APPDATA"):
+            base_dir = os.environ.get(env_dir, "").strip()
+            if base_dir:
+                auth_files.append(Path(base_dir) / "opencode" / "auth.json")
+        for auth_file in auth_files:
+            if auth_file.is_file():
+                try:
+                    data = json.loads(auth_file.read_text(encoding="utf-8", errors="replace"))
+                    if isinstance(data, dict):
+                        names = [str(k) for k, v in data.items() if k and v][:3]
+                        if names:
+                            return {"account_label": " / ".join(names), "account_plan": "已登录"}
+                except Exception:
+                    pass
+        if (
+            os.environ.get("OPENAI_API_KEY")
+            or os.environ.get("ANTHROPIC_API_KEY")
+            or os.environ.get("OPENROUTER_API_KEY")
+        ):
+            return {"account_label": "环境变量 API Key", "account_plan": ""}
         return {"account_label": "", "account_plan": ""}
 
     if engine_name == "claude":

@@ -201,6 +201,7 @@ export interface HarnessItem {
   kind?: string;
   installed: boolean;
   authenticated: boolean;
+  works_without_auth?: boolean;
   version?: string;
   latest_version?: string;
   update_available?: boolean;
