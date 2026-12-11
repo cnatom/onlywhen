@@ -26,7 +26,7 @@ const (
 	maxCompanionsPerRm = 6
 	roomIdleTTL        = 5 * time.Minute
 	writeTimeout       = 10 * time.Second
-	readIdleTimeout    = 90 * time.Second
+	readIdleTimeout    = 30 * time.Second
 	maxBurstPerSec     = 60
 )
 

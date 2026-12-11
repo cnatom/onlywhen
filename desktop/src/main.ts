@@ -17,6 +17,7 @@ import { renderFeed } from "./views/feed";
 import { evaluateOnboardingAfterOverview, initOnboarding } from "./views/onboarding";
 import { connectPetChatStream } from "./views/pet_chat";
 import {
+  applyPeerOnlineState,
   initSettingsBindings,
   renderHostMenu,
   renderSettingsDetail,
@@ -193,10 +194,36 @@ async function loadAll(force = true): Promise<void> {
 }
 
 // Register coordinator hooks before initializing views
-registerCoordinator({ loadAll, switchView });
+registerCoordinator({ loadAll, switchView, onPeerOnlineChange: applyPeerOnlineState });
 initDesktopChrome();
 initSettingsBindings();
 initOnboarding();
+
+let lastPeerProbeAt = 0;
+let peerProbeInFlight = false;
+function probeActiveRemotePeer(): void {
+  const link = appState.cachedOverview?.link;
+  if (!link?.paired || link.role !== "companion") return;
+  const now = Date.now();
+  if (peerProbeInFlight || now - lastPeerProbeAt < 4000) return;
+  lastPeerProbeAt = now;
+  peerProbeInFlight = true;
+  const epoch = appState.deviceEpoch;
+  localApi<{ peer_online?: boolean }>("/api/hosts/probe", {})
+    .then((res) => {
+      if (epoch === appState.deviceEpoch && typeof res.peer_online === "boolean") {
+        applyPeerOnlineState(res.peer_online);
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      peerProbeInFlight = false;
+    });
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") probeActiveRemotePeer();
+});
+window.addEventListener("focus", () => probeActiveRemotePeer());
 
 // Topbar navigation bindings
 document.querySelectorAll<HTMLButtonElement>(".tab-pill").forEach((btn) => {

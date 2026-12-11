@@ -201,6 +201,21 @@ def get_relay_transport_status(pairing: dict[str, Any] | None) -> dict[str, Any]
     return bridge.transport_status()
 
 
+def mark_relay_peer_unreachable(pairing: dict[str, Any] | None) -> bool:
+    """Mark the active bridge's remote peer as unreachable after an end-to-end probe/RPC timeout."""
+    if not isinstance(pairing, dict):
+        return False
+    relay_url = str(pairing.get("relay_url") or "").rstrip("/")
+    room_id = str(pairing.get("room_id") or "").strip()
+    role = str(pairing.get("role") or "").strip()
+    if not relay_url or not room_id:
+        return False
+    bridge = get_active_bridge(relay_url, room_id, role)
+    if bridge is None:
+        return False
+    return bridge.mark_peer_unreachable()
+
+
 def _http_to_ws_url(relay_url: str, room_id: str, role: str) -> str:
     base = relay_url.rstrip("/")
     if base.startswith("https://"):
@@ -235,6 +250,10 @@ class RelayClient:
         return {"ok": True, "transport": "ws"}
 
 
+RELAY_PING_INTERVAL = 10.0
+RELAY_PONG_TIMEOUT = 30.0
+
+
 class RelayBridge:
     """Persistent full-duplex E2EE WebSocket bridge between Brain <-> Companion."""
 
@@ -246,6 +265,8 @@ class RelayBridge:
         on_pet: Any = None,
         on_peer_state: Any = None,
         logger: Any = None,
+        ping_interval: float = RELAY_PING_INTERVAL,
+        pong_timeout: float = RELAY_PONG_TIMEOUT,
     ) -> None:
         self.pairing = pairing
         self.role = str(pairing.get("role") or "brain")
@@ -254,6 +275,8 @@ class RelayBridge:
         self.on_pet = on_pet
         self.on_peer_state = on_peer_state
         self.logger = logger
+        self.ping_interval = max(0.2, float(ping_interval))
+        self.pong_timeout = max(self.ping_interval * 2.0, float(pong_timeout))
         self._stop = False
         self._stop_event = threading.Event()
         self._ws_lock = threading.Lock()
@@ -261,13 +284,30 @@ class RelayBridge:
         self._transport = "connecting"
         self._peers: dict[str, int] = {}
         self._last_peer_update = 0.0
+        self._peer_unreachable = False
+
+    def _other_role(self) -> str:
+        return "companion" if self.role == "brain" else "brain"
+
+    def _effective_peers_locked(self) -> dict[str, int]:
+        eff = dict(self._peers)
+        if self._peer_unreachable:
+            eff[self._other_role()] = 0
+        return eff
+
+    def _emit_peer_state(self, peers: dict[str, int]) -> None:
+        if callable(self.on_peer_state):
+            try:
+                self.on_peer_state(peers)
+            except Exception:
+                pass
 
     def transport_status(self) -> dict[str, Any]:
-        other_role = "companion" if self.role == "brain" else "brain"
+        other_role = self._other_role()
         with self._ws_lock:
             ws_up = self._ws is not None and not self._ws.closed
             transport = "ws" if ws_up else self._transport
-            peers = dict(self._peers)
+            peers = self._effective_peers_locked()
             has_presence = self._last_peer_update > 0
         peer_online = bool(ws_up and has_presence and peers.get(other_role, 0) > 0)
         return {
@@ -276,6 +316,18 @@ class RelayBridge:
             "peer_online": peer_online,
             "peers": peers,
         }
+
+    def mark_peer_unreachable(self) -> bool:
+        """Override relay room presence to offline when an end-to-end probe or RPC times out."""
+        emit_peers: dict[str, int] | None = None
+        with self._ws_lock:
+            if not self._peer_unreachable:
+                self._peer_unreachable = True
+                emit_peers = self._effective_peers_locked()
+        if emit_peers is not None:
+            self._emit_peer_state(emit_peers)
+            return True
+        return False
 
     def try_send_ws(self, channel: str, envelope: dict[str, str]) -> bool:
         with self._ws_lock:
@@ -296,17 +348,15 @@ class RelayBridge:
                 self._ws = None
                 self._transport = "reconnecting"
                 self._peers = {"brain": 0, "companion": 0}
+                self._peer_unreachable = False
                 notify_offline = True
         if ws is not None:
             try:
                 ws.close()
             except Exception:
                 pass
-        if notify_offline and callable(self.on_peer_state):
-            try:
-                self.on_peer_state({"brain": 0, "companion": 0})
-            except Exception:
-                pass
+        if notify_offline:
+            self._emit_peer_state({"brain": 0, "companion": 0})
 
     def stop(self) -> None:
         self._stop = True
@@ -316,6 +366,7 @@ class RelayBridge:
             self._ws = None
             self._transport = "stopped"
             self._peers = {"brain": 0, "companion": 0}
+            self._peer_unreachable = False
         if ws is not None:
             try:
                 ws.close()
@@ -324,6 +375,14 @@ class RelayBridge:
         _unregister_active_bridge(self)
 
     def _dispatch_decrypted(self, expected_channel: str, item: dict[str, Any]) -> None:
+        # Receiving any authenticated frame from the remote peer proves end-to-end liveness.
+        recovered_peers: dict[str, int] | None = None
+        with self._ws_lock:
+            if self._peer_unreachable:
+                self._peer_unreachable = False
+                recovered_peers = self._effective_peers_locked()
+        if recovered_peers is not None:
+            self._emit_peer_state(recovered_peers)
         payload = item.get("payload")
         if not isinstance(payload, dict):
             return
@@ -339,15 +398,24 @@ class RelayBridge:
             "brain": int(peers.get("brain") or 0),
             "companion": int(peers.get("companion") or 0),
         }
+        other_role = self._other_role()
+        emit_peers: dict[str, int] | None = None
         with self._ws_lock:
-            changed = clean != self._peers or self._last_peer_update == 0.0
+            prev_effective = self._effective_peers_locked()
+            prev_other = int(self._peers.get(other_role, 0))
+            new_other = clean[other_role]
+            # Keep the end-to-end unreachable override while the relay still reports the same
+            # stale socket count; clear it once the relay sees the peer leave or a new peer join.
+            if self._peer_unreachable and (new_other == 0 or new_other > prev_other):
+                self._peer_unreachable = False
+            first_update = self._last_peer_update == 0.0
             self._peers = clean
             self._last_peer_update = time.time()
-        if changed and callable(self.on_peer_state):
-            try:
-                self.on_peer_state(clean)
-            except Exception:
-                pass
+            next_effective = self._effective_peers_locked()
+            if first_update or next_effective != prev_effective:
+                emit_peers = next_effective
+        if emit_peers is not None:
+            self._emit_peer_state(emit_peers)
 
     def _run_ws_session(self, expected_channel: str) -> None:
         ws_url = _http_to_ws_url(self.client.relay_url, self.client.room_id, self.role)
@@ -355,19 +423,27 @@ class RelayBridge:
         with self._ws_lock:
             self._ws = ws
             self._transport = "ws"
+            self._peer_unreachable = False
         if self.logger:
             self.logger.info("relay_ws_connected role=%s room=%s", self.role, self.client.room_id[:6])
 
         last_ping = time.monotonic()
+        last_inbound = last_ping
+        ping_sent_since_inbound = False
         try:
             while not self._stop and not self._stop_event.is_set():
                 now_mono = time.monotonic()
-                if now_mono - last_ping >= 25.0:
+                if now_mono - last_ping >= self.ping_interval:
                     ws.send_text('{"type":"ping"}')
                     last_ping = now_mono
-                raw = ws.recv_text(timeout=5.0)
+                    ping_sent_since_inbound = True
+                if ping_sent_since_inbound and now_mono - last_inbound >= self.pong_timeout:
+                    raise WebSocketClosedError("relay heartbeat timeout")
+                raw = ws.recv_text(timeout=min(5.0, self.ping_interval))
                 if raw is None:
                     continue
+                last_inbound = time.monotonic()
+                ping_sent_since_inbound = False
                 try:
                     frame = json.loads(raw)
                 except Exception:

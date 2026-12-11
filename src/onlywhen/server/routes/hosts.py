@@ -87,6 +87,11 @@ def register(router: Router, ctx: ServerContext) -> None:
     def get_hosts(req: Request) -> None:
         req.send_json(200, {"ok": True, **ctx.build_hosts_payload()})
 
+    @router.post("/api/hosts/probe")
+    def post_hosts_probe(req: Request) -> None:
+        result = ctx.probe_remote_peer()
+        req.send_json(200, {"ok": True, **result})
+
     @router.post("/api/hosts/select")
     def post_hosts_select(req: Request) -> None:
         from onlywhen.relay import PAIRING_META_KEY

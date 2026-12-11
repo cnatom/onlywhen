@@ -22,6 +22,55 @@ export function renderHostMenu(): void {
   renderHostMenuBase(updateSettingsSidebar);
 }
 
+export function applyPeerOnlineState(online: boolean): void {
+  const activeId = appState.cachedHosts?.active_host_id || "local";
+  if (activeId === "local") return;
+
+  const hostName = appState.cachedHosts?.active_host_name || "远程设备";
+  const dot = document.getElementById("conn-dot");
+  const lbl = document.getElementById("conn-label");
+  if (dot && lbl) {
+    dot.classList.toggle("ok", online);
+    lbl.textContent = online ? hostName : `${hostName}（离线）`;
+  }
+
+  if (appState.cachedOverview?.link) {
+    appState.cachedOverview.link.peer_online = online;
+  }
+  if (appState.cachedHosts?.hosts) {
+    for (const h of appState.cachedHosts.hosts) {
+      if (h.id === activeId) {
+        h.online = online;
+      }
+    }
+  }
+
+  const linkDot = document.getElementById("set-link-dot");
+  if (linkDot) {
+    linkDot.className = `md-dot ${online ? "online" : "idle"}`;
+  }
+
+  const hostMenuEl = document.getElementById("host-menu");
+  if (hostMenuEl?.classList.contains("open")) {
+    renderHostMenu();
+  }
+
+  if (
+    appState.currentTab === "settings" &&
+    (appState.activeSettingSection === "link" || appState.activeSettingSection === "general")
+  ) {
+    const activeEl = document.activeElement;
+    const isTypingInSettings = Boolean(
+      activeEl &&
+        (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT") &&
+        document.getElementById("pane-settings")?.contains(activeEl)
+    );
+    if (!isTypingInSettings) {
+      renderSettingsDetail();
+    }
+  }
+}
+
 export async function setPetMode(mode: "silent" | "companion"): Promise<void> {
   const modeSilent = document.getElementById("mode-silent") as HTMLButtonElement | null;
   const modeComp = document.getElementById("mode-companion") as HTMLButtonElement | null;
@@ -74,7 +123,15 @@ export function renderSettingsDetail(): void {
   const link = appState.cachedOverview?.link || {};
   const linkDot = document.getElementById("set-link-dot");
   if (linkDot) {
-    linkDot.className = `md-dot ${link.paired ? "online" : "off"}`;
+    const linkDotCls =
+      link.paired && link.role === "companion"
+        ? link.peer_online === true
+          ? "online"
+          : "idle"
+        : link.paired
+        ? "online"
+        : "off";
+    linkDot.className = `md-dot ${linkDotCls}`;
   }
 
   if (appState.activeSettingSection === "general") {

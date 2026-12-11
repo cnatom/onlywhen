@@ -3,7 +3,7 @@
 import { api, getServerUrl, toast } from "../core/api";
 import { compressImageFile, engineIcon, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICON_REPLY } from "../core/dom";
 import { copyText } from "../core/platform";
-import { appState, navigateTab, reloadAll } from "../core/state";
+import { appState, navigateTab, notifyPeerOnlineChange, reloadAll } from "../core/state";
 import type { HarnessItem, PetMessage, PetQuote } from "../core/types";
 import { renderChatOnboarding, shouldShowChatOnboarding } from "./onboarding";
 
@@ -638,14 +638,7 @@ export function connectPetChatStream(): void {
           if (appState.chatStream === es) void reloadAll(false);
         }, 120);
       } else if (msg.type === "peer_state") {
-        const dot = document.getElementById("conn-dot");
-        const lbl = document.getElementById("conn-label");
-        const hostName = appState.cachedHosts?.active_host_name || "远程设备";
-        if (dot && lbl && appState.cachedHosts?.active_host_id && appState.cachedHosts.active_host_id !== "local") {
-          const online = msg.peer_online === true;
-          dot.classList.toggle("ok", online);
-          lbl.textContent = online ? hostName : `${hostName}（离线）`;
-        }
+        notifyPeerOnlineChange(msg.peer_online === true);
       }
     } catch {}
   };

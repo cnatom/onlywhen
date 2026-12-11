@@ -360,3 +360,60 @@ def test_proxy_remote_rpc_fast_fails_when_ws_peer_offline(tmp_path: Any) -> None
     st_off = get_relay_transport_status(comp_pairing)
     assert st_off["connected"] is False
     assert st_off["peer_online"] is False
+
+
+def test_probe_marks_zombie_peer_unreachable_and_recovers_on_traffic(tmp_path: Any) -> None:
+    from onlywhen.mail.actions import ActionTokenService
+    from onlywhen.server.context import ServerContext
+
+    srv = _MockWSRelayServer()
+    room_id = "roomzombie123456"
+    secret = "secret-zombie-check-123"
+    brain_pairing = {"room_id": room_id, "secret": secret, "relay_url": srv.base_url, "role": "brain"}
+    comp_pairing = {"room_id": room_id, "secret": secret, "relay_url": srv.base_url, "role": "companion"}
+
+    store = Store(tmp_path / "onlywhen.sqlite3")
+    store.put("link_pairing", comp_pairing)
+    ctx = ServerContext(store, ActionTokenService("tok-secret"))
+
+    peer_events: list[dict[str, int]] = []
+    online_ev = threading.Event()
+    offline_ev = threading.Event()
+    recovered_ev = threading.Event()
+
+    def _on_peer(peers: dict[str, int]) -> None:
+        peer_events.append(dict(peers))
+        if peers.get("brain", 0) > 0:
+            if not online_ev.is_set():
+                online_ev.set()
+            elif offline_ev.is_set():
+                recovered_ev.set()
+        elif online_ev.is_set():
+            offline_ev.set()
+
+    # Brain connects but ignores RPCs (simulates half-open zombie socket on relay)
+    brain_bridge = RelayBridge(brain_pairing, on_event=lambda _ev: None)
+    comp_bridge = RelayBridge(comp_pairing, on_pet=lambda _p: None, on_peer_state=_on_peer)
+    threading.Thread(target=brain_bridge.run_forever, daemon=True).start()
+    threading.Thread(target=comp_bridge.run_forever, daemon=True).start()
+    try:
+        assert online_ev.wait(timeout=4.0)
+        assert get_relay_transport_status(comp_pairing)["peer_online"] is True
+
+        probe_res = ctx.probe_remote_peer(timeout=0.35)
+        assert probe_res == {"peer_online": False, "probed": True}
+        assert offline_ev.wait(timeout=2.0)
+        assert get_relay_transport_status(comp_pairing)["peer_online"] is False
+
+        # Stale relay pong with unchanged brain count must not resurrect online status
+        comp_bridge._handle_peers({"brain": 1, "companion": 1})
+        assert get_relay_transport_status(comp_pairing)["peer_online"] is False
+
+        # Real encrypted traffic from brain immediately restores online status
+        RelayClient(brain_pairing).send_via_relay("pet", {"type": "focus", "focus": {}})
+        assert recovered_ev.wait(timeout=4.0)
+        assert get_relay_transport_status(comp_pairing)["peer_online"] is True
+    finally:
+        comp_bridge.stop()
+        brain_bridge.stop()
+        srv.close()

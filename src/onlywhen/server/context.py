@@ -124,7 +124,12 @@ class ServerContext:
         offline_msg: str = "远程设备无响应或已离线，操作未生效",
     ) -> tuple[int, dict[str, Any]] | None:
         """If connected to a remote companion host, synchronously proxy the RPC and return (status, body)."""
-        from onlywhen.relay import RelayClient, get_relay_transport_status, get_rpc_tunnel
+        from onlywhen.relay import (
+            RelayClient,
+            get_relay_transport_status,
+            get_rpc_tunnel,
+            mark_relay_peer_unreachable,
+        )
 
         pairing = self.companion_pairing()
         if not pairing:
@@ -134,12 +139,37 @@ class ServerContext:
             return 503, {"ok": False, "error": offline_msg}
         rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), method, path, body, timeout=timeout)
         if not isinstance(rpc_resp, dict):
+            mark_relay_peer_unreachable(pairing)
             return 504, {"ok": False, "error": offline_msg}
         code = int(rpc_resp.get("status") or 502)
         rbody = rpc_resp.get("body")
         if not isinstance(rbody, dict):
             return 502, {"ok": False, "error": "远程响应格式无效"}
         return code, rbody
+
+    def probe_remote_peer(self, *, timeout: float = 4.0) -> dict[str, Any]:
+        """Run a fast end-to-end /health probe against the active remote companion peer."""
+        from onlywhen.relay import (
+            RelayClient,
+            get_relay_transport_status,
+            get_rpc_tunnel,
+            mark_relay_peer_unreachable,
+        )
+
+        pairing = self.companion_pairing()
+        if not pairing:
+            return {"peer_online": True, "probed": False}
+        t_status = get_relay_transport_status(pairing)
+        if not t_status.get("connected") or not t_status.get("peer_online"):
+            return {"peer_online": False, "probed": False}
+        try:
+            rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), "GET", "/health", timeout=timeout)
+        except Exception:
+            rpc_resp = None
+        if isinstance(rpc_resp, dict) and 200 <= int(rpc_resp.get("status") or 0) < 300:
+            return {"peer_online": True, "probed": True}
+        mark_relay_peer_unreachable(pairing)
+        return {"peer_online": False, "probed": True}
 
     # ------------------------------------------------------------------
     # Signal / Decision / Loop Resolution Helpers

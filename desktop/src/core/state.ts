@@ -108,11 +108,13 @@ export const appState: AppState = {
 export interface AppCoordinator {
   loadAll: (force?: boolean) => Promise<void>;
   switchView: (tab: string) => void;
+  onPeerOnlineChange: (online: boolean) => void;
 }
 
 let _coordinator: AppCoordinator = {
   loadAll: async () => {},
   switchView: () => {},
+  onPeerOnlineChange: () => {},
 };
 
 export function registerCoordinator(coord: AppCoordinator): void {
@@ -125,4 +127,8 @@ export function reloadAll(force = true): Promise<void> {
 
 export function navigateTab(tab: string): void {
   _coordinator.switchView(tab);
+}
+
+export function notifyPeerOnlineChange(online: boolean): void {
+  _coordinator.onPeerOnlineChange(online);
 }
