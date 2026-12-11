@@ -269,6 +269,52 @@ async function runFreshPersona(browser) {
   await page.waitForSelector("#onboard-overlay", { state: "hidden", timeout: 3000 });
   console.log("  ✓ Onboarding clean copy & close button verified");
 
+  // 1.5. Proactive Pet Chat Onboarding: animated visual demo ([安静 | 实时]) + in-chat operation cards
+  await page.waitForSelector(".ob-demo-card", { state: "visible", timeout: 5000 });
+  await auditLayoutGeometry(page, "Fresh: 宠物对话主动演示卡（安静态）");
+  await clickWithAudit(page, page.locator('[data-e2e="ob.demo-try-companion"]'), "Fresh: 演示卡切换实时伴聊");
+  await page.waitForFunction(() => document.body.innerText.includes("实时伴聊"), { timeout: 3000 });
+  await auditLayoutGeometry(page, "Fresh: 宠物对话主动演示卡（实时态）");
+  await clickWithAudit(page, page.locator('[data-e2e="ob.demo-silent"]'), "Fresh: 演示卡切回安静模式");
+  await clickWithAudit(page, page.locator('[data-e2e="ob.demo-companion"]'), "Fresh: 演示卡再次切到实时模式");
+  await clickWithAudit(page, page.locator('[data-e2e="ob.start-setup"]'), "Fresh: 展开对话内起步配置卡");
+  await page.waitForSelector(".ob-hub-card", { state: "visible", timeout: 3000 });
+  await auditLayoutGeometry(page, "Fresh: 对话内起步配置卡");
+  if (await page.locator('[data-e2e="ob.open-engine"]').isVisible()) {
+    await clickWithAudit(page, page.locator('[data-e2e="ob.open-engine"]'), "Fresh: 展开对话内引擎卡");
+  }
+  await clickWithAudit(page, page.locator('[data-e2e="ob.open-im"]'), "Fresh: 展开推荐 IM 插件卡");
+  await page.waitForSelector('[data-e2e="ob.im-select"]', { state: "visible", timeout: 5000 });
+  await clickWithAudit(page, page.locator('[data-e2e="ob.im-select"]').first(), "Fresh: 选择推荐的 IM 插件");
+  await page.waitForSelector('[data-e2e="ob.im-install"]', { state: "visible", timeout: 3000 });
+  await clickWithAudit(page, page.locator('[data-e2e="ob.im-install"]'), "Fresh: 在对话内手动安装 IM 插件", { expectWrite: true, allowRemoved: true });
+  await page.waitForSelector(".ob-plugin-frame", { state: "visible", timeout: 8000 });
+  await auditLayoutGeometry(page, "Fresh: 对话内插件配置界面");
+  // Uninstall via API so Step 4 still tests Day-0 clean marketplace install/uninstall
+  await page.request.post(`${FRESH_URL}/api/plugins/marketplace/uninstall`, { data: { id: "wechat" } });
+
+  await clickWithAudit(page, page.locator('[data-e2e="ob.open-inbox"]'), "Fresh: 展开对话内收件箱表单");
+  await page.waitForSelector("#ob-inbox-form", { state: "visible", timeout: 3000 });
+  await clickWithAudit(page, page.locator('[data-e2e="ob.inbox-submit"]'), "Fresh: 校验对话内收件箱必填项");
+  await page.waitForFunction(() => (document.getElementById("ob-em-probe")?.textContent || "").includes("有效的邮箱地址"), { timeout: 3000 });
+
+  await clickWithAudit(page, page.locator('[data-e2e="ob.open-target"]'), "Fresh: 展开对话内提醒邮箱表单");
+  await page.waitForSelector("#ob-target-form", { state: "visible", timeout: 3000 });
+  await clickWithAudit(page, page.locator('[data-e2e="ob.target-submit"]'), "Fresh: 校验对话内提醒邮箱必填项");
+  await page.waitForFunction(() => (document.getElementById("ob-tg-probe")?.textContent || "").includes("有效的接收邮箱地址"), { timeout: 3000 });
+
+  await clickWithAudit(page, page.locator('[data-e2e="ob.open-memory"]'), "Fresh: 展开对话内关注重点卡");
+  await page.waitForSelector('[data-e2e="ob.memory-chip"]', { state: "visible", timeout: 3000 });
+  await clickWithAudit(page, page.locator('[data-e2e="ob.memory-chip"]').first(), "Fresh: 切换关注重点标签");
+  await clickWithAudit(page, page.locator('[data-e2e="ob.memory-submit"]'), "Fresh: 保存对话内关注重点", { expectWrite: true, allowRemoved: true });
+  await page.waitForFunction(() => document.body.innerText.includes("已保存长期记忆"), { timeout: 5000 });
+  // Restore empty memory so Step 2 still verifies fresh empty memory
+  await page.request.post(`${FRESH_URL}/api/memory`, { data: { content: "" } });
+
+  await clickWithAudit(page, page.locator("#ob-btn-finish"), "Fresh: 完成并关闭宠物引导");
+  await page.waitForSelector(".ob-demo-card", { state: "hidden", timeout: 3000 });
+  console.log("  ✓ Proactive Pet Chat onboarding demo & inline setup cards verified");
+
   // 2. Signals & Memory (empty state + dirty-check disabled save button)
   const feedText = await page.textContent("body");
   assert(!feedText.includes("cnatom") && !feedText.includes("mujintengsh"), "Private data leaked into fresh sandbox!");

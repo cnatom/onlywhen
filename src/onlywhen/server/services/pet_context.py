@@ -111,9 +111,11 @@ def build_pet_live_context(
                 ch_lines.append("- 提醒邮箱：未配置")
         if isinstance(local_ch, dict):
             for ch_name, ch_val in local_ch.items():
-                if ch_name == "email" or not isinstance(ch_val, dict):
+                if ch_name in ("email", "html_digest") or not isinstance(ch_val, dict):
                     continue
                 plug = ctx.find_plugin(ch_name, require_installed=False)
+                if plug is None:
+                    continue
                 ch_label = getattr(plug, "label", "") or ch_name
                 ch_accts = ch_val.get("accounts") or []
                 if ch_accts:

@@ -5,6 +5,7 @@ import { compressImageFile, engineIcon, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICO
 import { copyText } from "../core/platform";
 import { appState, navigateTab, reloadAll } from "../core/state";
 import type { HarnessItem, PetMessage, PetQuote } from "../core/types";
+import { renderChatOnboarding, shouldShowChatOnboarding } from "./onboarding";
 
 let _petThinkingTimer: number | null = null;
 let _overviewRefreshTimer: number | null = null;
@@ -106,11 +107,17 @@ function renderMsgImages(imgs: string[]): string {
 }
 
 export function updatePetChatDynamic(scrollToBottom = false): void {
-  const thread = document.getElementById("chat-thread");
+  const onboardingSlot = document.getElementById("chat-onboarding-slot");
+  const thread = document.getElementById("chat-messages-slot");
   const quoteSlot = document.getElementById("reply-quote-slot");
   const imgSlot = document.getElementById("img-strip-slot");
   const imgBtn = document.getElementById("btn-chat-img");
   if (!thread || !quoteSlot || !imgSlot) return;
+
+  if (onboardingSlot) {
+    renderChatOnboarding(onboardingSlot, false, () => updatePetChatDynamic(false));
+  }
+  const showingOnboarding = Boolean(onboardingSlot && shouldShowChatOnboarding());
 
   const msgHtml = appState.petMessages.length
     ? appState.petMessages
@@ -144,6 +151,8 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
           </div>`;
         })
         .join("")
+    : showingOnboarding
+    ? ""
     : `<div class="chat-empty">
         <div class="chat-empty-title">和 OnlyWhen 聊聊</div>
         <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息、粘贴截图或直接回复桌面气泡。</div>
@@ -429,7 +438,10 @@ export function renderPetChat(scrollToBottom = false): void {
     detail.innerHTML = `
       <div class="chat-shell" id="chat-shell-root">
         <div class="chat-scroll" id="chat-scroll">
-          <div class="chat-thread" id="chat-thread"></div>
+          <div class="chat-thread" id="chat-thread">
+            <div class="chat-onboarding-slot" id="chat-onboarding-slot"></div>
+            <div class="chat-messages-slot" id="chat-messages-slot"></div>
+          </div>
         </div>
         <div class="chat-composer-wrap">
           <div id="reply-quote-slot"></div>
