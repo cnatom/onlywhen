@@ -19,7 +19,7 @@ import path from "node:path";
 import { runImTheater } from "./im_theater.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
-const AGENTS_MD_PATH = path.join(ROOT, "AGENTS.md");
+const PRODUCT_UX_DOC_PATH = path.join(ROOT, "docs", "PRODUCT_UX.md");
 const WEB_DIST_DIR = path.join(ROOT, "desktop", "dist");
 const VENV_OWHEN = path.join(ROOT, ".venv", "bin", "owhen");
 const VENV_PYTHON = path.join(ROOT, ".venv", "bin", "python");
@@ -222,21 +222,7 @@ function stopIsolatedOwhenServer(handle) {
 }
 
 function extractProductStandard() {
-  const raw = fs.readFileSync(AGENTS_MD_PATH, "utf-8");
-  const lines = raw.split("\n");
-  const kept = [];
-  let include = true;
-  for (const line of lines) {
-    if (line.startsWith("## 1. ")) {
-      include = false;
-    } else if (line.startsWith("## 2. ")) {
-      include = true;
-    } else if (line.startsWith("## 4. ")) {
-      include = false;
-    }
-    if (include) kept.push(line);
-  }
-  return kept.join("\n").trim() + "\n";
+  return fs.readFileSync(PRODUCT_UX_DOC_PATH, "utf-8").trim() + "\n";
 }
 
 function copyDirRecursive(src, dst) {
