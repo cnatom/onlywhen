@@ -20,6 +20,7 @@ classifiers = [
     "Topic :: Office/Business :: Scheduling",
 ]
 dependencies = [
+    "certifi>=2024.0",
     "dnspython>=2.6,<3",
     "tldextract>=5.2,<6",
 ]

@@ -94,6 +94,25 @@ def _mask_bytes(payload: bytes, mask_key: bytes) -> bytes:
     return bytes(a ^ b for a, b in zip(payload, repeated, strict=True))
 
 
+def _create_tls_context() -> ssl.SSLContext:
+    """Create a TLS context that trusts both the OS CA store and certifi's Mozilla bundle.
+
+    On fresh Day-0 Windows installations, Windows has not yet lazily downloaded
+    intermediate/root CAs like Let's Encrypt ISRG Root X1 into its system store,
+    so Python's default OpenSSL context alone fails TLS verification.
+    """
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+
+        cafile = certifi.where()
+        if cafile and os.path.isfile(cafile):
+            ctx.load_verify_locations(cafile=cafile)
+    except Exception:
+        pass
+    return ctx
+
+
 class WSClient:
     """Thread-safe RFC 6455 WebSocket client supporting ws:// and wss://."""
 
@@ -127,7 +146,7 @@ class WSClient:
         raw_sock = _open_tcp_or_proxy(host, port, use_tls=use_tls, timeout=timeout)
         raw_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         if use_tls:
-            ssl_ctx = ssl.create_default_context()
+            ssl_ctx = _create_tls_context()
             sock: socket.socket = ssl_ctx.wrap_socket(raw_sock, server_hostname=host)
         else:
             sock = raw_sock

@@ -75,6 +75,8 @@ def main() -> int:
         "--paths",
         str(ROOT / "src"),
         "--collect-data",
+        "certifi",
+        "--collect-data",
         "tldextract",
         "--add-data",
         f"{wechat_ui}{sep}onlywhen/plugins/wechat/ui",

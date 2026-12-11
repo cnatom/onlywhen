@@ -265,7 +265,12 @@ if [ "${#MISSING_ENGINES[@]}" -gt 0 ]; then
     ENGINE_MENU+=("O:${b}|${plain}|${desc}")
   done
 fi
-ENGINE_MENU+=("O:skip|暂不配置|暂不配置（稍后在桌面端「引擎」页选择）")
+if [ "${WANT_DESKTOP:-core}" = "desktop" ]; then
+  SKIP_ENGINE_LABEL="暂不配置（稍后在 OnlyWhen「引擎」页配置）"
+else
+  SKIP_ENGINE_LABEL="暂不配置（稍后可在已连接设备或本机控制台配置）"
+fi
+ENGINE_MENU+=("O:skip|暂不配置|${SKIP_ENGINE_LABEL}")
 
 read_menu_choice "默认 AI 引擎" "$DEFAULT_ENG" "${ONLYWHEN_ENGINE:-}" "${ENGINE_MENU[@]}"
 SELECTED_ENGINE="$MENU_RESULT"

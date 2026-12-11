@@ -376,19 +376,31 @@ class RelayBridge:
         expected_channel = "events" if self.role == "brain" else "pet"
         _register_active_bridge(self)
         backoff = 0.5
+        last_err_text = ""
         try:
             while not self._stop and not self._stop_event.is_set():
                 try:
                     self._run_ws_session(expected_channel)
                     backoff = 0.5
+                    last_err_text = ""
                 except (WebSocketHandshakeError, WebSocketClosedError, WebSocketError, OSError) as exc:
+                    err_text = f"{type(exc).__name__}: {exc}"
                     if self.logger:
-                        self.logger.debug("relay_ws_disconnected role=%s err=%s", self.role, exc)
+                        if err_text != last_err_text:
+                            self.logger.warning("relay_ws_disconnected role=%s err=%s", self.role, err_text)
+                            last_err_text = err_text
+                        else:
+                            self.logger.debug("relay_ws_disconnected role=%s err=%s", self.role, err_text)
                     self._stop_event.wait(backoff)
                     backoff = min(backoff * 2.0, 5.0)
                 except Exception as exc:
+                    err_text = f"{type(exc).__name__}: {exc}"
                     if self.logger:
-                        self.logger.debug("relay_bridge_error role=%s err=%s", self.role, exc)
+                        if err_text != last_err_text:
+                            self.logger.warning("relay_bridge_error role=%s err=%s", self.role, err_text)
+                            last_err_text = err_text
+                        else:
+                            self.logger.debug("relay_bridge_error role=%s err=%s", self.role, err_text)
                     self._stop_event.wait(backoff)
                     backoff = min(backoff * 2.0, 5.0)
         finally:

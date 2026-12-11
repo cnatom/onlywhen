@@ -476,7 +476,12 @@ if ($MissingEngines.Count -gt 0) {
         $EngineMenu += @{ Header = $false; Value = $e.Name; Label = $e.UninstLabel; Short = $e.Plain }
     }
 }
-$EngineMenu += @{ Header = $false; Value = 'skip'; Label = '暂不配置（稍后在桌面端「引擎」页选择）'; Short = '暂不配置' }
+$SkipEngineLabel = if ($WantDesktopChoice -eq 'desktop') {
+    '暂不配置（稍后在 OnlyWhen「引擎」页配置）'
+} else {
+    '暂不配置（稍后可在已连接设备或本机控制台配置）'
+}
+$EngineMenu += @{ Header = $false; Value = 'skip'; Label = $SkipEngineLabel; Short = '暂不配置' }
 
 $SelectedEngine = Read-MenuChoice -Title '默认 AI 引擎' -DefaultIndex $DefaultEngineIdx -EnvOverride ($env:ONLYWHEN_ENGINE) -Items $EngineMenu
 
