@@ -157,6 +157,7 @@ def _terminate_pid(pid: int) -> bool:
             capture_output=True,
             timeout=10,
         )
+        time.sleep(0.5)
         return True
     try:
         os.kill(pid, signal.SIGTERM)
@@ -455,7 +456,7 @@ def uninstall_onlywhen(
     if purge:
         if os_kind == "windows" and running_inside_home:
             subprocess.Popen(
-                ["cmd.exe", "/c", f'ping -n 2 127.0.0.1 >nul & rmdir /s /q "{home}"'],
+                ["cmd.exe", "/c", f'ping -n 4 127.0.0.1 >nul & rmdir /s /q "{home}"'],
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

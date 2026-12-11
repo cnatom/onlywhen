@@ -240,6 +240,7 @@ def build_managed_env(home: Path | None = None, *, extra_bins: list[Path] | None
     env["PATH"] = os.pathsep.join(prefix_dirs + ([cur_path] if cur_path else []))
     env["UV_TOOL_BIN_DIR"] = str(root / "bin")
     env["UV_TOOL_DIR"] = str(root / "uv-tools")
+    env["PYTHONUTF8"] = "1"
     return env
 
 
