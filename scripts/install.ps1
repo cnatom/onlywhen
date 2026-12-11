@@ -84,14 +84,44 @@ function Write-StepFail([string]$Label, [string]$Reason) {
     Out-Line ""
 }
 
+function Get-DisplayCols([string]$Text) {
+    $cols = 0
+    foreach ($c in $Text.ToCharArray()) {
+        $cols += if ([int]$c -gt 127) { 2 } else { 1 }
+    }
+    return $cols
+}
+
+function Trim-ToCols([string]$Text, [int]$MaxCols) {
+    if ($MaxCols -le 3) { return '' }
+    $sb = [System.Text.StringBuilder]::new()
+    $cols = 0
+    foreach ($c in $Text.ToCharArray()) {
+        $w = if ([int]$c -gt 127) { 2 } else { 1 }
+        if (($cols + $w) -gt ($MaxCols - 3)) {
+            [void]$sb.Append('...')
+            return $sb.ToString()
+        }
+        [void]$sb.Append($c)
+        $cols += $w
+    }
+    return $sb.ToString()
+}
+
 function Write-SpinnerFrame([int]$Tick, [string]$Label, [double]$Seconds, [string]$SubStatus = '') {
     if (-not $UseColor) { return }
+    $winW = 80
+    try { if ([Console]::WindowWidth -gt 24) { $winW = [Console]::WindowWidth } } catch {}
     $ch = $FRAMES[$Tick % $FRAMES.Count]
     $t  = "{0:F1}s" -f $Seconds
+    $usedCols = 5 + (Get-DisplayCols $Label) + $t.Length + 6
+    $maxSub = $winW - $usedCols - 2
     $sub = ''
-    if ($SubStatus) {
+    if ($SubStatus -and $maxSub -ge 10) {
         $clean = ($SubStatus -replace '[\r\n\t]+', ' ').Trim()
-        if ($clean.Length -gt 44) { $clean = $clean.Substring(0, 41) + '...' }
+        if ((Get-DisplayCols $clean) -gt $maxSub) {
+            $clean = Trim-ToCols $clean $maxSub
+        }
         $sub = " ${C_DIM}($clean · $t)${C_RST}"
     } else {
         $sub = " ${C_DIM}($t)${C_RST}"
