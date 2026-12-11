@@ -54,9 +54,20 @@ function Write-Banner {
 }
 
 function Write-StepDone([string]$Label, [double]$Seconds, [string]$Detail = '') {
-    $timeTxt = "{0:0.1}s" -f $Seconds
+    $timeTxt = "{0:F1}s" -f $Seconds
     $extra   = if ($Detail) { " ${C_DIM}($Detail)${C_RST}" } else { '' }
     Write-Host "`r${CLR}  ${C_GRN}✓${C_RST} ${Label}${extra}  ${C_DIM}${timeTxt}${C_RST}"
+}
+
+function Invoke-Logged([string]$Exe, [string[]]$Arguments) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } | Out-File -FilePath $LogFile -Append -Encoding UTF8
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
 }
 
 function Write-StepFail([string]$Label, [string]$Reason) {
@@ -111,7 +122,7 @@ function Download-WithProgress([string]$Url, [string]$DestPath, [string]$Label) 
             $ms = $sw.ElapsedMilliseconds
             if ($UseColor -and ($ms - $lastDraw -ge 80 -or ($total -gt 0 -and $done -ge $total))) {
                 $lastDraw = $ms
-                $mb = "{0:0.1} MB" -f ($done / 1MB)
+                $mb = "{0:F1} MB" -f ($done / 1MB)
                 if ($total -gt 0) {
                     $pct = [math]::Min(100, [math]::Floor(($done * 100.0) / $total))
                     $filled = [math]::Floor($pct / 5)
@@ -128,7 +139,7 @@ function Download-WithProgress([string]$Url, [string]$DestPath, [string]$Label) 
         $resp.Dispose()
     }
     $sw.Stop()
-    $sizeMb = "{0:0.1} MB" -f ((Get-Item $DestPath).Length / 1MB)
+    $sizeMb = "{0:F1} MB" -f ((Get-Item $DestPath).Length / 1MB)
     Write-StepDone -Label $Label -Seconds $sw.Elapsed.TotalSeconds -Detail $sizeMb
 }
 
@@ -209,8 +220,7 @@ if (-not $InstalledDesktop) {
             $uvTmpPs1 = Join-Path $env:TEMP 'onlywhen-install-uv.ps1'
             [System.IO.File]::WriteAllText($uvTmpPs1, $uvScript, [System.Text.UTF8Encoding]::new($false))
             try {
-                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $uvTmpPs1 *>> $LogFile
-                $uvExit = $LASTEXITCODE
+                $uvExit = Invoke-Logged 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uvTmpPs1)
             } finally {
                 Remove-Item -Force $uvTmpPs1 -ErrorAction SilentlyContinue
             }
@@ -226,19 +236,20 @@ if (-not $InstalledDesktop) {
 
     Invoke-Step -Label '安装 Python 3.12 与 OnlyWhen 核心服务' -Action {
         if (-not (Test-Path (Join-Path $VenvDir 'Scripts\python.exe'))) {
-            & $UvExe venv --python 3.12 $VenvDir *>> $LogFile
-            if ($LASTEXITCODE -ne 0) { throw '创建 Python 3.12 虚拟环境失败' }
+            $rc = Invoke-Logged $UvExe @('venv', '--python', '3.12', $VenvDir)
+            if ($rc -ne 0) { throw '创建 Python 3.12 虚拟环境失败，详见日志' }
         }
         $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
         $gitCmd = Get-Command git -ErrorAction SilentlyContinue
         if ($gitCmd) {
             if (Test-Path (Join-Path $SrcDir '.git')) {
-                & $gitCmd.Source -C $SrcDir pull --ff-only *>> $LogFile
+                $rc = Invoke-Logged $gitCmd.Source @('-C', $SrcDir, 'pull', '--ff-only')
             } else {
                 Remove-Item -Recurse -Force $SrcDir -ErrorAction SilentlyContinue
-                & $gitCmd.Source clone --depth 1 $RepoUrl $SrcDir *>> $LogFile
+                $rc = Invoke-Logged $gitCmd.Source @('clone', '--depth', '1', $RepoUrl, $SrcDir)
             }
-            & $UvExe pip install --python $venvPy --upgrade $SrcDir *>> $LogFile
+            if ($rc -ne 0) { throw '拉取 OnlyWhen 代码失败，详见日志' }
+            $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--upgrade', $SrcDir)
         } else {
             $zipPath = Join-Path $env:TEMP 'onlywhen-main.zip'
             Invoke-WebRequest -Uri $RepoZipUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 60
@@ -250,9 +261,9 @@ if (-not $InstalledDesktop) {
             Move-Item -Path $inner.FullName -Destination $SrcDir
             Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
             Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
-            & $UvExe pip install --python $venvPy --upgrade $SrcDir *>> $LogFile
+            $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--upgrade', $SrcDir)
         }
-        if ($LASTEXITCODE -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
+        if ($rc -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
         Add-ToUserPath (Join-Path $VenvDir 'Scripts')
         'Python 3.12'
     } | Out-Null
