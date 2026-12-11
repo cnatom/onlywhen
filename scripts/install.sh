@@ -175,10 +175,10 @@ run_step() {
   start_ts=$(date +%s)
   if [ "$IS_TTY" -eq 1 ]; then
     (
-      local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+      local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
       local i=0
       while true; do
-        local ch="${frames:$((i % 10)):1}"
+        local ch="${frames[$((i % 10))]}"
         printf "\r%s  %s%s%s %s..." "$CLR" "$C_CYN" "$ch" "$C_RST" "$label"
         i=$((i + 1))
         sleep 0.08
@@ -387,9 +387,11 @@ fi
 # ---------------------------------------------------------------------------
 if [ -n "$SELECTED_ENGINE" ] && [ "$SELECTED_ENGINE" != "skip" ]; then
   NEEDS_INST=1
-  for spec in "${INSTALLED_ENGINES[@]}"; do
-    if [ "${spec%%|*}" = "$SELECTED_ENGINE" ]; then NEEDS_INST=0; break; fi
-  done
+  if [ "${#INSTALLED_ENGINES[@]}" -gt 0 ]; then
+    for spec in "${INSTALLED_ENGINES[@]}"; do
+      if [ "${spec%%|*}" = "$SELECTED_ENGINE" ]; then NEEDS_INST=0; break; fi
+    done
+  fi
   configure_engine() {
     if [ "$NEEDS_INST" -eq 1 ]; then
       local init_resp
