@@ -416,8 +416,13 @@ def _stop_desktop_app(target_os: str) -> None:
         subprocess.run(["osascript", "-e", 'tell application "OnlyWhen" to quit'], capture_output=True, timeout=10)
         subprocess.run(["pkill", "-f", "owhen-engine"], capture_output=True, timeout=5)
     elif target_os == "windows":
+        self_pid = os.getpid()
         for proc_name in ("onlywhen-desktop.exe", "OnlyWhen.exe", "owhen-engine.exe"):
-            subprocess.run(["taskkill", "/IM", proc_name, "/F"], capture_output=True, timeout=10)
+            subprocess.run(
+                ["taskkill", "/IM", proc_name, "/FI", f"PID ne {self_pid}", "/F"],
+                capture_output=True,
+                timeout=10,
+            )
 
 
 def uninstall_onlywhen(
