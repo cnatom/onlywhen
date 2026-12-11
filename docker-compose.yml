@@ -9,11 +9,11 @@ services:
       - .env
     volumes:
       - ./config:/data/config:ro
-      - tomcat_state:/data/.state
-      - tomcat_memories:/data/memories
-      - tomcat_logs:/data/logs
+      - onlywhen_state:/data/.state
+      - onlywhen_memories:/data/memories
+      - onlywhen_logs:/data/logs
 
 volumes:
-  tomcat_state:
-  tomcat_memories:
-  tomcat_logs:
+  onlywhen_state:
+  onlywhen_memories:
+  onlywhen_logs:

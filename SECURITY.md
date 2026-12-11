@@ -2,7 +2,7 @@
 
 ## Threat Model & Architectural Defenses
 
-Tom Cat processes untrusted external content (emails, chat messages, RSS feeds). Security is enforced by architecture, not prompts alone:
+OnlyWhen processes untrusted external content (emails, chat messages, RSS feeds). Security is enforced by architecture, not prompts alone:
 
 1. **Tool-free LLM calls**: The Judgment Layer never grants shell, filesystem, or network tools to the LLM. It may only invoke 3 local read-only SQLite queries (`search_history`, `recent_outbound`, `timer_list`).
 2. **Validated post-output action whitelist**: Write actions (`loop_*`, `timer_*`, `reminder_create`) are parsed from a strict JSON envelope and validated by code *after* model generation.

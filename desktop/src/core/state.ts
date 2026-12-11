@@ -25,7 +25,6 @@ export interface AppState {
   showAddDeviceAdvanced: boolean;
   addDeviceCmdPlatform: "win" | "unix";
   showSharePanel: boolean;
-  sharePromptCopied: boolean;
   generatedShareUri: string;
   savedMemorySnapshot: string;
 
@@ -69,7 +68,6 @@ export const appState: AppState = {
   showAddDeviceAdvanced: false,
   addDeviceCmdPlatform: "win",
   showSharePanel: false,
-  sharePromptCopied: false,
   generatedShareUri: "",
   savedMemorySnapshot: "",
 

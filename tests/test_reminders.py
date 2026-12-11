@@ -6,9 +6,9 @@ import datetime as dt
 
 import pytest
 
-from tomcat.core.store import Store
-from tomcat.scheduling.calendar_caldav import MemoryCalendarProvider
-from tomcat.scheduling.reminders import ReminderError, ReminderService
+from onlywhen.core.store import Store
+from onlywhen.scheduling.calendar_caldav import MemoryCalendarProvider
+from onlywhen.scheduling.reminders import ReminderError, ReminderService
 
 
 def test_create_dedupe_and_cancel_reminder(

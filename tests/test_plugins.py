@@ -7,11 +7,11 @@ import json
 import sqlite3
 from pathlib import Path
 
-from tomcat.core.store import Store
-from tomcat.plugins.cert import CertPlugin
-from tomcat.plugins.github_trending import GitHubTrendingPlugin, parse_github_trending
-from tomcat.plugins.wangda import WangdaPlugin
-from tomcat.plugins.wechat import WeChatPlugin
+from onlywhen.core.store import Store
+from onlywhen.plugins.cert import CertPlugin
+from onlywhen.plugins.github_trending import GitHubTrendingPlugin, parse_github_trending
+from onlywhen.plugins.wangda import WangdaPlugin
+from onlywhen.plugins.wechat import WeChatPlugin
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/com.onlywhen.run.plist, replace /PATH/TO/ONLYWHEN, then:
+     launchctl load -w ~/Library/LaunchAgents/com.onlywhen.run.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.onlywhen.run</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/PATH/TO/ONLYWHEN/.venv/bin/owhen</string>
+    <string>--home</string>
+    <string>/PATH/TO/ONLYWHEN</string>
+    <string>run</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/PATH/TO/ONLYWHEN/logs/launchd-run.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/PATH/TO/ONLYWHEN/logs/launchd-run.err.log</string>
+</dict>
+</plist>

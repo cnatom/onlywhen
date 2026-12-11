@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from tomcat.core.models import SENT_FOLLOWUP_SOURCE
-from tomcat.core.store import Store
+from onlywhen.core.models import SENT_FOLLOWUP_SOURCE
+from onlywhen.core.store import Store
 
 
 def test_event_idempotency_and_singleton_report_batching(store: Store) -> None:

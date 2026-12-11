@@ -6,12 +6,12 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from tomcat.agent.runner import FakeRunner
-from tomcat.cli import main as cli_main
-from tomcat.config import CalendarConfig, Config
-from tomcat.mail.transport import MemoryMailTransport
-from tomcat.runtime.orchestrator import Orchestrator
-from tomcat.scheduling.calendar_caldav import MemoryCalendarProvider
+from onlywhen.agent.runner import FakeRunner
+from onlywhen.cli import main as cli_main
+from onlywhen.config import CalendarConfig, Config
+from onlywhen.mail.transport import MemoryMailTransport
+from onlywhen.runtime.orchestrator import Orchestrator
+from onlywhen.scheduling.calendar_caldav import MemoryCalendarProvider
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 

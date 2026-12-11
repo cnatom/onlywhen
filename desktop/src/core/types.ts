@@ -2,12 +2,13 @@
 
 export interface LinkInfo {
   paired?: boolean;
+  peer_online?: boolean;
   role?: "brain" | "companion" | string;
   relay_url?: string;
+  default_relay_url?: string;
   direct_url?: string;
   room_id?: string;
   lan_url?: string;
-  remote_skill_url?: string;
 }
 
 export interface HostInfo {
@@ -29,7 +30,6 @@ export interface HostsPayload {
 
 export interface LoopItem {
   id: string;
-  owner?: string;
   who?: string;
   what: string;
   due?: string | null;
@@ -39,11 +39,11 @@ export interface LoopItem {
 
 export interface DecisionItem {
   id: string;
-  decision_id?: string;
   decision: "speak" | "silent" | string;
   reason?: string;
   message_subject?: string;
   trigger_kind?: string;
+  source_label?: string;
   ts?: number;
   ts_iso?: string;
   acknowledged?: boolean;
@@ -76,13 +76,9 @@ export interface OverviewResponse {
   hosts?: HostsPayload;
   loops?: LoopItem[];
   closed_loops?: LoopItem[];
-  timers?: Record<string, unknown>[];
   decisions?: DecisionItem[];
   memory?: string;
-  feed?: Record<string, unknown>[];
   focus?: Record<string, unknown>;
-  channels?: Record<string, unknown>;
-  installed_plugins?: string[];
   outputs?: OutputSurface[];
   pet_messages?: PetMessage[];
   harnesses?: HarnessesResponse | null;
@@ -163,10 +159,6 @@ export interface ChannelsConfigResponse {
     targets?: EmailTarget[];
     accounts?: ChannelAccount[];
   };
-  html_digest?: {
-    max_items?: number;
-    preview_url?: string;
-  };
   link?: LinkInfo;
 }
 
@@ -210,7 +202,6 @@ export interface HarnessItem {
   installed: boolean;
   authenticated: boolean;
   version?: string;
-  current_version?: string;
   latest_version?: string;
   update_available?: boolean;
   upgrade_status?: "idle" | "running" | "done" | "error" | string;
@@ -240,8 +231,6 @@ export interface HarnessesResponse {
   active_label?: string;
   active_model?: string;
   active_vision?: boolean;
-  dream_active?: string | null;
-  configured_provider?: string | null;
   harnesses: HarnessItem[];
 }
 

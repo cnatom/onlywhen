@@ -5,16 +5,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tomcat.cli import main as cli_main
-from tomcat.config import load_config, resolve_home
-from tomcat.core.store import Store
-from tomcat.plugins.catalog import install_marketplace_plugin, list_marketplace, uninstall_marketplace_plugin
-from tomcat.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
+from onlywhen.cli import main as cli_main
+from onlywhen.config import load_config, resolve_home
+from onlywhen.core.store import Store
+from onlywhen.plugins.catalog import (
+    install_marketplace_plugin,
+    list_marketplace,
+    uninstall_marketplace_plugin,
+)
+from onlywhen.plugins.sdk import build_publish_info, scaffold_plugin, validate_plugin_dir
 
 
 def test_resolve_home_defaults_to_dot_onlywhen(monkeypatch) -> None:
     monkeypatch.delenv("ONLYWHEN_HOME", raising=False)
-    monkeypatch.delenv("TOMCAT_HOME", raising=False)
+    monkeypatch.delenv("ONLYWHEN_HOME", raising=False)
     assert resolve_home() == (Path.home() / ".onlywhen").resolve()
 
 
@@ -93,7 +97,7 @@ def test_plugin_sdk_scaffold_validate_install_publish_uninstall(tmp_path: Path) 
 
 
 def test_wechat_account_pause_persists_and_blocks_ingest(tmp_path: Path) -> None:
-    from tomcat.plugins.wechat import (
+    from onlywhen.plugins.wechat import (
         WeChatPlugin,
         is_wechat_account_enabled,
         list_wechat_accounts,
@@ -124,7 +128,7 @@ def test_wechat_account_pause_persists_and_blocks_ingest(tmp_path: Path) -> None
 
 
 def test_wechat_delete_and_uninstall_fail_closed_and_never_resurrect(tmp_path: Path) -> None:
-    from tomcat.plugins.wechat import (
+    from onlywhen.plugins.wechat import (
         WeChatPlugin,
         delete_wechat_account,
         is_wechat_account_enabled,
@@ -187,7 +191,7 @@ def test_no_blocking_browser_dialogs_in_frontend_and_plugins() -> None:
 
     root = Path(__file__).resolve().parents[1]
     pat = re.compile(r"\bwindow\.(?:confirm|alert|prompt)\s*\(")
-    scan_roots = [root / "desktop" / "src", root / "src" / "tomcat" / "plugins"]
+    scan_roots = [root / "desktop" / "src", root / "src" / "onlywhen" / "plugins"]
     offenders: list[str] = []
     for base in scan_roots:
         for f in sorted(base.rglob("*")):
@@ -201,7 +205,7 @@ def test_no_blocking_browser_dialogs_in_frontend_and_plugins() -> None:
 def test_npm_global_install_recovers_from_eexist_conflict(monkeypatch) -> None:
     import subprocess
 
-    from tomcat.harness import catalog
+    from onlywhen.harness import catalog
 
     calls: list[list[str]] = []
 
@@ -233,9 +237,10 @@ def test_npm_global_install_recovers_from_eexist_conflict(monkeypatch) -> None:
 def test_wechat_cli_doctor_only_probes_plugin_keys_and_uninstall_wipes_runtime(tmp_path: Path, capsys) -> None:
     import types
 
-    from tomcat.core.store import Store
-    from tomcat.plugins.wechat import WeChatPlugin
-    from tomcat.plugins.wechat.reader import normalize_key_payload
+    from onlywhen.core.store import Store
+    from onlywhen.plugins.wechat import WeChatPlugin
+    from onlywhen.plugins.wechat.cli import cli_doctor, cli_import_key
+    from onlywhen.plugins.wechat.reader import normalize_key_payload
 
     home = tmp_path / "home"
     store = Store(home / "userdata" / "onlywhen.sqlite3")
@@ -250,14 +255,14 @@ def test_wechat_cli_doctor_only_probes_plugin_keys_and_uninstall_wipes_runtime(t
     assert normalize_key_payload(json.loads(decoy_key.read_text(encoding="utf-8"))) == {salt_hex: key_hex}
 
     ctx = {"home": home, "store": store, "config": cfg, "server": None}
-    rc = wx._cli_doctor(types.SimpleNamespace(), ctx)
+    rc = cli_doctor(types.SimpleNamespace(), ctx)
     assert rc == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["plugin_keys"] == []
     assert doc["next_step"] == "need_key_extraction"
 
     # Import key into plugins/wechat/keys/personal.json
-    rc2 = wx._cli_import_key(types.SimpleNamespace(account="personal", src=str(decoy_key), db_dir=""), ctx)
+    rc2 = cli_import_key(types.SimpleNamespace(account="personal", src=str(decoy_key), db_dir=""), ctx)
     assert rc2 == 0
     imp = json.loads(capsys.readouterr().out)
     assert imp["ok"] is True
@@ -266,7 +271,7 @@ def test_wechat_cli_doctor_only_probes_plugin_keys_and_uninstall_wipes_runtime(t
     assert key_dest.is_file()
 
     # Doctor now sees only the plugin-managed key
-    rc3 = wx._cli_doctor(types.SimpleNamespace(), ctx)
+    rc3 = cli_doctor(types.SimpleNamespace(), ctx)
     assert rc3 == 0
     doc2 = json.loads(capsys.readouterr().out)
     assert len(doc2["plugin_keys"]) == 1

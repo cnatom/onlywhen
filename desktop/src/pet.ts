@@ -1,14 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-
-const DEFAULT_SERVER =
-  window.location.protocol.startsWith("http") && window.location.port !== "1420"
-    ? window.location.origin
-    : "http://127.0.0.1:18790";
-function getServerUrl(): string {
-  return (localStorage.getItem("ow_server_url") || DEFAULT_SERVER).replace(/\/+$/, "");
-}
+import { api, getServerUrl, localApi } from "./core/api";
+import type { HostsPayload, PetMetaResponse } from "./core/types";
 
 const petSvg = document.getElementById("white-pet")!;
 const bubbleEl = document.getElementById("bubble")!;
@@ -342,8 +336,8 @@ async function openPetNativeContextMenu() {
   ];
   try {
     const [petRes, hostRes] = await Promise.all([
-      fetch(`${getServerUrl()}/api/pet/pets`).then((r) => r.json()).catch(() => null),
-      fetch(`${getServerUrl()}/api/hosts`).then((r) => r.json()).catch(() => null),
+      api<PetMetaResponse>("/api/pet/pets").catch(() => null),
+      localApi<{ ok: boolean } & HostsPayload>("/api/hosts").catch(() => null),
     ]);
     if (petRes && petRes.ok) {
       mode = petRes.mode === "companion" ? "companion" : "silent";
@@ -351,10 +345,10 @@ async function openPetNativeContextMenu() {
       dndActive = curDnd;
     }
     if (hostRes && hostRes.ok && Array.isArray(hostRes.hosts) && hostRes.hosts.length > 0) {
-      const selId = String(hostRes.active_host_id || hostRes.selected_host_id || "local");
-      hosts = hostRes.hosts.map((h: any) => ({
+      const selId = String(hostRes.active_host_id || "local");
+      hosts = hostRes.hosts.map((h) => ({
         id: String(h.id || "local"),
-        label: String(h.name || h.label || h.id || "本机"),
+        label: String(h.name || h.id || "本机"),
         selected: String(h.id || "local") === selId,
       }));
     }
@@ -394,51 +388,44 @@ document.getElementById("m-open")!.addEventListener("click", () => {
 });
 async function switchMode(mode: "silent" | "companion") {
   menuEl.classList.remove("open");
-  await fetch(`${getServerUrl()}/api/pet/mode`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode }),
-  });
-  playState("waving", 2400);
-  showBubble(
-    "OnlyWhen",
-    mode === "companion" ? "已切至实时模式，聊天时我会在一旁即时提示。" : "已切至安静模式，仅在必要时提醒。",
-    4,
-    undefined,
-    false
-  );
+  try {
+    await api("/api/pet/mode", { mode });
+    playState("waving", 2400);
+    showBubble(
+      "OnlyWhen",
+      mode === "companion" ? "已切至实时模式，聊天时我会在一旁即时提示。" : "已切至安静模式，仅在必要时提醒。",
+      4,
+      undefined,
+      false
+    );
+  } catch (e: unknown) {
+    showBubble("OnlyWhen", e instanceof Error ? e.message : "切换模式失败，请稍后重试。", 4, undefined, false);
+  }
 }
 async function setDnd(minutes: number) {
-  const res = await fetch(`${getServerUrl()}/api/pet/mode`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dnd_minutes: minutes }),
-  })
-    .then((r) => r.json())
-    .catch(() => null);
-  dndActive = Boolean(res?.dnd_active ?? minutes > 0);
-  playState("waving", 1800);
-  const label =
-    minutes <= 0
-      ? "已取消勿扰，恢复正常提醒。"
-      : minutes >= 60
-        ? "已开启勿扰 1 小时，期间不会主动弹出提醒。"
-        : `已开启勿扰 ${minutes} 分钟，期间不会主动弹出提醒。`;
-  showBubble("OnlyWhen", label, 3.5, undefined, false);
+  try {
+    const res = await api<PetMetaResponse>("/api/pet/mode", { dnd_minutes: minutes });
+    dndActive = Boolean(res.dnd_active ?? minutes > 0);
+    playState("waving", 1800);
+    const label =
+      minutes <= 0
+        ? "已取消勿扰，恢复正常提醒。"
+        : minutes >= 60
+          ? "已开启勿扰 1 小时，期间不会主动弹出提醒。"
+          : `已开启勿扰 ${minutes} 分钟，期间不会主动弹出提醒。`;
+    showBubble("OnlyWhen", label, 3.5, undefined, false);
+  } catch (e: unknown) {
+    showBubble("OnlyWhen", e instanceof Error ? e.message : "设置勿扰失败，请稍后重试。", 4, undefined, false);
+  }
 }
 async function selectHostFromMenu(hostId: string) {
   try {
-    const res = await fetch(`${getServerUrl()}/api/hosts/select`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ host_id: hostId }),
-    }).then((r) => r.json());
-    const name =
-      res?.active_host_name || res?.selected_host?.name || res?.selected_host?.label || (hostId === "local" ? "本机" : hostId);
+    const res = await localApi<HostsPayload>("/api/hosts/select", { id: hostId });
+    const name = res.active_host_name || (hostId === "local" ? "本机" : hostId);
     playState("waving", 2000);
     showBubble("OnlyWhen", `已切换至「${name}」`, 3.5, undefined, false);
-  } catch {
-    showBubble("OnlyWhen", "切换设备失败，请打开主窗口重试。", 4, undefined, false);
+  } catch (e: unknown) {
+    showBubble("OnlyWhen", e instanceof Error ? e.message : "切换设备失败，请打开主窗口重试。", 4, undefined, false);
   }
 }
 

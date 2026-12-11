@@ -7,10 +7,7 @@ import { appState, type SettingSection, type ThemePref } from "../core/state";
 import {
   renderHostMenu as renderHostMenuBase,
   renderLinkSettingsSection,
-  selectHostById,
 } from "./settings_hosts";
-
-export { selectHostById };
 
 export function renderHostMenu(): void {
   renderHostMenuBase(updateSettingsSidebar);
@@ -165,9 +162,18 @@ export function renderSettingsDetail(): void {
       </div>
     `;
     document.getElementById("set-pet-vis")?.addEventListener("change", async (ev) => {
-      const checked = (ev.target as HTMLInputElement).checked;
-      await setPetVisible(checked);
-      toast(checked ? "已显示桌面气泡" : "已隐藏桌面气泡");
+      const cb = ev.target as HTMLInputElement;
+      const checked = cb.checked;
+      cb.disabled = true;
+      try {
+        await setPetVisible(checked);
+        toast(checked ? "已显示桌面气泡" : "已隐藏桌面气泡");
+      } catch (e: unknown) {
+        cb.checked = !checked;
+        toast(e instanceof Error ? e.message : "切换桌面气泡失败");
+      } finally {
+        cb.disabled = false;
+      }
     });
     document.getElementById("set-mode-silent")?.addEventListener("click", () => setPetMode("silent"));
     document.getElementById("set-mode-comp")?.addEventListener("click", () => setPetMode("companion"));

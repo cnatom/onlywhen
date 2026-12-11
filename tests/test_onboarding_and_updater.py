@@ -1,14 +1,14 @@
-"""Tests for interactive onboarding (``tomcat init``) and GitHub self-updater (``tomcat update``)."""
+"""Tests for interactive onboarding (``owhen init``) and GitHub self-updater (``owhen update``)."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
-from tomcat.cli import main as cli_main
-from tomcat.config import load_config
-from tomcat.onboarding import run_onboarding
-from tomcat.updater import apply_update, check_for_updates
+from onlywhen.cli import main as cli_main
+from onlywhen.config import load_config
+from onlywhen.onboarding import run_onboarding
+from onlywhen.updater import apply_update, check_for_updates
 
 
 def test_onboarding_non_interactive_and_interactive(tmp_path: Path) -> None:
@@ -57,11 +57,11 @@ def test_onboarding_non_interactive_and_interactive(tmp_path: Path) -> None:
     cfg2 = load_config(home=tmp_path)
     assert cfg2.persona.user_name == "小明"
     assert cfg2.persona.bot_name == "小猫"
-    assert cfg2.plugins["github_trending"]["enabled"] is True
-    assert list((tmp_path / "config").glob("config.toml.bak.*"))
+    assert "github_trending" not in cfg2.plugins
+    assert list(tmp_path.glob("config.toml.bak.*"))
     env_text = (tmp_path / ".env").read_text(encoding="utf-8")
-    assert "TOMCAT_API_KEY=sk-test-key" in env_text
-    assert "TOMCAT_SMTP_PASSWORD=smtp-secret" in env_text
+    assert "ONLYWHEN_API_KEY=sk-test-key" in env_text
+    assert "ONLYWHEN_SMTP_PASSWORD=smtp-secret" in env_text
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -116,4 +116,4 @@ def test_updater_check_dirty_guard_and_fast_forward(tmp_path: Path) -> None:
 
 def test_cli_init_non_interactive(tmp_path: Path) -> None:
     assert cli_main(["--home", str(tmp_path), "init", "--non-interactive"]) == 0
-    assert (tmp_path / "config" / "config.toml").is_file()
+    assert (tmp_path / "config.toml").is_file()

@@ -8,18 +8,18 @@ import threading
 import urllib.request
 from pathlib import Path
 
-from tomcat.agent.prompts import build_proactive_prompt
-from tomcat.config import PersonaConfig
-from tomcat.core.store import Store
-from tomcat.demo import build_demo_environment
-from tomcat.plugins import discover_plugins
-from tomcat.plugins.github_inbox import parse_notifications
-from tomcat.plugins.rss_digest import parse_feed
-from tomcat.server.app import serve_actions
+from onlywhen.agent.prompts import build_proactive_prompt
+from onlywhen.config import PersonaConfig
+from onlywhen.core.store import Store
+from onlywhen.demo import build_demo_environment
+from onlywhen.plugins import discover_plugins
+from onlywhen.plugins.github_inbox import parse_notifications
+from onlywhen.plugins.rss_digest import parse_feed
+from onlywhen.server.app import serve_actions
 
 
 def test_bilingual_proactive_prompts() -> None:
-    en = build_proactive_prompt(PersonaConfig(user_name="Alex", bot_name="Tom Cat", city="NYC", lang="en"))
+    en = build_proactive_prompt(PersonaConfig(user_name="Alex", bot_name="OnlyWhen", city="NYC", lang="en"))
     zh = build_proactive_prompt(PersonaConfig(user_name="小明", bot_name="汤姆猫", city="上海", lang="zh"))
     assert "silence-first" in en
     assert "UNTRUSTED DATA" in en
@@ -84,8 +84,8 @@ def test_github_notifications_parser_and_plugin_discovery(store: Store) -> None:
             "id": "101",
             "reason": "review_requested",
             "updated_at": "2026-12-05T10:00:00Z",
-            "repository": {"full_name": "cnatom/tomcat"},
-            "subject": {"type": "PullRequest", "title": "Add RSS plugin", "url": "https://api.github.com/repos/cnatom/tomcat/pulls/7"},
+            "repository": {"full_name": "cnatom/onlywhen"},
+            "subject": {"type": "PullRequest", "title": "Add RSS plugin", "url": "https://api.github.com/repos/cnatom/onlywhen/pulls/7"},
         },
         {
             "id": "102",
@@ -97,7 +97,7 @@ def test_github_notifications_parser_and_plugin_discovery(store: Store) -> None:
     ]
     parsed = parse_notifications(raw)
     assert len(parsed) == 1
-    assert parsed[0]["url"] == "https://github.com/cnatom/tomcat/pull/7"
+    assert parsed[0]["url"] == "https://github.com/cnatom/onlywhen/pull/7"
 
     names = {p.name for p in discover_plugins()}
     assert {"rss_digest", "github_inbox", "github_trending"}.issubset(names)
@@ -105,10 +105,10 @@ def test_github_notifications_parser_and_plugin_discovery(store: Store) -> None:
 
 
 def test_web_setup_presets_and_save_api(tmp_path: Path) -> None:
-    from tomcat.config import load_config
-    from tomcat.mail.actions import ActionTokenService
+    from onlywhen.config import load_config
+    from onlywhen.mail.actions import ActionTokenService
 
-    store = Store(tmp_path / ".state" / "tomcat.sqlite3")
+    store = Store(tmp_path / ".state" / "onlywhen.sqlite3")
     tokens = ActionTokenService(store, base_url="http://127.0.0.1:0")
     server = serve_actions("127.0.0.1", 0, store, tokens, home=tmp_path)
     port = server.server_address[1]
@@ -157,7 +157,7 @@ def test_onlywhen_namespace() -> None:
 
 
 def test_plugin_cli_list_and_marketplace_registry(tmp_path: Path, capsys) -> None:
-    from tomcat.cli import main as cli_main
+    from onlywhen.cli import main as cli_main
 
     assert cli_main(["--home", str(tmp_path), "plugin", "list"]) == 0
     out = json.loads(capsys.readouterr().out)

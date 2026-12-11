@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import time
 
-from tomcat.companion import CompanionEngine
+from onlywhen.companion import CompanionEngine
 
 
 def test_background_group_is_silent_until_user_speaks() -> None:

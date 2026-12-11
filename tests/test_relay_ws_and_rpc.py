@@ -11,9 +11,9 @@ import threading
 import time
 from typing import Any
 
-from tomcat.core.store import Store
-from tomcat.relay import RelayBridge, RelayClient, RelayRPCTunnel, get_relay_transport_status
-from tomcat.relay_ws import WSClient
+from onlywhen.core.store import Store
+from onlywhen.relay import RelayBridge, RelayClient, RelayRPCTunnel, get_relay_transport_status
+from onlywhen.relay_ws import WSClient
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -323,8 +323,8 @@ def test_ws_relay_bridge_concurrent_rpc_and_streaming() -> None:
 
 
 def test_proxy_remote_rpc_fast_fails_when_ws_peer_offline(tmp_path: Any) -> None:
-    from tomcat.mail.actions import ActionTokenService
-    from tomcat.server.context import ServerContext
+    from onlywhen.mail.actions import ActionTokenService
+    from onlywhen.server.context import ServerContext
 
     srv = _MockWSRelayServer()
     room_id = "roomoffline998877"

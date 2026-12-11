@@ -4,19 +4,16 @@
 
 ## 1. 当前基线（2026-12-11）
 
-- 当前基线为 `main`，传输层已彻底收敛为 **单一权威实现：纯 WebSocket 全双工 E2EE 长连接**，移除全部旧版 HTTP 短轮询降级代码与假在线状态。
+- 当前基线为 `main`，已按 `AGENTS.md` 硬规则完成全仓重构与旧品牌 `tomcat` 全面清空（包目录统一为 `src/onlywhen/`，移除全部 Pre-launch 迁移 shim、双写状态、死代码与插件隔离泄漏）。
 - 官方中继 `https://onlywhen-relay.atengmu.top` 与唯一安装短链 `https://onlywhen.atengmu.top/install.{ps1,sh}` 均已在线运行。
-- Python **95/95**、Ruff、`go vet` 和 TypeScript/Vite 构建全部通过。
+- Python **95/95**、Ruff、`go vet`、TypeScript（0 错误）和 Vite 构建全部通过，桌面端 `OnlyWhen.app` 已随新 sidecar 联编并重启验证。
 
-## 2. 本轮结果（移除旧版 HTTP 短轮询 + 严格 Fail-Closed 在线判定）
+## 2. 本轮结果（全仓软件工程重构 + 清空 `tomcat` 旧品牌）
 
-- **单一传输层收敛（零旧版轮询残留）**：
-  - `src/tomcat/relay.py`、`relay/self-hosted/main.go`、`relay/cloudflare-worker/worker.js` 全面移除 `/send`、`/poll`、`poll_via_relay`、`_run_http_poll_window` 与内存游标/队列，仅保留纯全双工 WebSocket 盲转发。
-  - `src/tomcat/server/context.py` `proxy_remote_rpc()` 改为只要 WSS 未连接或 `peer_online` 不为真即秒级 fast-fail `503`。
-- **严格 Fail-Closed 在线状态（消灭假绿点）**：
-  - `get_relay_transport_status()` 与 `RelayBridge.transport_status()` 永远返回严格布尔值（绝不返回模糊的 `None`），并在断线 `_drop_ws()` 时立即广播离线 `peer_state`。
-  - `src/tomcat/server/services/hosts_channels.py` 移除硬编码 `"online": True`，改为输出真实 WSS 对端在线状态。
-  - `desktop/src/main.ts`、`pet_chat.ts`、`settings.ts`、`settings_hosts.ts` 四处 UI 统一按 `peer_online === true` 渲染在线绿点，离线时清晰显示「已离线」并保留只读缓存浏览。
+- **包名与品牌彻底统一**：`src/tomcat/` 全面迁入 `src/onlywhen/`，移除 `pyproject.toml` 中的 `tomcat` 脚本别名、`TOMCAT_*` 环境变量及部署模板旧名。
+- **死代码与 Pre-launch 兼容层清零**：删除 `sent_followups.py`、`e2e/test_fresh_user.mjs`、7 个 0 引用 HTTP 路由、65 行死 CSS、不可达设置分支、`store.py` 6 处 `ALTER TABLE` 迁移 shim、`harness_override` 双写与 100% 死路径 `relay_control` / `_CONTROL_ROUTES`。
+- **插件隔离与真实 Bug 修复**：清除核心代码中的 `wechat`/`cert` 硬编码泄漏；修复桌面气泡切主机字段名 `host_id` → `id` Bug、聊天视图全局 `document` 监听器泄漏、远端 RPC 吞错假成功及 `LinkInfo` 4 处 TS 编译错误。
+- **去重与巨型模块拆分**：拆分 `plugins/wechat/__init__.py`（966 行 → `__init__.py` / `accounts.py` / `cli.py`）；合并 `dream.py`、`judge.py`、`hosts.py`、`marketplace.ts`、`feed.ts` 重复逻辑。
 
 ## 3. 活跃队列
 

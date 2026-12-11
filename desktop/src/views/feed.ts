@@ -1,10 +1,32 @@
 /** Signal Feed view: Pet Chat, Active Signals & Loops, Silent Log, All, and Archived. */
 
 import { api, toast } from "../core/api";
-import { esc, withButtonLoading } from "../core/dom";
+import { armInlineConfirm, esc, withButtonLoading } from "../core/dom";
 import { appState, reloadAll } from "../core/state";
-import type { OverviewResponse } from "../core/types";
+import type { DecisionItem, OverviewResponse } from "../core/types";
 import { mergePetMessages, renderPetChat } from "./pet_chat";
+
+function formatDecisionKind(d: DecisionItem): string {
+  if (d.source_label) return d.source_label;
+  const s = String(d.trigger_kind || "").toLowerCase();
+  if (s === "email" || s === "mail") return "邮件";
+  if (s === "timer" || s === "reminder") return "定时提醒";
+  const matched = appState.cachedOutsData?.inputs?.find((ch) => ch.name === s);
+  if (matched?.label) return matched.label;
+  return s || "消息";
+}
+
+function formatDecisionTs(iso: string): string {
+  if (!iso) return "";
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+  if (!m) return iso;
+  const now = new Date();
+  const isToday =
+    now.getFullYear() === Number(m[1]) &&
+    now.getMonth() + 1 === Number(m[2]) &&
+    now.getDate() === Number(m[3]);
+  return isToday ? `今天 ${m[4]}` : `${m[2]}-${m[3]} ${m[4]}`;
+}
 
 export function renderFeed(overview: OverviewResponse): void {
   const loops = overview.loops || [];
@@ -89,30 +111,12 @@ export function renderFeed(overview: OverviewResponse): void {
             </div>
           </div>`);
       }
-      const formatKind = (k: string) => {
-        const s = String(k || "").toLowerCase();
-        if (s === "email" || s === "mail") return "邮件";
-        if (s === "wechat" || s === "wx") return "微信";
-        if (s === "timer" || s === "reminder") return "定时提醒";
-        return s || "消息";
-      };
-      const formatTs = (iso: string) => {
-        if (!iso) return "";
-        const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
-        if (!m) return iso;
-        const now = new Date();
-        const isToday =
-          now.getFullYear() === Number(m[1]) &&
-          now.getMonth() + 1 === Number(m[2]) &&
-          now.getDate() === Number(m[3]);
-        return isToday ? `今天 ${m[4]}` : `${m[2]}-${m[3]} ${m[4]}`;
-      };
       const listToShow = appState.activeFeedNav === "active" ? spokenActive : spoken;
       for (const d of listToShow) {
         const isAck = Boolean(d.acknowledged);
         const subj = d.message_subject || "重要提醒";
-        const kindLabel = formatKind(d.trigger_kind || "");
-        const timeLabel = formatTs(d.ts_iso || "");
+        const kindLabel = formatDecisionKind(d);
+        const timeLabel = formatDecisionTs(d.ts_iso || "");
         rows.push(`
           <div class="sig-row">
             <div class="sig-main">
@@ -136,21 +140,16 @@ export function renderFeed(overview: OverviewResponse): void {
       }
     }
     if (appState.activeFeedNav === "silent" || appState.activeFeedNav === "all") {
-      const formatKindS = (k: string) => (k === "email" ? "邮件" : k === "wechat" ? "微信" : k || "消息");
-      const formatTsS = (iso: string) => {
-        const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
-        return m ? `${m[2]}-${m[3]} ${m[4]}` : iso || "";
-      };
       for (const d of silent) {
         rows.push(`
           <div class="sig-row">
             <div class="sig-main">
               <div class="sig-head">
                 <span class="tag">已静默</span>
-                <span class="sig-title">${esc(d.message_subject || formatKindS(d.trigger_kind || ""))}</span>
+                <span class="sig-title">${esc(d.message_subject || formatDecisionKind(d))}</span>
               </div>
               <div class="sig-desc">${esc(d.reason || "已忽略，无需处理")}</div>
-              <div class="sig-detail-meta">${esc([formatKindS(d.trigger_kind || ""), formatTsS(d.ts_iso || "")].filter(Boolean).join(" · "))}</div>
+              <div class="sig-detail-meta">${esc([formatDecisionKind(d), formatDecisionTs(d.ts_iso || "")].filter(Boolean).join(" · "))}</div>
             </div>
           </div>`);
       }
@@ -206,11 +205,7 @@ export function renderFeed(overview: OverviewResponse): void {
   );
   el.querySelectorAll<HTMLButtonElement>("[data-del-loop]").forEach((b) =>
     b.addEventListener("click", async () => {
-      if (b.dataset.confirm !== "1") {
-        b.dataset.confirm = "1";
-        b.textContent = "确认删除？";
-        return;
-      }
+      if (!armInlineConfirm(b, "确认删除？")) return;
       const id = b.dataset.delLoop!;
       try {
         await withButtonLoading(b, "删除中…", async () => {
@@ -218,10 +213,8 @@ export function renderFeed(overview: OverviewResponse): void {
           toast("已彻底删除");
           await reloadAll();
         });
-      } catch (e: any) {
-        b.dataset.confirm = "";
-        b.textContent = "删除";
-        toast(e.message);
+      } catch (e: unknown) {
+        toast(e instanceof Error ? e.message : "删除失败");
       }
     })
   );
@@ -234,18 +227,14 @@ export function renderFeed(overview: OverviewResponse): void {
           toast("已恢复到待处理");
           await reloadAll();
         });
-      } catch (e: any) {
-        toast(e.message);
+      } catch (e: unknown) {
+        toast(e instanceof Error ? e.message : "操作失败");
       }
     })
   );
   el.querySelectorAll<HTMLButtonElement>("[data-del-dec]").forEach((b) =>
     b.addEventListener("click", async () => {
-      if (b.dataset.confirm !== "1") {
-        b.dataset.confirm = "1";
-        b.textContent = "确认删除？";
-        return;
-      }
+      if (!armInlineConfirm(b, "确认删除？")) return;
       const decId = b.dataset.delDec!;
       try {
         await withButtonLoading(b, "删除中…", async () => {
@@ -253,10 +242,8 @@ export function renderFeed(overview: OverviewResponse): void {
           toast("已彻底删除");
           await reloadAll();
         });
-      } catch (e: any) {
-        b.dataset.confirm = "";
-        b.textContent = "删除";
-        toast(e.message);
+      } catch (e: unknown) {
+        toast(e instanceof Error ? e.message : "删除失败");
       }
     })
   );

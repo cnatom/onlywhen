@@ -123,8 +123,8 @@ out = {"available": False}
 if cfg_path.exists():
     d = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
     mail = d.get("mail") or {}
-    imap_pw = env.get(mail.get("imap_password_env") or "TOMCAT_IMAP_PASSWORD", "")
-    smtp_pw = env.get(mail.get("smtp_password_env") or "TOMCAT_SMTP_PASSWORD", "") or imap_pw
+    imap_pw = env.get(mail.get("imap_password_env") or "ONLYWHEN_IMAP_PASSWORD", "")
+    smtp_pw = env.get(mail.get("smtp_password_env") or "ONLYWHEN_SMTP_PASSWORD", "") or imap_pw
     email_addr = mail.get("imap_user") or mail.get("smtp_user") or mail.get("account") or ""
     if email_addr and (imap_pw or smtp_pw):
         out = {
@@ -161,7 +161,7 @@ function startIsolatedOwhenServer(opts, serverLogPath) {
   const cmd = fs.existsSync(VENV_OWHEN) ? VENV_OWHEN : VENV_PYTHON;
   const args = fs.existsSync(VENV_OWHEN)
     ? ["--home", QA_HOME_DIR, "action-server", "--host", "127.0.0.1", "--port", String(opts.port)]
-    : ["-m", "tomcat.cli", "--home", QA_HOME_DIR, "action-server", "--host", "127.0.0.1", "--port", String(opts.port)];
+    : ["-m", "onlywhen.cli", "--home", QA_HOME_DIR, "action-server", "--host", "127.0.0.1", "--port", String(opts.port)];
 
   console.log(`[explorer] Starting isolated physical-machine owhen server on http://127.0.0.1:${opts.port} ...`);
   const child = spawn(cmd, args, {
@@ -169,7 +169,7 @@ function startIsolatedOwhenServer(opts, serverLogPath) {
     env: {
       ...process.env,
       ONLYWHEN_HOME: QA_HOME_DIR,
-      TOMCAT_HOME: QA_HOME_DIR,
+      ONLYWHEN_HOME: QA_HOME_DIR,
       ONLYWHEN_WEB_DIST: WEB_DIST_DIR,
     },
     stdio: ["ignore", logFd, logFd],

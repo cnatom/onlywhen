@@ -55,8 +55,11 @@ export async function renderEmailChannel(
       const cfg = await api<ChannelsConfigResponse>("/api/channels/config", undefined, pinnedBase);
       if (isStale()) return;
       appState.cachedEmailCfg = cfg;
-    } catch {
+    } catch (e: unknown) {
       if (isStale()) return;
+      const msg = e instanceof Error ? e.message : "加载邮箱配置失败";
+      detail.innerHTML = `<div class="detail-page"><div class="detail-head"><div><div class="detail-title">邮箱</div><div class="detail-sub">${esc(msg)}</div></div></div></div>`;
+      return;
     }
   }
   if (isStale()) return;
@@ -151,7 +154,7 @@ export async function renderEmailChannel(
           </div>
         </div>
         ${inboxRows}
-        <form class="form-block" id="inbox-add-form" aria-label="添加收件箱" novalidate style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
+        <form class="form-block" id="inbox-add-form" aria-label="添加收件箱" novalidate style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);">
           <div class="form-row-2">
             <div>
               <label class="field-lbl" for="em-addr">邮箱地址</label>
@@ -215,7 +218,7 @@ export async function renderEmailChannel(
           </div>
         </div>
         ${targetRows}
-        <div class="form-block" id="target-add-form" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
+        <div class="form-block" id="target-add-form" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);">
           <div class="form-row-2">
             <div>
               <div class="field-lbl">接收邮箱地址</div>

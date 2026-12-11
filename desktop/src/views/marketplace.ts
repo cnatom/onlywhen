@@ -124,24 +124,17 @@ export async function renderMarketplace(
   }
 
   const cats = ["全部", "即时通讯", "邮件与效率"];
-  const q = appState.marketplaceQuery.trim().toLowerCase();
-  const filtered = list.filter((p) => {
-    if (appState.marketplaceCat !== "全部" && p.category !== appState.marketplaceCat) return false;
-    if (q && !`${p.name} ${p.tagline} ${p.description} ${p.id}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
-
-  const catHtml = cats
-    .map(
-      (c) =>
-        `<button class="mode-opt ${appState.marketplaceCat === c ? "active" : ""}" data-mkt-cat="${esc(c)}" type="button">${esc(c)}</button>`
-    )
-    .join("");
-
-  const cardsHtml = filtered.length
-    ? filtered
-        .map(
-          (p) => `
+  const buildCardsHtml = (): string => {
+    const q = appState.marketplaceQuery.trim().toLowerCase();
+    const filtered = list.filter((p) => {
+      if (appState.marketplaceCat !== "全部" && p.category !== appState.marketplaceCat) return false;
+      if (q && !`${p.name} ${p.tagline} ${p.description} ${p.id}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    return filtered.length
+      ? filtered
+          .map(
+            (p) => `
         <div class="mkt-card" data-mkt-open="${esc(p.id)}">
           <div class="mkt-card-top">
             <div>
@@ -166,9 +159,19 @@ export async function renderMarketplace(
             <span>查看详情 →</span>
           </div>
         </div>`
-        )
-        .join("")
-    : `<div class="empty">没有匹配的插件</div>`;
+          )
+          .join("")
+      : `<div class="empty">没有匹配的插件</div>`;
+  };
+
+  const catHtml = cats
+    .map(
+      (c) =>
+        `<button class="mode-opt ${appState.marketplaceCat === c ? "active" : ""}" data-mkt-cat="${esc(c)}" type="button">${esc(c)}</button>`
+    )
+    .join("");
+
+  const cardsHtml = buildCardsHtml();
 
   detail.innerHTML = `
     <div class="detail-page">
@@ -251,43 +254,7 @@ export async function renderMarketplace(
   const renderCardsOnly = () => {
     const slot = document.getElementById("mkt-grid-slot");
     if (!slot) return;
-    const qq = appState.marketplaceQuery.trim().toLowerCase();
-    const flt = list.filter((p) => {
-      if (appState.marketplaceCat !== "全部" && p.category !== appState.marketplaceCat) return false;
-      if (qq && !`${p.name} ${p.tagline} ${p.description} ${p.id}`.toLowerCase().includes(qq)) return false;
-      return true;
-    });
-    slot.innerHTML = flt.length
-      ? flt
-          .map(
-            (p) => `
-        <div class="mkt-card" data-mkt-open="${esc(p.id)}">
-          <div class="mkt-card-top">
-            <div>
-              <div class="mkt-card-name">${esc(p.name)}</div>
-              <div class="mkt-card-tag">${esc(p.tagline)}</div>
-            </div>
-            ${
-              p.installed
-                ? `<div style="display:flex;align-items:center;gap:6px;">
-                    <span class="tag ok">已安装</span>
-                    ${
-                      p.uninstallable !== false
-                        ? `<button class="btn sm danger" data-mkt-uninstall="${esc(p.id)}" type="button">卸载</button>`
-                        : ""
-                    }
-                  </div>`
-                : `<button class="btn sm primary" data-mkt-install="${esc(p.id)}" type="button">安装</button>`
-            }
-          </div>
-          <div class="mkt-card-foot">
-            <span>${esc(p.author)} · v${esc(p.version)}</span>
-            <span>查看详情 →</span>
-          </div>
-        </div>`
-          )
-          .join("")
-      : `<div class="empty">没有匹配的插件</div>`;
+    slot.innerHTML = buildCardsHtml();
     bindGridEvents(slot);
   };
 

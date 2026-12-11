@@ -2,15 +2,15 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
-RUN useradd -m -u 1000 tomcat
+RUN useradd -m -u 1000 onlywhen
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 
 RUN pip install --no-cache-dir -e ".[caldav]" \
     && mkdir -p /data/config /data/.state /data/memories /data/logs \
-    && chown -R tomcat:tomcat /app /data
+    && chown -R onlywhen:onlywhen /app /data
 
-USER tomcat
+USER onlywhen
 ENV ONLYWHEN_HOME=/data \
     PYTHONUNBUFFERED=1
 

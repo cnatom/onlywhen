@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 from typing import Any
 
-from tomcat.config import load_config
-from tomcat.core.store import Store
-from tomcat.harness import shell_env, versions
-from tomcat.harness.status_manager import (
+from onlywhen.config import load_config
+from onlywhen.core.store import Store
+from onlywhen.harness import shell_env, versions
+from onlywhen.harness.status_manager import (
     HarnessStatusManager,
     read_harness_selection,
     update_harness_selection,
@@ -40,7 +40,7 @@ def test_probe_version_cached_uses_file_fingerprint(tmp_path: Path, monkeypatch:
         calls += 1
         return f"v1.0.{calls}"
 
-    monkeypatch.setattr("tomcat.harness.base.probe_version", _fake_probe)
+    monkeypatch.setattr("onlywhen.harness.base.probe_version", _fake_probe)
     assert versions.probe_version_cached(str(fake_bin)) == "v1.0.1"
     # Second call with unchanged file must hit cache (0 extra subprocesses)
     assert versions.probe_version_cached(str(fake_bin)) == "v1.0.1"
@@ -59,8 +59,7 @@ def test_status_manager_caches_probes_guards_active_and_validates_reasoning(
     monkeypatch.delenv("ONLYWHEN_SANDBOX_MODE", raising=False)
     store = Store(tmp_path / "onlywhen.sqlite3")
     # Simulate stale override pointing to an uninstalled engine ("hermes")
-    store.put("harness_override", "hermes")
-    store.put("harness_reasoning", {"codex": "invalid-level"})
+    store.put("harness_selection", {"provider": "hermes", "models": {}, "reasoning": {"codex": "invalid-level"}})
     cache_path = tmp_path / "harness_status_cache.json"
 
     mgr = HarnessStatusManager(store, cache_path=cache_path, ttl_sec=60.0)
@@ -138,7 +137,7 @@ def test_status_manager_caches_probes_guards_active_and_validates_reasoning(
     update_harness_selection(store, provider="opencode", engine_name="opencode", model="opencode-go/deepseek-v4.1-flash")
     sel = read_harness_selection(store)
     assert sel["provider"] == "opencode"
-    assert store.get("harness_override") == "opencode"
+    assert (store.get("harness_selection") or {}).get("provider") == "opencode"
 
     snap2 = mgr.get_snapshot(cfg)
     assert probe_calls == []
@@ -201,7 +200,7 @@ def test_pet_message_persists_engine_model_without_polluting_quote(tmp_path: Pat
 
 
 def test_claude_stream_delta_parser() -> None:
-    from tomcat.harness.claude import _extract_claude_stream_delta
+    from onlywhen.harness.claude import _extract_claude_stream_delta
 
     line = '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"你好"}}}'
     assert _extract_claude_stream_delta(line) == "你好"
@@ -211,7 +210,7 @@ def test_claude_stream_delta_parser() -> None:
 def test_codex_app_server_client_streams_deltas_with_mock_server(tmp_path: Path) -> None:
     import sys
 
-    from tomcat.harness.codex_app_server import CodexAppServerClient
+    from onlywhen.harness.codex_app_server import CodexAppServerClient
 
     fake_codex = tmp_path / "fake_codex"
     fake_codex.write_text(
@@ -252,7 +251,7 @@ for raw in sys.stdin:
 
 
 def test_hermes_stream_delta_and_noise_filtering() -> None:
-    from tomcat.harness.hermes import _extract_hermes_stream_delta, _extract_hermes_text
+    from onlywhen.harness.hermes import _extract_hermes_stream_delta, _extract_hermes_text
 
     assert _extract_hermes_stream_delta('{"type":"text","text":"你好"}') == "你好"
     assert _extract_hermes_stream_delta('{"type":"result","text":"你好世界"}') == ""
@@ -277,7 +276,7 @@ def test_opencode_server_client_streams_sse_with_mock_http() -> None:
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-    from tomcat.harness.opencode_server import OpenCodeServerClient
+    from onlywhen.harness.opencode_server import OpenCodeServerClient
 
     sse_ready = threading.Event()
     sse_queue: list[dict[str, Any]] = []

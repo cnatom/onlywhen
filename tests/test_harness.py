@@ -7,13 +7,13 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from tomcat.config import Config, HarnessConfig, ModelConfig, load_config
-from tomcat.harness import installer
-from tomcat.harness.claude import ClaudeCodeHarness, _extract_claude_text
-from tomcat.harness.codex import CodexHarness, _extract_codex_text
-from tomcat.harness.hermes import HermesHarness, _extract_hermes_text
-from tomcat.harness.opencode import OpenCodeHarness, _extract_opencode_text
-from tomcat.harness.registry import (
+from onlywhen.config import Config, HarnessConfig, load_config
+from onlywhen.harness import installer
+from onlywhen.harness.claude import ClaudeCodeHarness, _extract_claude_text
+from onlywhen.harness.codex import CodexHarness, _extract_codex_text
+from onlywhen.harness.hermes import HermesHarness, _extract_hermes_text
+from onlywhen.harness.opencode import OpenCodeHarness, _extract_opencode_text
+from onlywhen.harness.registry import (
     BUILT_IN_HARNESSES,
     build_harness,
     detect_harnesses,
@@ -59,17 +59,17 @@ def test_jsonl_extractors_parse_native_harness_streams() -> None:
     assert _extract_claude_text(claude_out) == "Final verdict"
 
 
-def test_normalize_and_resolve_backward_compatibility(tmp_path: Path) -> None:
+def test_normalize_and_resolve_harness(tmp_path: Path) -> None:
     assert normalize_harness_name("openai") == "direct-api"
     assert normalize_harness_name("claude-code") == "claude"
     assert normalize_harness_name("codex") == "codex"
 
-    # Legacy config with only [model] backend = "openai" resolves to direct-api
-    cfg_legacy = Config.for_testing(tmp_path, model=ModelConfig(backend="openai"))
-    assert resolve_harness(cfg_legacy).name == "direct-api"
+    # Default config without explicit [harness] provider resolves to direct-api
+    cfg_default = Config.for_testing(tmp_path)
+    assert resolve_harness(cfg_default).name == "direct-api"
 
-    # Legacy config with [model] backend = "hermes" resolves to hermes
-    cfg_hermes = Config.for_testing(tmp_path, model=ModelConfig(backend="hermes"))
+    # Explicit [harness] provider = "hermes" resolves to hermes
+    cfg_hermes = Config.for_testing(tmp_path, harness=HarnessConfig(provider="hermes"))
     assert resolve_harness(cfg_hermes).name == "hermes"
 
     # Role-specific overrides: judge uses codex, dream uses claude
@@ -146,9 +146,7 @@ def test_opencode_and_claude_and_hermes_harnesses_invoke_headless() -> None:
 
 
 def test_config_loads_harness_and_outputs_sections(tmp_path: Path) -> None:
-    cfg_dir = tmp_path / "config"
-    cfg_dir.mkdir(parents=True)
-    (cfg_dir / "config.toml").write_text(
+    (tmp_path / "config.toml").write_text(
         """
 [harness]
 provider = "codex"

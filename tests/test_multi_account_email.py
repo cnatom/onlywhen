@@ -10,22 +10,22 @@ from dataclasses import replace
 from email.message import EmailMessage
 from pathlib import Path
 
-from tomcat.config import load_config
-from tomcat.core.store import Store
-from tomcat.mail.accounts import (
+from onlywhen.config import load_config
+from onlywhen.core.store import Store
+from onlywhen.mail.accounts import (
     delete_inbox_secret,
     list_email_inboxes,
     resolve_active_inboxes,
     resolve_active_targets,
     set_inbox_secret,
 )
-from tomcat.mail.actions import ActionTokenService
-from tomcat.mail.imap import ImapSettings
-from tomcat.mail.transport import MemoryMailTransport
-from tomcat.mail.watch import MailWatcher
-from tomcat.outputs.base import OutputMessage
-from tomcat.outputs.email_out import EmailOutput
-from tomcat.server.app import serve_actions
+from onlywhen.mail.actions import ActionTokenService
+from onlywhen.mail.imap import ImapSettings
+from onlywhen.mail.transport import MemoryMailTransport
+from onlywhen.mail.watch import MailWatcher
+from onlywhen.outputs.base import OutputMessage
+from onlywhen.outputs.email_out import EmailOutput
+from onlywhen.server.app import serve_actions
 
 
 class _FakeImapConn:
@@ -74,8 +74,8 @@ def test_verified_inbox_setup_reuses_transport_in_watcher_and_keeps_first_delive
     def no_remote_lookup(*args, **kwargs):
         raise OSError("No external network in this fixture")
 
-    monkeypatch.setattr("tomcat.mail.autoconfig._get_xml", no_remote_lookup)
-    monkeypatch.setattr("tomcat.mail.autoconfig.resolve", no_remote_lookup)
+    monkeypatch.setattr("onlywhen.mail.autoconfig._get_xml", no_remote_lookup)
+    monkeypatch.setattr("onlywhen.mail.autoconfig.resolve", no_remote_lookup)
     expected = ImapSettings("mail.corp.invalid", 1143, "alice", "starttls")
 
     class Inbox(_FakeImapConn):
@@ -94,8 +94,8 @@ def test_verified_inbox_setup_reuses_transport_in_watcher_and_keeps_first_delive
             raise imaplib.IMAP4.error("Invalid password")
         return inbox
 
-    monkeypatch.setattr("tomcat.mail.autoconfig.login_inbox", connect)
-    monkeypatch.setattr("tomcat.mail.watch.login_inbox", connect)
+    monkeypatch.setattr("onlywhen.mail.autoconfig.login_inbox", connect)
+    monkeypatch.setattr("onlywhen.mail.watch.login_inbox", connect)
     server = serve_actions("127.0.0.1", 0, store, ActionTokenService(store, "token"), home=tmp_path)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

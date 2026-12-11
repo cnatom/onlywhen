@@ -6,8 +6,8 @@ import datetime as dt
 
 import pytest
 
-from tomcat.core.store import Store
-from tomcat.scheduling.timers import TimerError, TimerService
+from onlywhen.core.store import Store
+from onlywhen.scheduling.timers import TimerError, TimerService
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 

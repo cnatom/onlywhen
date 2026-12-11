@@ -9,18 +9,18 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from tomcat.agent.dream import DreamCycle
-from tomcat.agent.runner import FakeRunner
-from tomcat.config import Config
-from tomcat.core.store import Store
-from tomcat.doctor import run_doctor, send_welcome_email
-from tomcat.mail.actions import ActionTokenService
-from tomcat.mail.transport import MemoryMailTransport
-from tomcat.runtime.orchestrator import Orchestrator
-from tomcat.scheduling.calendar_caldav import MemoryCalendarProvider
-from tomcat.scheduling.timers import TimerService
-from tomcat.server.app import execute_action, serve_actions
-from tomcat.service import install_services, render_service_files
+from onlywhen.agent.dream import DreamCycle
+from onlywhen.agent.runner import FakeRunner
+from onlywhen.config import Config
+from onlywhen.core.store import Store
+from onlywhen.doctor import run_doctor, send_welcome_email
+from onlywhen.mail.actions import ActionTokenService
+from onlywhen.mail.transport import MemoryMailTransport
+from onlywhen.runtime.orchestrator import Orchestrator
+from onlywhen.scheduling.calendar_caldav import MemoryCalendarProvider
+from onlywhen.scheduling.timers import TimerService
+from onlywhen.server.app import execute_action, serve_actions
+from onlywhen.service import install_services, render_service_files
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -43,8 +43,8 @@ def test_doctor_verify_and_welcome_email(
 def test_service_installer_dry_run_all_platforms(tmp_path: Path) -> None:
     for os_kind, expected_file in (
         ("windows", "install_tasks.ps1"),
-        ("macos", "com.tomcat.run.plist"),
-        ("linux", "tomcat-run.timer"),
+        ("macos", "com.onlywhen.run.plist"),
+        ("linux", "onlywhen-run.timer"),
     ):
         files = render_service_files(tmp_path, python_exe="/usr/bin/python3", target_os=os_kind)
         assert expected_file in files

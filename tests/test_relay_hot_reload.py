@@ -9,11 +9,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from tomcat.core.store import Store
-from tomcat.mail.actions import ActionTokenService
-from tomcat.relay import PAIRING_META_KEY
-from tomcat.server.app import serve_actions
-from tomcat.server.relay_bridge import RelayBridgeManager
+from onlywhen.core.store import Store
+from onlywhen.mail.actions import ActionTokenService
+from onlywhen.relay import PAIRING_META_KEY
+from onlywhen.server.app import serve_actions
+from onlywhen.server.relay_bridge import RelayBridgeManager
 
 
 def test_relay_bridge_manager_hot_reloads_and_stops_cleanly(tmp_path: Path, monkeypatch) -> None:
@@ -34,7 +34,7 @@ def test_relay_bridge_manager_hot_reloads_and_stops_cleanly(tmp_path: Path, monk
         def run_forever(self) -> None:
             self._ev.wait(5.0)
 
-    monkeypatch.setattr("tomcat.relay.RelayBridge", _FakeBridge)
+    monkeypatch.setattr("onlywhen.relay.RelayBridge", _FakeBridge)
 
     mgr = RelayBridgeManager(store, "http://127.0.0.1:19999", overview_interval_sec=60.0)
     assert mgr.sync() is False
@@ -101,7 +101,7 @@ def test_http_link_routes_trigger_relay_bridge_hot_reload(tmp_path: Path, monkey
         def run_forever(self) -> None:
             self._ev.wait(5.0)
 
-    monkeypatch.setattr("tomcat.relay.RelayBridge", _FakeBridge)
+    monkeypatch.setattr("onlywhen.relay.RelayBridge", _FakeBridge)
 
     srv = serve_actions("127.0.0.1", 0, store, tokens, home=tmp_path)
     port = int(srv.server_address[1])

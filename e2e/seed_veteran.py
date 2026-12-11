@@ -5,7 +5,7 @@ import os
 import time
 from pathlib import Path
 
-from tomcat.core.store import Store
+from onlywhen.core.store import Store
 
 
 def main() -> None:
@@ -23,7 +23,7 @@ def main() -> None:
     )
 
     # 2. Seed SQLite store using unified config path (<home>/userdata/onlywhen.sqlite3)
-    from tomcat.config import load_config
+    from onlywhen.config import load_config
 
     cfg = load_config(home=home)
     cfg.paths.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,8 +31,10 @@ def main() -> None:
     now = time.time()
 
     # Veteran user has explicitly installed the optional WeChat plugin
+    from onlywhen.harness.status_manager import update_harness_selection
+
     store.put("installed_plugins", ["wechat"])
-    store.put("harness_override", "codex")
+    update_harness_selection(store, provider="codex")
     store.put(
         "sandbox_harnesses",
         {
@@ -115,7 +117,7 @@ def main() -> None:
         },
     )
     # Mark local share relay configured so veteran persona exercises the ready share toggle
-    from tomcat.relay import PAIRING_META_KEY
+    from onlywhen.relay import PAIRING_META_KEY
 
     store.put(
         PAIRING_META_KEY,

@@ -13,18 +13,18 @@
 
 | 概念 | 权威实现 | 栈 | 消费者 | 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| 统一数据目录、配置与环境解析 | `src/tomcat/config.py` | Python | CLI / Server / Desktop | active |
-| SQLite 持久化与原子元数据更新 | `src/tomcat/core/store.py`（`SCHEMA_VERSION = 1`、`update_meta`、`list_open_loops`） | Python | 全后端 | active |
-| 多账号邮箱收件箱与提醒目标解析 | `src/tomcat/mail/accounts.py`（`list_email_inboxes`、`resolve_active_inboxes`、`list_email_targets`、`resolve_active_targets`） | Python | API / `MailWatcher` / `EmailOutput` | active |
-| 收件箱自动配置与连接 | `src/tomcat/mail/autoconfig.py`（发现、探测、验证）、`src/tomcat/mail/imap.py`（同一套加密与认证） | Python | 收件箱 API / `MailWatcher` | active |
-| HTTP 控制面路由与请求/CORS 校验 | `src/tomcat/server/http.py`、`src/tomcat/server/app.py` | Python | Desktop / Web / Companion | active |
-| 服务依赖容器与远程 E2EE WebSocket 桥接 | `src/tomcat/server/context.py`、`src/tomcat/relay_ws.py`、`src/tomcat/relay.py`、`src/tomcat/server/relay_bridge.py`、`relay/self-hosted/main.go` | Python + Go | 全路由 / 中继 | active |
-| HTTP 领域路由 | `src/tomcat/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
-| 后端领域服务（气泡上下文/引擎聚合/设备通道） | `src/tomcat/server/services/{pet_context,harnesses,hosts_channels}.py` | Python | HTTP 路由 | active |
-| CLI 入口、参数解析与插件子命令 | `src/tomcat/cli.py`、`src/tomcat/cli_parser.py`、`src/tomcat/cli_plugins.py`（`owhen` / `onlywhen` / `tomcat`） | Python | 用户 / AI 助手 | active |
-| 本地 LLM CLI 引擎目录、环境还原、状态缓存、常驻流式与鉴权 | `src/tomcat/harness/{shell_env,status_manager,codex_app_server,opencode_server,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
-| 通用插件协议与 SDK | `src/tomcat/plugins/{base,sdk,catalog}.py` | Python | 所有可选通道插件 | active |
-| 微信可选通道插件（含独立 UI 与 CLI） | `src/tomcat/plugins/wechat/` | Python + HTML | 按需安装 | active |
+| 统一数据目录、配置与环境解析 | `src/onlywhen/config.py` | Python | CLI / Server / Desktop | active |
+| SQLite 持久化与原子元数据更新 | `src/onlywhen/core/store.py`（`SCHEMA_VERSION = 1`、`update_meta`、`list_open_loops`） | Python | 全后端 | active |
+| 多账号邮箱收件箱与提醒目标解析 | `src/onlywhen/mail/accounts.py`（`list_email_inboxes`、`resolve_active_inboxes`、`list_email_targets`、`resolve_active_targets`） | Python | API / `MailWatcher` / `EmailOutput` | active |
+| 收件箱自动配置与连接 | `src/onlywhen/mail/autoconfig.py`（发现、探测、验证）、`src/onlywhen/mail/imap.py`（同一套加密与认证） | Python | 收件箱 API / `MailWatcher` | active |
+| HTTP 控制面路由与请求/CORS 校验 | `src/onlywhen/server/http.py`、`src/onlywhen/server/app.py` | Python | Desktop / Web / Companion | active |
+| 服务依赖容器与远程 E2EE WebSocket 桥接 | `src/onlywhen/server/context.py`、`src/onlywhen/relay_ws.py`、`src/onlywhen/relay.py`、`src/onlywhen/server/relay_bridge.py`、`relay/self-hosted/main.go` | Python + Go | 全路由 / 中继 | active |
+| HTTP 领域路由 | `src/onlywhen/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
+| 后端领域服务（气泡上下文/引擎聚合/设备通道） | `src/onlywhen/server/services/{pet_context,harnesses,hosts_channels}.py` | Python | HTTP 路由 | active |
+| CLI 入口、参数解析与插件子命令 | `src/onlywhen/cli.py`、`src/onlywhen/cli_parser.py`、`src/onlywhen/cli_plugins.py`（`owhen` / `onlywhen`） | Python | 用户 / AI 助手 | active |
+| 本地 LLM CLI 引擎目录、环境还原、状态缓存、常驻流式与鉴权 | `src/onlywhen/harness/{shell_env,status_manager,codex_app_server,opencode_server,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
+| 通用插件协议与 SDK | `src/onlywhen/plugins/{base,sdk,catalog}.py` | Python | 所有可选通道插件 | active |
+| 微信可选通道插件（含独立 UI、账号存储与 CLI） | `src/onlywhen/plugins/wechat/{__init__,accounts,cli,reader}.py` | Python + HTML | 按需安装 | active |
 | 桌面端核心层（类型/状态/API/DOM/平台抽象） | `desktop/src/core/{types,state,api,dom,platform}.ts` | TypeScript | Desktop / Web UI | active |
 | 桌面端协调入口与样式 | `desktop/src/main.ts`、`desktop/src/styles.css` | TypeScript + CSS | Desktop / Web UI | active |
 | 桌面端业务视图 | `desktop/src/views/{feed,pet_chat,channels,email_channel,marketplace,engines,engine_detail,engine_pollers,settings,settings_hosts,onboarding}.ts` | TypeScript | Desktop / Web UI | active |
@@ -37,10 +37,11 @@
 
 | 编号 | 项目 | 现状与目标 | 状态 |
 | :--- | :--- | :--- | :--- |
-| C1 | 多账号邮箱监听与提醒发送 | 已收敛到单一权威解析层 `src/tomcat/mail/accounts.py`，`MailWatcher` 与 `EmailOutput` 已统一遍历 SQLite + 主配置启用的多账号。 | retired |
-| C2 | 运行时中继桥接热重载 | 已在 `src/tomcat/server/relay_bridge.py` 实现线程安全的 `RelayBridgeManager.sync()`，由 `hosts.py` 配对路由自动触发热切换并在服务关闭时回收。 | retired |
+| C1 | 多账号邮箱监听与提醒发送 | 已收敛到单一权威解析层 `src/onlywhen/mail/accounts.py`，`MailWatcher` 与 `EmailOutput` 已统一遍历 SQLite + 主配置启用的多账号。 | retired |
+| C2 | 运行时中继桥接热重载 | 已在 `src/onlywhen/server/relay_bridge.py` 实现线程安全的 `RelayBridgeManager.sync()`，由 `hosts.py` 配对路由自动触发热切换并在服务关闭时回收。 | retired |
 | C3 | `e2e/agentic_qa.mjs` 与 `e2e/explore_qa.mjs` | 离线版 `e2e/agentic_qa.mjs` 已退役删除，统一由 `e2e/explore_qa.mjs` 承担活体探索与视觉审计。 | retired |
-| C4 | `src/tomcat/mail/action_server.py` 门面 | 已将全仓引用迁移至 `tomcat.server.app` 并删除 `action_server.py` 门面。 | retired |
+| C4 | `src/onlywhen/mail/action_server.py` 门面 | 已将全仓引用迁移至 `onlywhen.server.app` 并删除 `action_server.py` 门面。 | retired |
+| C5 | 旧品牌 `tomcat` 包目录与 Pre-launch 兼容层 | 已将 `src/tomcat/` 全面统一为 `src/onlywhen/`，清除全部旧 `TOMCAT_*` 环境变量、SQLite 迁移 shim、双写 meta key、死路由/死 CSS/死 E2E 文件与插件隔离泄漏。 | retired |
 
 ## 3. 非事实源目录保留策略
 

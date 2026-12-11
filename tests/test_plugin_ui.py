@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tomcat.core.store import Store
-from tomcat.plugins.base import plugin_metadata, plugin_ui_dir
-from tomcat.plugins.wechat import WeChatPlugin, record_wechat_account_seen, upsert_wechat_account
+from onlywhen.core.store import Store
+from onlywhen.plugins.base import plugin_metadata, plugin_ui_dir
+from onlywhen.plugins.wechat import WeChatPlugin, record_wechat_account_seen, upsert_wechat_account
 
 
 def test_wechat_plugin_exposes_ui_and_scoped_api(tmp_path: Path) -> None:

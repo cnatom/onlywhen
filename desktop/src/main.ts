@@ -103,7 +103,7 @@ async function loadAll(force = true): Promise<void> {
           ? `${appState.cachedHosts.active_host_name}（离线）`
           : appState.cachedHosts.active_host_name;
       } else if (isRelayCompanion || isRemote) {
-        lbl.textContent = peerOffline ? "远端（离线）" : "远端";
+        lbl.textContent = peerOffline ? "远程设备（离线）" : "远程设备";
       } else {
         lbl.textContent = "本机";
       }

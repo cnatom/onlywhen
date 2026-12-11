@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a bug in Tom Cat
+about: Report a bug in OnlyWhen
 labels: bug
 ---
 

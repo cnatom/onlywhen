@@ -96,6 +96,7 @@ export function resizeWebPetOverlay(expanded: boolean): void {
 
 export async function setPetVisible(next: boolean): Promise<void> {
   const petBtn = document.getElementById("btn-pet-toggle");
+  await api("/api/outputs/toggle", { name: "pet", enabled: next });
   appState.cachedPetVisible = next;
   petBtn?.classList.toggle("active", next);
   if (isTauriRuntime) {
@@ -106,9 +107,6 @@ export async function setPetVisible(next: boolean): Promise<void> {
     localStorage.setItem("ow_web_pet_visible", next ? "1" : "0");
     ensureWebPetOverlay(next);
   }
-  try {
-    await api("/api/outputs/toggle", { name: "pet", enabled: next });
-  } catch {}
 }
 
 export function initDesktopChrome(): void {

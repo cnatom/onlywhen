@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tomcat.cli import main
+from onlywhen.cli import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

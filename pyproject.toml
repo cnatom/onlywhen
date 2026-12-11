@@ -40,12 +40,11 @@ dev = [
 ]
 
 [project.scripts]
-owhen = "tomcat.cli:main"
-onlywhen = "tomcat.cli:main"
-tomcat = "tomcat.cli:main"
+owhen = "onlywhen.cli:main"
+onlywhen = "onlywhen.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/onlywhen", "src/tomcat"]
+packages = ["src/onlywhen"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -2,7 +2,9 @@
 
 import { api, DEFAULT_SERVER, getServerToken, localApi, toast } from "../core/api";
 import { armInlineConfirm, esc } from "../core/dom";
+import { copyText } from "../core/platform";
 import { appState, navigateTab, reloadAll } from "../core/state";
+import type { LinkInfo } from "../core/types";
 import { resetEnginePollers } from "./engines";
 import { connectPetChatStream } from "./pet_chat";
 
@@ -77,17 +79,14 @@ export function renderHostMenu(onOpenLinkSettings?: () => void): void {
 
 export function renderLinkSettingsSection(
   detail: HTMLElement,
-  link: Record<string, any>,
+  link: LinkInfo,
   rerender: () => void
 ): void {
-  const linkInfo = appState.cachedEmailCfg?.link || link || {};
-  const hostsList: any[] = appState.cachedHosts?.hosts || [{ id: "local", name: "本机", kind: "local" }];
+  const linkInfo: LinkInfo = appState.cachedEmailCfg?.link || link || {};
+  const hostsList = appState.cachedHosts?.hosts || [{ id: "local", name: "本机", kind: "local" }];
   const activeHostId = appState.cachedHosts?.active_host_id || "local";
   const lanUrl = linkInfo.lan_url || "http://127.0.0.1:18790";
   const savedRelay = linkInfo.relay_url || linkInfo.default_relay_url || "https://onlywhen-relay.atengmu.top";
-  const skillUrl =
-    linkInfo.remote_skill_url || "https://raw.githubusercontent.com/cnatom/onlywhen/main/skills/remote-core/SKILL.md";
-  const aiRelayPrompt = `请阅读 ${skillUrl} ，帮我部署一个我自己的免费 Cloudflare 加密中继并生成 OnlyWhen 连接码。`;
   const installCmdWin = "irm https://onlywhen.atengmu.top/install.ps1 | iex";
   const installCmdUnix = "curl -fsSL https://onlywhen.atengmu.top/install.sh | bash";
   const activeInstallCmd = appState.addDeviceCmdPlatform === "unix" ? installCmdUnix : installCmdWin;
@@ -135,17 +134,17 @@ export function renderLinkSettingsSection(
 
         ${
           appState.showAddDevicePanel
-            ? `<div class="form-block" style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
+            ? `<div class="form-block" style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);">
                 <div>
                   <div class="field-lbl">连接码</div>
                   <input class="field-in" id="link-smart-input" value="${esc(appState.addDeviceDraft.raw)}" placeholder="粘贴另一台设备的连接码" autocomplete="off">
                 </div>
                 <div style="margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);">
-                  <div style="font-size:12px;font-weight:600;color:var(--text);margin-bottom:6px;">获取另一台设备的连接码</div>
+                  <div style="font-size:12px;font-weight:600;color:var(--ink);margin-bottom:6px;">获取另一台设备的连接码</div>
                   <div style="font-size:12px;color:var(--muted);line-height:1.6;">
-                    <div>1. <strong style="color:var(--text);font-weight:500;">已安装 OnlyWhen</strong>：在对方电脑打开「共享这台电脑」复制连接码</div>
+                    <div>1. <strong style="color:var(--ink);font-weight:500;">已安装 OnlyWhen</strong>：在对方电脑打开「共享这台电脑」复制连接码</div>
                     <div style="margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                      <span>2. <strong style="color:var(--text);font-weight:500;">全新电脑一键安装并生成连接码</strong>：在终端运行下方命令</span>
+                      <span>2. <strong style="color:var(--ink);font-weight:500;">全新电脑一键安装并生成连接码</strong>：在终端运行下方命令</span>
                       <div class="mode-seg" style="transform:scale(0.92);transform-origin:right center;">
                         <button class="mode-opt ${appState.addDeviceCmdPlatform === "win" ? "active" : ""}" data-cmd-plat="win" type="button">Windows</button>
                         <button class="mode-opt ${appState.addDeviceCmdPlatform === "unix" ? "active" : ""}" data-cmd-plat="unix" type="button">macOS / Linux</button>
@@ -187,44 +186,31 @@ export function renderLinkSettingsSection(
 
       <div class="detail-sec">
         <div class="detail-sec-head">共享这台电脑</div>
+        <div class="kv-row">
+          <div class="kv-left">
+            <div class="kv-name">允许其他设备连接这台电脑</div>
+            <div class="kv-desc">开启后可生成连接码，在另一台电脑或手机上访问本机</div>
+          </div>
+          <div class="kv-right">
+            <label class="sw">
+              <input type="checkbox" id="toggle-share-local" ${appState.showSharePanel ? "checked" : ""}>
+              <span class="sw-track"></span>
+            </label>
+          </div>
+        </div>
         ${
-          savedRelay
-            ? `<div class="kv-row">
-                <div class="kv-left">
-                  <div class="kv-name">允许其他设备连接这台电脑</div>
-                  <div class="kv-desc">开启后可生成连接码，在另一台电脑或手机上访问本机</div>
-                </div>
-                <div class="kv-right">
-                  <label class="sw">
-                    <input type="checkbox" id="toggle-share-local" ${appState.showSharePanel ? "checked" : ""}>
-                    <span class="sw-track"></span>
-                  </label>
-                </div>
-              </div>
-              ${
-                appState.showSharePanel
-                  ? `<div class="form-block" style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-soft);">
-                      <div>
-                        <div class="field-lbl">连接码（在另一台设备粘贴即可）</div>
-                        <div style="display:flex;gap:8px;">
-                          <input class="field-in" id="link-generated-uri" value="${esc(appState.generatedShareUri)}" readonly placeholder="正在生成连接码…">
-                          <button class="btn sm primary" id="btn-link-copy" type="button">复制</button>
-                          <button class="btn sm" id="btn-link-init" type="button">重新生成</button>
-                        </div>
-                      </div>
-                    </div>`
-                  : ""
-              }`
-            : `<div class="kv-row">
-                <div class="kv-left">
-                  <div class="kv-name">尚未完成共享配置</div>
-                  <div class="kv-desc">让 AI 助手完成一次配置后，即可生成连接码供其他设备访问</div>
-                </div>
-                <div class="kv-right">
-                  ${appState.sharePromptCopied ? `<button class="btn sm" id="btn-recheck-share" type="button">重新检测</button>` : ""}
-                  <button class="btn sm primary" id="btn-copy-ai-relay" type="button">复制 AI 配置指令</button>
+          appState.showSharePanel
+            ? `<div class="form-block" style="margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);">
+                <div>
+                  <div class="field-lbl">连接码（在另一台设备粘贴即可）</div>
+                  <div style="display:flex;gap:8px;">
+                    <input class="field-in" id="link-generated-uri" value="${esc(appState.generatedShareUri)}" readonly placeholder="正在生成连接码…">
+                    <button class="btn sm primary" id="btn-link-copy" type="button">复制</button>
+                    <button class="btn sm" id="btn-link-init" type="button">重新生成</button>
+                  </div>
                 </div>
               </div>`
+            : ""
         }
       </div>
     </div>
@@ -318,7 +304,7 @@ export function renderLinkSettingsSection(
     btn.disabled = true;
     btn.textContent = "连接中…";
     try {
-      if (/^(onlywhen|owlink):\/\//i.test(raw)) {
+      if (/^onlywhen:\/\//i.test(raw)) {
         appState.cachedHosts = await localApi("/api/hosts/add", { link_uri: raw, name, activate: true });
         switchDeviceConnection();
       } else if (/^https?:\/\//i.test(raw)) {
@@ -376,36 +362,18 @@ export function renderLinkSettingsSection(
       }
     }
   });
-  document.getElementById("btn-recheck-share")?.addEventListener("click", async (ev) => {
+  document.getElementById("btn-link-init")?.addEventListener("click", async (ev) => {
     const btn = ev.currentTarget as HTMLButtonElement;
     btn.disabled = true;
-    btn.textContent = "检测中…";
-    try {
-      const cfg = await localApi("/api/channels/config");
-      appState.cachedEmailCfg = cfg;
-      const hasRelay = Boolean(cfg?.link?.relay_url);
-      rerender();
-      toast(hasRelay ? "已完成共享配置，可开启共享生成连接码" : "仍未检测到共享配置，请先让 AI 助手完成配置");
-      await reloadAll(true);
-    } catch (e: any) {
-      toast(e.message || "检测失败，请稍后重试");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "重新检测";
-    }
-  });
-  document.getElementById("btn-copy-ai-relay")?.addEventListener("click", () => {
-    navigator.clipboard.writeText(aiRelayPrompt);
-    appState.sharePromptCopied = true;
-    rerender();
-    toast("已复制，发给你的 AI 助手即可");
-  });
-  document.getElementById("btn-link-init")?.addEventListener("click", async () => {
+    btn.textContent = "生成中…";
     try {
       await generateShareLink(true);
       toast("已重新生成连接码");
-    } catch (e: any) {
-      toast(e.message || "生成失败");
+    } catch (e: unknown) {
+      toast(e instanceof Error ? e.message : "生成失败");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "重新生成";
     }
   });
   document.getElementById("btn-link-copy")?.addEventListener("click", () => {
@@ -413,7 +381,7 @@ export function renderLinkSettingsSection(
       (document.getElementById("link-generated-uri") as HTMLInputElement | null)?.value ||
       appState.generatedShareUri;
     if (v) {
-      navigator.clipboard.writeText(v);
+      void copyText(v);
       toast("已复制连接码");
     }
   });

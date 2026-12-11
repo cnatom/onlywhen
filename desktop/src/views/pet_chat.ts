@@ -2,11 +2,13 @@
 
 import { api, getServerUrl, toast } from "../core/api";
 import { compressImageFile, engineIcon, esc, fmtTime, ICON_COPY, ICON_IMAGE, ICON_REPLY } from "../core/dom";
-import { appState, reloadAll } from "../core/state";
+import { copyText } from "../core/platform";
+import { appState, navigateTab, reloadAll } from "../core/state";
 import type { HarnessItem, PetMessage, PetQuote } from "../core/types";
 
 let _petThinkingTimer: number | null = null;
 let _overviewRefreshTimer: number | null = null;
+let _docPopoverListenersBound = false;
 
 function clearPetThinkingState(): void {
   appState.petThinking = false;
@@ -76,7 +78,9 @@ async function attachImageFiles(files: FileList | File[]): Promise<void> {
     try {
       const uri = await compressImageFile(f);
       if (uri) appState.pendingImages.push(uri);
-    } catch {}
+    } catch {
+      toast("图片处理失败，请重试或换一张图片");
+    }
   }
   updatePetChatDynamic(false);
 }
@@ -141,8 +145,8 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
         })
         .join("")
     : `<div class="chat-empty">
-        <div class="chat-empty-title">和你的桌面宠物聊聊</div>
-        <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息、粘贴截图或直接回复悬浮气泡。</div>
+        <div class="chat-empty-title">和 OnlyWhen 聊聊</div>
+        <div>监听到的重要消息会带引用出现在这里，你也可以随时发消息、粘贴截图或直接回复桌面气泡。</div>
       </div>`;
 
   const thinkingLabel = appState.cachedHarnesses?.active_label
@@ -162,7 +166,7 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
     btn.addEventListener("click", () => {
       const m = appState.petMessages.find((x) => String(x.id) === btn.dataset.copyMsg);
       if (m?.text) {
-        navigator.clipboard.writeText(String(m.text));
+        void copyText(String(m.text));
         toast("已复制消息");
       }
     })
@@ -173,7 +177,7 @@ export function updatePetChatDynamic(scrollToBottom = false): void {
       if (!m) return;
       appState.pendingReplyQuote = {
         source: "pet_chat",
-        source_label: m.role === "pet" ? "宠物" : "我",
+        source_label: m.role === "pet" ? "OnlyWhen" : "我",
         context: "",
         sender: "",
         snippet: String(m.text || "").slice(0, 240),
@@ -414,7 +418,7 @@ function renderComposerEnginePill(): void {
     _enginePopoverOpen = false;
     if (_previewEngineName) appState.activeEngineId = _previewEngineName;
     renderComposerEnginePill();
-    document.querySelector<HTMLButtonElement>('.tab-pill[data-tab="brain"]')?.click();
+    navigateTab("brain");
   });
 }
 
@@ -433,7 +437,7 @@ export function renderPetChat(scrollToBottom = false): void {
           <form class="chat-composer" id="chat-form">
             <input type="file" id="chat-file-in" accept="image/*" multiple style="display:none;">
             <button class="chat-img-btn" id="btn-chat-img" type="button" title="添加图片">${ICON_IMAGE}</button>
-            <textarea class="chat-input" id="chat-input" rows="1" placeholder="给宠物发消息…"></textarea>
+            <textarea class="chat-input" id="chat-input" rows="1" placeholder="给 OnlyWhen 发消息…"></textarea>
             <button class="chat-send-btn" type="submit" title="发送">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
             </button>
@@ -443,18 +447,21 @@ export function renderPetChat(scrollToBottom = false): void {
       </div>
     `;
 
-    document.addEventListener("click", () => {
-      if (_enginePopoverOpen) {
-        _enginePopoverOpen = false;
-        renderComposerEnginePill();
-      }
-    });
-    document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && _enginePopoverOpen) {
-        _enginePopoverOpen = false;
-        renderComposerEnginePill();
-      }
-    });
+    if (!_docPopoverListenersBound) {
+      _docPopoverListenersBound = true;
+      document.addEventListener("click", () => {
+        if (_enginePopoverOpen) {
+          _enginePopoverOpen = false;
+          renderComposerEnginePill();
+        }
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && _enginePopoverOpen) {
+          _enginePopoverOpen = false;
+          renderComposerEnginePill();
+        }
+      });
+    }
 
     const input = document.getElementById("chat-input") as HTMLTextAreaElement;
     const fileIn = document.getElementById("chat-file-in") as HTMLInputElement;
