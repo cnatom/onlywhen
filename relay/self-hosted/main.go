@@ -1,11 +1,10 @@
-// OnlyWhen Blind E2EE Relay — Lightweight Go WebSocket + HTTP fallback server.
-// Protocol-compatible with relay/cloudflare-worker/worker.js:
-//   - GET  /health
-//   - GET  /room/{roomId}/ws?role=brain|companion   (full-duplex WebSocket)
-//   - POST /room/{roomId}/send                      (HTTP fallback)
-//   - GET  /room/{roomId}/poll?channel=...&since=.. (HTTP fallback)
+// OnlyWhen Blind E2EE Relay — Pure WebSocket Full-Duplex Forwarding Server (Go)
+// Endpoints:
+//   - GET /health
+//   - GET /room/{roomId}/ws?role=brain|companion
 //
-// Zero disk persistence, zero plaintext inspection, per-room connection & rate limits.
+// Zero disk persistence, zero message buffering, zero plaintext inspection,
+// with per-room connection caps, frame size caps, and rate limiting.
 package main
 
 import (
@@ -14,7 +13,6 @@ import (
 	"log"
 	"net/http"
 	"regexp"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,32 +21,23 @@ import (
 )
 
 const (
-	maxFrameBytes       = 2 * 1024 * 1024 // 2 MiB per frame (anti-abuse)
-	maxBrainsPerRoom    = 2
-	maxCompanionsPerRm  = 6
-	maxBufferedItems    = 200
-	itemTTL             = 120 * time.Second
-	roomIdleTTL         = 10 * time.Minute
-	writeTimeout        = 10 * time.Second
-	readIdleTimeout     = 90 * time.Second
-	maxBurstPerSec      = 60
+	maxFrameBytes      = 2 * 1024 * 1024 // 2 MiB per frame
+	maxBrainsPerRoom   = 2
+	maxCompanionsPerRm = 6
+	roomIdleTTL        = 5 * time.Minute
+	writeTimeout       = 10 * time.Second
+	readIdleTimeout    = 90 * time.Second
+	maxBurstPerSec     = 60
 )
 
 var (
-	roomPathRe = regexp.MustCompile(`^/room/([a-zA-Z0-9_-]{8,64})/(ws|send|poll)$`)
-	upgrader   = websocket.Upgrader{
+	roomWSPathRe = regexp.MustCompile(`^/room/([a-zA-Z0-9_-]{8,64})/ws$`)
+	upgrader     = websocket.Upgrader{
 		ReadBufferSize:  4096,
 		WriteBufferSize: 4096,
 		CheckOrigin:     func(r *http.Request) bool { return true },
 	}
 )
-
-type envelopeItem struct {
-	ID       int64           `json:"id"`
-	Channel  string          `json:"channel"`
-	Envelope json.RawMessage `json:"envelope"`
-	TS       int64           `json:"ts"`
-}
 
 type peerConn struct {
 	ws   *websocket.Conn
@@ -66,8 +55,6 @@ func (p *peerConn) sendText(data []byte) error {
 type room struct {
 	id         string
 	mu         sync.Mutex
-	seq        int64
-	items      []envelopeItem
 	peers      map[*peerConn]struct{}
 	lastActive time.Time
 	winSec     int64
@@ -75,12 +62,10 @@ type room struct {
 }
 
 func newRoom(id string) *room {
-	now := time.Now()
 	return &room{
 		id:         id,
-		seq:        now.UnixMilli() * 1000,
 		peers:      make(map[*peerConn]struct{}),
-		lastActive: now,
+		lastActive: time.Now(),
 	}
 }
 
@@ -92,30 +77,6 @@ func (r *room) allowRateLocked() bool {
 	}
 	r.winCount++
 	return r.winCount <= maxBurstPerSec
-}
-
-func (r *room) nextSeqLocked() int64 {
-	floor := time.Now().UnixMilli() * 1000
-	if r.seq+1 > floor {
-		r.seq++
-	} else {
-		r.seq = floor
-	}
-	return r.seq
-}
-
-func (r *room) pruneLocked() {
-	cutoff := time.Now().Add(-itemTTL).UnixMilli()
-	out := r.items[:0]
-	for _, it := range r.items {
-		if it.TS >= cutoff {
-			out = append(out, it)
-		}
-	}
-	if len(out) > maxBufferedItems {
-		out = out[len(out)-maxBufferedItems:]
-	}
-	r.items = out
 }
 
 func (r *room) peerCountsLocked() map[string]int {
@@ -150,7 +111,7 @@ func (r *room) broadcastPeerState() {
 	}
 }
 
-func (r *room) deliver(channel string, envelope json.RawMessage, sender *peerConn) (int64, int, bool) {
+func (r *room) forward(channel string, envelope json.RawMessage, sender *peerConn) {
 	if channel == "" {
 		channel = "default"
 	}
@@ -158,18 +119,8 @@ func (r *room) deliver(channel string, envelope json.RawMessage, sender *peerCon
 	r.lastActive = time.Now()
 	if !r.allowRateLocked() {
 		r.mu.Unlock()
-		return 0, 0, false
+		return
 	}
-	r.pruneLocked()
-	id := r.nextSeqLocked()
-	it := envelopeItem{
-		ID:       id,
-		Channel:  channel,
-		Envelope: envelope,
-		TS:       time.Now().UnixMilli(),
-	}
-	r.items = append(r.items, it)
-
 	targetRole := ""
 	if channel == "events" {
 		targetRole = "brain"
@@ -189,17 +140,12 @@ func (r *room) deliver(channel string, envelope json.RawMessage, sender *peerCon
 
 	frame, _ := json.Marshal(map[string]any{
 		"type":     "envelope",
-		"id":       it.ID,
-		"channel":  it.Channel,
-		"envelope": it.Envelope,
+		"channel":  channel,
+		"envelope": envelope,
 	})
-	delivered := 0
 	for _, p := range targets {
-		if err := p.sendText(frame); err == nil {
-			delivered++
-		}
+		_ = p.sendText(frame)
 	}
-	return id, delivered, true
 }
 
 type hub struct {
@@ -329,71 +275,9 @@ func (h *hub) handleWS(w http.ResponseWriter, req *http.Request, r *room) {
 			continue
 		}
 		if len(msg.Envelope) > 0 {
-			r.deliver(msg.Channel, msg.Envelope, pc)
+			r.forward(msg.Channel, msg.Envelope, pc)
 		}
 	}
-}
-
-func (h *hub) handleSend(w http.ResponseWriter, req *http.Request, r *room) {
-	if req.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
-		return
-	}
-	req.Body = http.MaxBytesReader(w, req.Body, maxFrameBytes)
-	var body struct {
-		Channel  string          `json:"channel"`
-		Envelope json.RawMessage `json:"envelope"`
-	}
-	if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Envelope) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "envelope required"})
-		return
-	}
-	id, delivered, allowed := r.deliver(body.Channel, body.Envelope, nil)
-	if !allowed {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "rate limit exceeded"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "delivered": delivered})
-}
-
-func (h *hub) handlePoll(w http.ResponseWriter, req *http.Request, r *room) {
-	if req.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
-		return
-	}
-	channel := req.URL.Query().Get("channel")
-	if channel == "" {
-		channel = "default"
-	}
-	since, _ := strconv.ParseInt(req.URL.Query().Get("since"), 10, 64)
-
-	r.mu.Lock()
-	r.pruneLocked()
-	r.lastActive = time.Now()
-	if since < 0 || since > r.seq {
-		since = 0
-	}
-	matched := make([]envelopeItem, 0)
-	for _, it := range r.items {
-		if it.Channel == channel && it.ID > since {
-			matched = append(matched, it)
-		}
-	}
-	cursor := since
-	if len(matched) > 0 {
-		cursor = matched[len(matched)-1].ID
-	} else if cursor > r.seq {
-		cursor = r.seq
-	}
-	peers := r.peerCountsLocked()
-	r.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":     true,
-		"cursor": cursor,
-		"items":  matched,
-		"peers":  peers,
-	})
 }
 
 func (h *hub) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -411,20 +295,12 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		})
 		return
 	}
-	m := roomPathRe.FindStringSubmatch(req.URL.Path)
+	m := roomWSPathRe.FindStringSubmatch(req.URL.Path)
 	if m == nil {
 		http.NotFound(w, req)
 		return
 	}
-	r := h.getRoom(m[1])
-	switch m[2] {
-	case "ws":
-		h.handleWS(w, req, r)
-	case "send":
-		h.handleSend(w, req, r)
-	case "poll":
-		h.handlePoll(w, req, r)
-	}
+	h.handleWS(w, req, h.getRoom(m[1]))
 }
 
 func main() {

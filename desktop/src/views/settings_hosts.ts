@@ -52,7 +52,7 @@ export function renderHostMenu(onOpenLinkSettings?: () => void): void {
     ${hosts
       .map(
         (h) => `<button class="host-menu-item ${h.id === activeId ? "active" : ""}" data-pick-host="${esc(h.id)}" type="button">
-          <span class="md-dot ${h.id === activeId ? "online" : "idle"}"></span>
+          <span class="md-dot ${h.id === "local" || (h.id === activeId && h.online === true) ? "online" : "idle"}"></span>
           <span class="host-menu-name">${esc(h.name)}</span>
           ${h.id === activeId ? `<span style="color:var(--accent);font-weight:600;font-size:12px;">✓</span>` : ""}
         </button>`
@@ -96,10 +96,11 @@ export function renderLinkSettingsSection(
     .map((h) => {
       const isLocal = h.id === "local";
       const isActive = h.id === activeHostId;
-      const sub = isLocal ? "这台电脑" : "远程设备";
+      const isOnline = isLocal || (isActive && h.online === true);
+      const sub = isLocal ? "这台电脑" : isActive && !isOnline ? "远程设备 · 已离线" : "远程设备";
       return `<div class="kv-row">
         <div class="kv-left">
-          <div class="kv-name"><span class="md-dot ${isActive ? "online" : "idle"}"></span>${esc(h.name || (isLocal ? "本机" : h.id))}</div>
+          <div class="kv-name"><span class="md-dot ${isOnline ? "online" : "idle"}"></span>${esc(h.name || (isLocal ? "本机" : h.id))}</div>
           <div class="kv-desc">${sub}</div>
         </div>
         <div class="kv-right">

@@ -148,7 +148,7 @@ class ServerContext:
         if not pairing:
             return None
         t_status = get_relay_transport_status(pairing)
-        if t_status.get("transport") == "ws" and t_status.get("peer_online") is False:
+        if not t_status.get("connected") or not t_status.get("peer_online"):
             return 503, {"ok": False, "error": offline_msg}
         rpc_resp = get_rpc_tunnel().call(RelayClient(pairing), method, path, body, timeout=timeout)
         if not isinstance(rpc_resp, dict):

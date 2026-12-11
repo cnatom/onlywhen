@@ -94,7 +94,7 @@ async function loadAll(force = true): Promise<void> {
       appState.cachedHarnesses = harData;
       const link = overview.link || {};
       const isRelayCompanion = Boolean(link.paired && link.role === "companion");
-      const peerOffline = isRelayCompanion && link.peer_online === false;
+      const peerOffline = isRelayCompanion && link.peer_online !== true;
       dot.classList.toggle("ok", !peerOffline);
       evaluateOnboardingAfterOverview(overview);
 

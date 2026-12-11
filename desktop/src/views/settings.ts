@@ -99,9 +99,17 @@ export function renderSettingsDetail(): void {
               <div class="kv-name">运行状态</div>
               <div class="kv-desc">桌面端随应用自动运行</div>
             </div>
-            <span class="tag ok">${esc(
+            <span class="tag ${
               appState.cachedHosts?.active_host_id && appState.cachedHosts.active_host_id !== "local"
-                ? `已连接 · ${appState.cachedHosts.active_host_name || "远程设备"}`
+                ? link.peer_online === true
+                  ? "ok"
+                  : ""
+                : "ok"
+            }">${esc(
+              appState.cachedHosts?.active_host_id && appState.cachedHosts.active_host_id !== "local"
+                ? link.peer_online === true
+                  ? `已连接 · ${appState.cachedHosts.active_host_name || "远程设备"}`
+                  : `已离线 · ${appState.cachedHosts.active_host_name || "远程设备"}`
                 : "本机运行正常"
             )}</span>
           </div>

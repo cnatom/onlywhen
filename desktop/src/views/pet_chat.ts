@@ -623,7 +623,7 @@ export function connectPetChatStream(): void {
         const lbl = document.getElementById("conn-label");
         const hostName = appState.cachedHosts?.active_host_name || "远程设备";
         if (dot && lbl && appState.cachedHosts?.active_host_id && appState.cachedHosts.active_host_id !== "local") {
-          const online = msg.peer_online !== false;
+          const online = msg.peer_online === true;
           dot.classList.toggle("ok", online);
           lbl.textContent = online ? hostName : `${hostName}（离线）`;
         }

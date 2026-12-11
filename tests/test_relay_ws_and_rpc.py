@@ -348,6 +348,15 @@ def test_proxy_remote_rpc_fast_fails_when_ws_peer_offline(tmp_path: Any) -> None
         assert code == 503
         assert body.get("ok") is False
         assert elapsed < 1.5, f"expected fast-fail when remote peer is offline, took {elapsed:.2f}s"
+        # Verify hosts payload is strictly fail-closed when remote peer is offline
+        hosts_payload = ctx.build_hosts_payload()
+        rem_host = next(h for h in hosts_payload["hosts"] if h["id"] != "local")
+        assert rem_host["online"] is False
     finally:
         comp_bridge.stop()
         srv.close()
+
+    # Disconnected status must also be strictly fail-closed booleans
+    st_off = get_relay_transport_status(comp_pairing)
+    assert st_off["connected"] is False
+    assert st_off["peer_online"] is False

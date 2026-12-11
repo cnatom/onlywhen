@@ -37,7 +37,7 @@ def load_saved_hosts(ctx: ServerContext) -> list[dict[str, Any]]:
 
 
 def build_hosts_payload(ctx: ServerContext) -> dict[str, Any]:
-    from tomcat.relay import get_pairing
+    from tomcat.relay import get_pairing, get_relay_transport_status
 
     saved = load_saved_hosts(ctx)
     sel = str(ctx.store.get("selected_host_id") or "").strip()
@@ -51,22 +51,28 @@ def build_hosts_payload(ctx: ServerContext) -> dict[str, Any]:
     if sel != "local" and not any(h["id"] == sel for h in saved):
         sel = "local"
 
+    relay_status = get_relay_transport_status(pairing) if (pairing and pairing.get("role") == "companion") else {}
+    active_relay_online = bool(relay_status.get("connected") and relay_status.get("peer_online"))
+
     local_name = "本机"
     host_nm = str(getattr(ctx.config.persona, "host_name", "") or "").strip() if ctx.config is not None else ""
     if host_nm and host_nm not in ("本机", "localhost", "127.0.0.1"):
         local_name = f"本机（{host_nm}）"
     all_hosts: list[dict[str, Any]] = [{"id": "local", "name": local_name, "kind": "local", "online": True}]
     for h in saved:
+        kind = str(h.get("kind") or ("relay" if h.get("relay_url") else "direct"))
+        is_selected = h["id"] == sel
+        is_online = active_relay_online if (is_selected and kind == "relay") else False
         all_hosts.append(
             {
                 "id": h["id"],
                 "name": str(h.get("name") or h["id"]),
-                "kind": str(h.get("kind") or ("relay" if h.get("relay_url") else "direct")),
+                "kind": kind,
                 "room_id": str(h.get("room_id") or ""),
                 "relay_url": str(h.get("relay_url") or ""),
                 "direct_url": str(h.get("direct_url") or ""),
                 "has_token": bool(h.get("token")),
-                "online": True,
+                "online": is_online,
             }
         )
     active_obj = next((h for h in all_hosts if h["id"] == sel), all_hosts[0])

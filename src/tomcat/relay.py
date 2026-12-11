@@ -1,13 +1,12 @@
-"""Zero-Tailscale remote pairing & end-to-end encrypted Relay client (Python stdlib only).
+"""Zero-Tailscale remote pairing & end-to-end encrypted WebSocket Relay client (Python stdlib only).
 
-Supports two modes behind one unified pairing record:
-  1. **Direct mode**: Outbound HTTPS/SSE to an existing tunnel or LAN URL (e.g. Cloudflare Tunnel)
-     using ``Authorization: Bearer <secret>``.
-  2. **Relay mode**: Both machines maintain a single persistent full-duplex WebSocket
-     (``/room/<id>/ws?role=brain|companion``) to a blind Cloudflare Durable Object Relay,
-     with automatic fallback to HTTP polling when connected to an older relay.
-     Payloads are sealed with Encrypt-then-MAC (SHA-256 CTR keystream + HMAC-SHA256)
-     before leaving the host.
+Single authoritative relay transport:
+  - Both machines maintain one persistent full-duplex WebSocket
+    (``/room/<id>/ws?role=brain|companion``) to the blind E2EE Relay.
+  - Payloads are sealed with Encrypt-then-MAC (SHA-256 CTR keystream + HMAC-SHA256)
+    before leaving the host.
+  - Peer presence is strictly fail-closed: a remote host is online iff the WebSocket
+    is open and the relay reports the remote peer present in the room.
 """
 
 from __future__ import annotations
@@ -95,7 +94,7 @@ def init_pairing(
         "secret": secret,
         "code": code,
         "role": role,
-        "relay_url": relay_url.rstrip("/"),
+        "relay_url": (relay_url or DEFAULT_RELAY_URL).rstrip("/"),
         "direct_url": direct_url.rstrip("/"),
         "created_at": time.time(),
     }
@@ -112,12 +111,12 @@ def join_pairing(
     direct_url: str = "",
     role: str = "companion",
 ) -> dict[str, Any]:
-    """Persist pairing credentials on the companion machine (e.g. Mac running OnlyWhen Pet)."""
+    """Persist pairing credentials on the companion machine."""
     record = {
         "room_id": room_id.strip(),
         "secret": secret.strip(),
         "role": role,
-        "relay_url": relay_url.rstrip("/"),
+        "relay_url": (relay_url or DEFAULT_RELAY_URL).rstrip("/"),
         "direct_url": direct_url.rstrip("/"),
         "joined_at": time.time(),
     }
@@ -131,7 +130,7 @@ def get_pairing(store: Store) -> dict[str, Any] | None:
 
 
 # ---------------------------------------------------------------------------
-# Active persistent WebSocket transport registry (zero-handshake reuse)
+# Active persistent WebSocket transport registry
 # ---------------------------------------------------------------------------
 
 _ACTIVE_BRIDGES_LOCK = threading.Lock()
@@ -168,17 +167,17 @@ def get_active_bridge(relay_url: str, room_id: str, role: str = "") -> RelayBrid
 
 
 def get_relay_transport_status(pairing: dict[str, Any] | None) -> dict[str, Any]:
-    """Return live transport mode and remote peer presence for a pairing record."""
+    """Return strict fail-closed WebSocket transport and remote peer presence status."""
     if not isinstance(pairing, dict):
-        return {"connected": False, "transport": "none", "peer_online": None}
+        return {"connected": False, "transport": "none", "peer_online": False}
     relay_url = str(pairing.get("relay_url") or "").rstrip("/")
     room_id = str(pairing.get("room_id") or "").strip()
     role = str(pairing.get("role") or "").strip()
     if not relay_url or not room_id:
-        return {"connected": False, "transport": "none", "peer_online": None}
+        return {"connected": False, "transport": "none", "peer_online": False}
     bridge = get_active_bridge(relay_url, room_id, role)
     if bridge is None:
-        return {"connected": False, "transport": "disconnected", "peer_online": None}
+        return {"connected": False, "transport": "disconnected", "peer_online": False}
     return bridge.transport_status()
 
 
@@ -194,7 +193,7 @@ def _http_to_ws_url(relay_url: str, room_id: str, role: str) -> str:
 
 
 class RelayClient:
-    """Outbound-only E2EE client reusing the active persistent WebSocket when available."""
+    """Outbound-only E2EE client sending over the active persistent WebSocket."""
 
     def __init__(self, pairing: dict[str, Any], *, timeout: int = 20) -> None:
         self.room_id = str(pairing["room_id"])
@@ -207,38 +206,13 @@ class RelayClient:
     def send_via_relay(self, channel: str, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.relay_url:
             raise RuntimeError("relay_url is not configured")
-        env = seal_envelope({"channel": channel, "payload": payload, "ts": time.time()}, self.secret)
-
-        # Fast path: reuse the already-open persistent WebSocket (0 extra TLS handshakes, instant push).
         bridge = get_active_bridge(self.relay_url, self.room_id, self.role)
-        if bridge is not None and bridge.try_send_ws(channel, env):
-            return {"ok": True, "transport": "ws"}
-
-        # Fallback path: HTTP POST /send
-        url = f"{self.relay_url}/room/{self.room_id}/send"
-        req = urllib.request.Request(
-            url,
-            data=json.dumps({"channel": channel, "envelope": env}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "User-Agent": "OnlyWhen/0.3"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            return json.loads(resp.read().decode("utf-8", errors="replace"))
-
-    def poll_via_relay(self, channel: str, *, since: int = 0) -> tuple[int, list[dict[str, Any]]]:
-        if not self.relay_url:
-            raise RuntimeError("relay_url is not configured")
-        url = f"{self.relay_url}/room/{self.room_id}/poll?channel={channel}&since={since}"
-        req = urllib.request.Request(url, headers={"User-Agent": "OnlyWhen/0.3"}, method="GET")
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        cursor = int(data.get("cursor") or since)
-        decoded: list[dict[str, Any]] = []
-        for item in data.get("items") or []:
-            env = item.get("envelope")
-            if isinstance(env, dict):
-                decoded.append(open_envelope(env, self.secret))
-        return cursor, decoded
+        if bridge is None:
+            raise RuntimeError("中继长连接未建立")
+        env = seal_envelope({"channel": channel, "payload": payload, "ts": time.time()}, self.secret)
+        if not bridge.try_send_ws(channel, env):
+            raise RuntimeError("中继长连接已断开，请稍后重试")
+        return {"ok": True, "transport": "ws"}
 
     def send_direct_event(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.direct_url:
@@ -259,7 +233,7 @@ class RelayClient:
 
 
 class RelayBridge:
-    """Persistent full-duplex WebSocket bridge (with HTTP polling fallback) between Brain <-> Companion."""
+    """Persistent full-duplex E2EE WebSocket bridge between Brain <-> Companion."""
 
     def __init__(
         self,
@@ -268,7 +242,6 @@ class RelayBridge:
         on_event: Any = None,
         on_pet: Any = None,
         on_peer_state: Any = None,
-        poll_interval: float = 0.5,
         logger: Any = None,
     ) -> None:
         self.pairing = pairing
@@ -277,11 +250,9 @@ class RelayBridge:
         self.on_event = on_event
         self.on_pet = on_pet
         self.on_peer_state = on_peer_state
-        self.poll_interval = max(0.5, poll_interval)
         self.logger = logger
         self._stop = False
         self._stop_event = threading.Event()
-        self._cursor = 0
         self._ws_lock = threading.Lock()
         self._ws: WSClient | None = None
         self._transport = "connecting"
@@ -295,9 +266,9 @@ class RelayBridge:
             transport = "ws" if ws_up else self._transport
             peers = dict(self._peers)
             has_presence = self._last_peer_update > 0
-        peer_online = (peers.get(other_role, 0) > 0) if (ws_up and has_presence) else None
+        peer_online = bool(ws_up and has_presence and peers.get(other_role, 0) > 0)
         return {
-            "connected": ws_up or transport == "http_poll",
+            "connected": ws_up,
             "transport": transport,
             "peer_online": peer_online,
             "peers": peers,
@@ -316,13 +287,21 @@ class RelayBridge:
             return False
 
     def _drop_ws(self, ws: WSClient | None) -> None:
+        notify_offline = False
         with self._ws_lock:
             if ws is not None and self._ws is ws:
                 self._ws = None
                 self._transport = "reconnecting"
+                self._peers = {"brain": 0, "companion": 0}
+                notify_offline = True
         if ws is not None:
             try:
                 ws.close()
+            except Exception:
+                pass
+        if notify_offline and callable(self.on_peer_state):
+            try:
+                self.on_peer_state({"brain": 0, "companion": 0})
             except Exception:
                 pass
 
@@ -333,6 +312,7 @@ class RelayBridge:
             ws = self._ws
             self._ws = None
             self._transport = "stopped"
+            self._peers = {"brain": 0, "companion": 0}
         if ws is not None:
             try:
                 ws.close()
@@ -410,23 +390,6 @@ class RelayBridge:
         finally:
             self._drop_ws(ws)
 
-    def _run_http_poll_window(self, expected_channel: str, duration_sec: float = 15.0) -> None:
-        """Fallback short-polling window used only when the relay does not support WebSocket."""
-        with self._ws_lock:
-            self._transport = "http_poll"
-        deadline = time.monotonic() + duration_sec
-        while not self._stop and not self._stop_event.is_set() and time.monotonic() < deadline:
-            try:
-                self._cursor, items = self.client.poll_via_relay(expected_channel, since=self._cursor)
-                for item in items:
-                    if self._stop or self._stop_event.is_set():
-                        break
-                    self._dispatch_decrypted(expected_channel, item)
-            except Exception as exc:
-                if self.logger:
-                    self.logger.debug("relay_poll_error role=%s err=%s", self.role, exc)
-            self._stop_event.wait(self.poll_interval)
-
     def run_forever(self) -> None:
         expected_channel = "events" if self.role == "brain" else "pet"
         _register_active_bridge(self)
@@ -436,18 +399,7 @@ class RelayBridge:
                 try:
                     self._run_ws_session(expected_channel)
                     backoff = 0.5
-                except WebSocketHandshakeError as exc:
-                    if self.logger:
-                        self.logger.debug(
-                            "relay_ws_unsupported_fallback role=%s status=%s err=%s",
-                            self.role,
-                            exc.status_code,
-                            exc,
-                        )
-                    # Older Worker without /ws support: fall back to HTTP polling briefly, then re-probe WS.
-                    self._run_http_poll_window(expected_channel, duration_sec=15.0)
-                    backoff = 1.0
-                except (WebSocketClosedError, WebSocketError, OSError) as exc:
+                except (WebSocketHandshakeError, WebSocketClosedError, WebSocketError, OSError) as exc:
                     if self.logger:
                         self.logger.debug("relay_ws_disconnected role=%s err=%s", self.role, exc)
                     self._stop_event.wait(backoff)
@@ -462,7 +414,7 @@ class RelayBridge:
 
 
 class RelayRPCTunnel:
-    """Stateless transparent HTTP-over-E2EE-Relay tunnel for paired clients."""
+    """Stateless transparent HTTP-over-E2EE-WebSocket RPC tunnel for paired clients."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
