@@ -87,3 +87,20 @@ def test_windows_hidden_popen_never_uses_detached_process() -> None:
     kw = _windows_hidden_popen_kwargs()
     detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
     assert (kw["creationflags"] & detached) == 0
+
+
+def test_detached_child_env_resets_pyinstaller_context(monkeypatch) -> None:
+    import sys
+
+    from onlywhen.lifecycle import _detached_child_env
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("_MEIPASS2", "/tmp/_MEI12345")
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", "/tmp/_MEI12345")
+    monkeypatch.setenv("_PYI_PARENT_PROCESS_LEVEL", "1")
+
+    env = _detached_child_env()
+    assert env.get("PYINSTALLER_RESET_ENVIRONMENT") == "1"
+    assert "_MEIPASS2" not in env
+    assert "_PYI_APPLICATION_HOME_DIR" not in env
+    assert "_PYI_PARENT_PROCESS_LEVEL" not in env

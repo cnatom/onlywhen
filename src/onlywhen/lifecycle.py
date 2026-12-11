@@ -302,6 +302,27 @@ def set_autostart(
     return {"ok": True, "autostart": True, "os": os_kind, "path": str(unit)}
 
 
+def _detached_child_env() -> dict[str, str]:
+    """Return a child environment detached from any parent PyInstaller temp dir.
+
+    A frozen ``owhen-engine start`` spawns ``owhen-engine start --foreground`` and exits.
+    Without ``PYINSTALLER_RESET_ENVIRONMENT=1``, PyInstaller's bootloader reuses the
+    parent's ``_MEI*`` directory, which the parent deletes on exit — breaking lazy imports.
+    """
+    env = os.environ.copy()
+    for key in (
+        "_MEIPASS2",
+        "_PYI_APPLICATION_HOME_DIR",
+        "_PYI_ARCHIVE_FILE",
+        "_PYI_PARENT_PROCESS_LEVEL",
+        "_PYI_SPLASH_IPC",
+    ):
+        env.pop(key, None)
+    if getattr(sys, "frozen", False):
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 def _windows_hidden_popen_kwargs() -> dict[str, Any]:
     """Return Popen kwargs that launch a Windows background process with zero console window."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -336,7 +357,13 @@ def start_background_server(
     log_path = home / "server.log"
     log_fh = open(log_path, "ab")
     try:
-        kwargs: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": log_fh, "stderr": log_fh, "cwd": str(home)}
+        kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": log_fh,
+            "stderr": log_fh,
+            "cwd": str(home),
+            "env": _detached_child_env(),
+        }
         if detect_platform() == "windows":
             kwargs.update(_windows_hidden_popen_kwargs())
         else:

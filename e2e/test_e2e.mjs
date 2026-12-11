@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -110,6 +110,32 @@ async function verifyFrozenEngineAfterReplacement(binaryPath) {
     child.kill();
     await closed;
     fs.rmSync(home, { recursive: true, force: true });
+  }
+
+  // Also verify detached background `start` (parent exits -> child must keep its own _MEI dir for lazy imports).
+  const bgHome = fs.mkdtempSync(path.join(os.tmpdir(), "onlywhen-frozen-bg-"));
+  const bgPort = 18931;
+  try {
+    fs.writeFileSync(path.join(bgHome, "config.toml"), "[mail]\naction_port = 0\n");
+    const env = { ...process.env, ONLYWHEN_SANDBOX_MODE: "1" };
+    const startRes = spawnSync(binaryPath, ["--home", bgHome, "start", "--host", "127.0.0.1", "--port", String(bgPort)], {
+      env,
+      encoding: "utf8",
+      timeout: 30000,
+    });
+    assert(startRes.status === 0, `Detached frozen start failed (${startRes.status}): ${startRes.stdout}\n${startRes.stderr}`);
+    const bgStatus = await fetch(`http://127.0.0.1:${bgPort}/api/harnesses/upgrade/status?name=opencode`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const bgBody = await bgStatus.json();
+    assert(
+      bgStatus.ok && bgBody.status === "idle",
+      `Detached frozen engine lazy-import route returned ${bgStatus.status}: ${bgBody.error || bgBody.status}`,
+    );
+    console.log("  ✓ Detached frozen `start` preserves child _MEI context for lazy imports");
+  } finally {
+    spawnSync(binaryPath, ["--home", bgHome, "stop"], { encoding: "utf8", timeout: 10000 });
+    fs.rmSync(bgHome, { recursive: true, force: true });
   }
 }
 
