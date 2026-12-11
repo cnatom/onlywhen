@@ -15,7 +15,10 @@ try {
 } catch {}
 
 $RepoUrl      = if ($env:ONLYWHEN_REPO_URL) { $env:ONLYWHEN_REPO_URL } else { 'https://github.com/cnatom/onlywhen.git' }
-$RepoZipUrl   = 'https://github.com/cnatom/onlywhen/archive/refs/heads/main.zip'
+$RepoZipUrls  = @(
+    'https://onlywhen.atengmu.top/onlywhen-main.zip',
+    'https://github.com/cnatom/onlywhen/archive/refs/heads/main.zip'
+)
 $ReleaseApi   = 'https://api.github.com/repos/cnatom/onlywhen/releases/latest'
 $RelayUrl     = if ($env:ONLYWHEN_DEFAULT_RELAY_URL) { $env:ONLYWHEN_DEFAULT_RELAY_URL } else { 'https://onlywhen-relay.atengmu.top' }
 $HomeDir      = Join-Path $HOME '.onlywhen'
@@ -57,6 +60,26 @@ function Write-StepDone([string]$Label, [double]$Seconds, [string]$Detail = '') 
     $timeTxt = "{0:F1}s" -f $Seconds
     $extra   = if ($Detail) { " ${C_DIM}($Detail)${C_RST}" } else { '' }
     Write-Host "`r${CLR}  ${C_GRN}✓${C_RST} ${Label}${extra}  ${C_DIM}${timeTxt}${C_RST}"
+}
+
+function Resolve-PypiIndex {
+    if ($env:UV_DEFAULT_INDEX) { return $env:UV_DEFAULT_INDEX }
+    if ($env:PIP_INDEX_URL)    { return $env:PIP_INDEX_URL }
+    foreach ($idx in @(
+        'https://pypi.org/simple/',
+        'https://mirrors.aliyun.com/pypi/simple/',
+        'https://pypi.tuna.tsinghua.edu.cn/simple/'
+    )) {
+        try {
+            $req = [System.Net.HttpWebRequest]::Create($idx)
+            $req.Method = 'HEAD'
+            $req.Timeout = 2500
+            $resp = $req.GetResponse()
+            $resp.Dispose()
+            return $idx
+        } catch {}
+    }
+    return 'https://mirrors.aliyun.com/pypi/simple/'
 }
 
 function Invoke-Logged([string]$Exe, [string[]]$Arguments) {
@@ -182,7 +205,7 @@ $ArchInfo = Invoke-Step -Label '检测系统环境' -Action {
 $InstalledDesktop = $false
 $DesktopExePath   = $null
 try {
-    $rel = Invoke-RestMethod -Uri $ReleaseApi -Headers @{ 'User-Agent' = 'OnlyWhen-Installer/0.3' } -TimeoutSec 6 -ErrorAction Stop
+    $rel = Invoke-RestMethod -Uri $ReleaseApi -Headers @{ 'User-Agent' = 'OnlyWhen-Installer/0.3' } -TimeoutSec 3 -ErrorAction Stop
     $asset = $rel.assets | Where-Object { $_.name -match 'OnlyWhen.*Setup.*\.exe$' -or $_.name -match 'OnlyWhen.*x64.*\.exe$' } | Select-Object -First 1
     if ($asset -and $asset.browser_download_url) {
         $installerTmp = Join-Path $env:TEMP $asset.name
@@ -240,6 +263,8 @@ if (-not $InstalledDesktop) {
             if ($rc -ne 0) { throw '创建 Python 3.12 虚拟环境失败，详见日志' }
         }
         $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
+        $pypiIdx = Resolve-PypiIndex
+        Add-Content -Path $LogFile -Value "[INFO] Using PyPI index: $pypiIdx" -Encoding UTF8
         $gitCmd = Get-Command git -ErrorAction SilentlyContinue
         if ($gitCmd) {
             if (Test-Path (Join-Path $SrcDir '.git')) {
@@ -249,10 +274,20 @@ if (-not $InstalledDesktop) {
                 $rc = Invoke-Logged $gitCmd.Source @('clone', '--depth', '1', $RepoUrl, $SrcDir)
             }
             if ($rc -ne 0) { throw '拉取 OnlyWhen 代码失败，详见日志' }
-            $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--upgrade', $SrcDir)
+            $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir)
         } else {
             $zipPath = Join-Path $env:TEMP 'onlywhen-main.zip'
-            Invoke-WebRequest -Uri $RepoZipUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 60
+            $downloaded = $false
+            foreach ($zUrl in $RepoZipUrls) {
+                try {
+                    Invoke-WebRequest -Uri $zUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+                    $downloaded = $true
+                    break
+                } catch {
+                    Add-Content -Path $LogFile -Value "[WARN] Failed to fetch ${zUrl}: $($_.Exception.Message)" -Encoding UTF8
+                }
+            }
+            if (-not $downloaded) { throw '下载 OnlyWhen 源码包失败，请检查网络连接' }
             Remove-Item -Recurse -Force $SrcDir -ErrorAction SilentlyContinue
             $extractTmp = Join-Path $env:TEMP 'onlywhen-extract'
             Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
@@ -261,7 +296,7 @@ if (-not $InstalledDesktop) {
             Move-Item -Path $inner.FullName -Destination $SrcDir
             Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
             Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
-            $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--upgrade', $SrcDir)
+            $rc = Invoke-Logged $UvExe @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir)
         }
         if ($rc -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
         Add-ToUserPath (Join-Path $VenvDir 'Scripts')
@@ -299,16 +334,16 @@ Invoke-Step -Label '启动后台服务并注册开机自启' -Action {
         Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$runnerVbs`""
     }
 
-    # Wait for local health endpoint
+    # Wait for local health endpoint (up to 30s for cold first start)
     $ok = $false
-    for ($i = 0; $i -lt 30; $i++) {
+    for ($i = 0; $i -lt 60; $i++) {
         try {
             $h = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 2 -ErrorAction Stop
             if ($h.ok -eq $true) { $ok = $true; break }
         } catch {}
         Start-Sleep -Milliseconds 500
     }
-    if (-not $ok) { throw "本地服务未能在 15 秒内启动 (127.0.0.1:$Port)" }
+    if (-not $ok) { throw "本地服务未能在 30 秒内启动 (127.0.0.1:$Port)" }
     "127.0.0.1:$Port"
 } | Out-Null
 
