@@ -202,10 +202,10 @@ def test_no_blocking_browser_dialogs_in_frontend_and_plugins() -> None:
     assert offenders == [], f"Forbidden blocking browser dialogs found: {offenders}"
 
 
-def test_npm_global_install_recovers_from_eexist_conflict(monkeypatch) -> None:
+def test_npm_global_install_recovers_from_eexist_conflict(tmp_path: Path, monkeypatch) -> None:
     import subprocess
 
-    from onlywhen.harness import catalog
+    from onlywhen.harness import installer
 
     calls: list[list[str]] = []
 
@@ -220,18 +220,17 @@ def test_npm_global_install_recovers_from_eexist_conflict(monkeypatch) -> None:
             )
         return subprocess.CompletedProcess(cmd, 0, stdout=b"added 1 package", stderr=b"")
 
-    monkeypatch.setattr(catalog.subprocess, "run", fake_run)
-    rc, out = catalog._run_npm_global_install(
-        ["npm.cmd", "install", "-g", "opencode-ai@latest"],
-        engine_name="opencode",
-    )
+    monkeypatch.setattr(installer, "ensure_node", lambda progress=None: ("npm.cmd", tmp_path / "node"))
+    monkeypatch.setattr(installer, "resolve_npm_registry", lambda: "https://registry.npmjs.org")
+    monkeypatch.setattr(installer, "tools_root", lambda home=None: tmp_path / "tools")
+    monkeypatch.setattr(installer.subprocess, "run", fake_run)
+    rc, out = installer._install_via_managed_npm("opencode-ai", engine_name="opencode", upgrade=True)
     assert rc == 0
     assert "added 1 package" in out
-    assert calls == [
-        ["npm.cmd", "install", "-g", "opencode-ai@latest"],
-        ["npm.cmd", "uninstall", "-g", "@opencode/cli"],
-        ["npm.cmd", "install", "-g", "--force", "opencode-ai@latest"],
-    ]
+    assert len(calls) == 3
+    assert calls[0][0] == "npm.cmd" and "opencode-ai@latest" in calls[0]
+    assert "uninstall" in calls[1] and "@opencode/cli" in calls[1]
+    assert "--force" in calls[2] and "opencode-ai@latest" in calls[2]
 
 
 def test_wechat_cli_doctor_only_probes_plugin_keys_and_uninstall_wipes_runtime(tmp_path: Path, capsys) -> None:

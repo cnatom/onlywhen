@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 
 from onlywhen.agent.runner import FakeRunner
-from onlywhen.cli import main as cli_main
 from onlywhen.config import CalendarConfig, Config
 from onlywhen.mail.transport import MemoryMailTransport
 from onlywhen.runtime.orchestrator import Orchestrator
@@ -53,19 +52,4 @@ def test_orchestrator_end_to_end_dual_reminder_and_mail_delivery(tmp_path: Path)
     assert "医保卡" in mail.sent[0]["subject"]
 
 
-def test_cli_doctor_and_timer_roundtrip(tmp_path: Path, capsys) -> None:
-    assert cli_main(["--home", str(tmp_path), "doctor"]) == 0
-    out = json.loads(capsys.readouterr().out)
-    assert out["home"] == str(tmp_path.resolve())
 
-    assert cli_main(["--home", str(tmp_path), "timer", "add", "--at", "2027-01-01 09:00", "--intent", "新年检查"]) == 0
-    created = json.loads(capsys.readouterr().out)
-    assert created["id"].startswith("timer:")
-
-    assert cli_main(["--home", str(tmp_path), "timer", "list"]) == 0
-    items = json.loads(capsys.readouterr().out)
-    assert len(items) == 1
-
-    assert cli_main(["--home", str(tmp_path), "timer", "cancel", created["id"]]) == 0
-    cancelled = json.loads(capsys.readouterr().out)
-    assert cancelled["status"] == "cancelled"

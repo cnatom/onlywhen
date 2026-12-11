@@ -150,9 +150,11 @@ def find_best_cli_binary(binary_name: str) -> tuple[str | None, str]:
     _add(which_hit)
 
     if os.environ.get("ONLYWHEN_SANDBOX_MODE") != "1":
+        from onlywhen.harness.managed_tools import tools_bin_dirs
+
         is_win = os.name == "nt"
         names = [f"{binary_name}.cmd", f"{binary_name}.exe", binary_name] if is_win else [binary_name]
-        for dir_str in list_common_cli_dirs():
+        for dir_str in [*tools_bin_dirs(), *list_common_cli_dirs()]:
             d = Path(dir_str)
             for n in names:
                 _add(d / n)

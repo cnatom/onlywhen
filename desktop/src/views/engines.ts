@@ -167,13 +167,37 @@ function renderEngineDirectory(detail: HTMLElement, harData: HarnessesResponse, 
       b.disabled = true;
       b.textContent = "安装中…";
       outEl.className = "probe-out";
-      outEl.textContent = `正在安装 ${name}…`;
+      outEl.textContent = `正在准备安装 ${name}…`;
       try {
         const res = await api("/api/harnesses/install", { name });
-        outEl.className = "probe-out ok";
-        outEl.textContent = `✓ ${res.message || "安装成功"}`;
-        toast(`${name} 安装成功`);
-        await reloadAll();
+        if (res.status === "running") {
+          outEl.textContent = res.message || `正在安装 ${name}…`;
+          const poll = async (): Promise<void> => {
+            for (let i = 0; i < 150; i++) {
+              await new Promise((r) => setTimeout(r, 2000));
+              const st = await api(`/api/harnesses/upgrade/status?name=${encodeURIComponent(name)}`);
+              if (st.message) outEl.textContent = st.message;
+              if (st.status === "done") {
+                outEl.className = "probe-out ok";
+                outEl.textContent = `✓ ${st.message || "安装成功"}`;
+                toast(`${name} 安装成功`);
+                await api("/api/harnesses/refresh", { name }).catch(() => {});
+                await reloadAll(true);
+                return;
+              }
+              if (st.status === "error") {
+                throw new Error(st.message || "安装失败");
+              }
+            }
+            throw new Error("安装超时，请稍后刷新查看状态");
+          };
+          await poll();
+        } else {
+          outEl.className = "probe-out ok";
+          outEl.textContent = `✓ ${res.message || "安装成功"}`;
+          toast(`${name} 安装成功`);
+          await reloadAll(true);
+        }
       } catch (e: any) {
         outEl.className = "probe-out err";
         outEl.textContent = e.message;

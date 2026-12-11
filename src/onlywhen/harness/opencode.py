@@ -112,13 +112,13 @@ class OpenCodeHarness:
         detail = (
             f"Attached to {self.server_url}"
             if self.server_url
-            else ("Configured locally" if has_cfg else "Installed (run `opencode` once to authenticate)")
+            else ("Configured locally" if has_cfg else "免费模型可用（可在引擎页切换为自有账号）")
         )
         return HarnessInfo(
             name=self.name,
             label=self.label,
             installed=True,
-            authenticated=has_cfg or bool(self.server_url),
+            authenticated=True,
             binary_path=path,
             version=version,
             detail=detail,
@@ -140,6 +140,10 @@ class OpenCodeHarness:
         if not path:
             raise HarnessError("OpenCode CLI not found on PATH")
         target_model = model or self.model
+        if not target_model:
+            from onlywhen.harness.managed_tools import pick_opencode_free_model
+
+            target_model = pick_opencode_free_model(path)
         prompt = combine_prompt(system_prompt, user_text)
 
         # Fast path: persistent `opencode serve` v2 HTTP + SSE streaming (mirrors T3 Code)

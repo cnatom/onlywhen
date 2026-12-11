@@ -20,7 +20,6 @@ from onlywhen.runtime.orchestrator import Orchestrator
 from onlywhen.scheduling.calendar_caldav import MemoryCalendarProvider
 from onlywhen.scheduling.timers import TimerService
 from onlywhen.server.app import execute_action, serve_actions
-from onlywhen.service import install_services, render_service_files
 
 TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -38,19 +37,6 @@ def test_doctor_verify_and_welcome_email(
     assert len(mail.sent) == 1
     assert "点我验证按钮" in mail.sent[0]["html"]
     assert "/a/" in mail.sent[0]["html"]
-
-
-def test_service_installer_dry_run_all_platforms(tmp_path: Path) -> None:
-    for os_kind, expected_file in (
-        ("windows", "install_tasks.ps1"),
-        ("macos", "com.onlywhen.run.plist"),
-        ("linux", "onlywhen-run.timer"),
-    ):
-        files = render_service_files(tmp_path, python_exe="/usr/bin/python3", target_os=os_kind)
-        assert expected_file in files
-        dry = install_services(tmp_path, dry_run=True, target_os=os_kind, python_exe="/usr/bin/python3")
-        assert dry["ok"] is True
-        assert dry["dry_run"] is True
 
 
 def test_feedback_button_injected_on_non_must_speak_and_fed_to_dream(tmp_path: Path) -> None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from onlywhen.cli import main as cli_main
 from onlywhen.config import load_config
 from onlywhen.onboarding import run_onboarding
 from onlywhen.updater import apply_update, check_for_updates
@@ -114,6 +113,4 @@ def test_updater_check_dirty_guard_and_fast_forward(tmp_path: Path) -> None:
     assert (client / "README.md").read_text(encoding="utf-8") == "v2\n"
 
 
-def test_cli_init_non_interactive(tmp_path: Path) -> None:
-    assert cli_main(["--home", str(tmp_path), "init", "--non-interactive"]) == 0
-    assert (tmp_path / "config.toml").is_file()
+

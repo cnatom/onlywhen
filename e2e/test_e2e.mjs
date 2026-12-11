@@ -59,7 +59,7 @@ async function verifyFrozenEngineAfterReplacement(binaryPath) {
   const executable = path.join(home, process.platform === "win32" ? "owhen-engine.exe" : "owhen-engine");
   fs.copyFileSync(binaryPath, executable);
   fs.writeFileSync(path.join(home, "config.toml"), "[mail]\naction_port = 0\n");
-  const child = spawn(executable, ["--home", home, "action-server", "--host", "127.0.0.1", "--desktop-owned"], {
+  const child = spawn(executable, ["--home", home, "start", "--foreground", "--host", "127.0.0.1", "--desktop-owned"], {
     env: { ...process.env, ONLYWHEN_SANDBOX_MODE: "1" },
     stdio: ["pipe", "ignore", "pipe"],
   });

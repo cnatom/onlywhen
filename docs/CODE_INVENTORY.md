@@ -21,8 +21,8 @@
 | 服务依赖容器与远程 E2EE WebSocket 桥接 | `src/onlywhen/server/context.py`、`src/onlywhen/relay_ws.py`、`src/onlywhen/relay.py`、`src/onlywhen/server/relay_bridge.py`、`relay/self-hosted/main.go` | Python + Go | 全路由 / 中继 | active |
 | HTTP 领域路由 | `src/onlywhen/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
 | 后端领域服务（气泡上下文/引擎聚合/设备通道） | `src/onlywhen/server/services/{pet_context,harnesses,hosts_channels}.py` | Python | HTTP 路由 | active |
-| CLI 入口、参数解析与插件子命令 | `src/onlywhen/cli.py`、`src/onlywhen/cli_parser.py`、`src/onlywhen/cli_plugins.py`（`owhen` / `onlywhen`） | Python | 用户 / AI 助手 | active |
-| 本地 LLM CLI 引擎目录、环境还原、状态缓存、常驻流式与鉴权 | `src/onlywhen/harness/{shell_env,status_manager,codex_app_server,opencode_server,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
+| CLI 入口、参数解析、生命周期卸载与插件子命令 | `src/onlywhen/cli.py`、`src/onlywhen/cli_parser.py`、`src/onlywhen/lifecycle.py`、`src/onlywhen/cli_plugins.py`（7 个核心命令） | Python | 用户 / AI 助手 / 安装脚本 | active |
+| 本地 LLM CLI 引擎目录、自托管工具链、环境还原、状态缓存、常驻流式与鉴权 | `src/onlywhen/harness/{managed_tools,shell_env,status_manager,codex_app_server,opencode_server,versions,discovery,installer,auth,catalog}.py` | Python | Server / Judge / Pet | active |
 | 通用插件协议与 SDK | `src/onlywhen/plugins/{base,sdk,catalog}.py` | Python | 所有可选通道插件 | active |
 | 微信可选通道插件（含独立 UI、账号存储与 CLI） | `src/onlywhen/plugins/wechat/{__init__,accounts,cli,reader}.py` | Python + HTML | 按需安装 | active |
 | 桌面端核心层（类型/状态/API/DOM/平台抽象） | `desktop/src/core/{types,state,api,dom,platform}.ts` | TypeScript | Desktop / Web UI | active |

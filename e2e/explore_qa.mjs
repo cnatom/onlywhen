@@ -160,8 +160,8 @@ function startIsolatedOwhenServer(opts, serverLogPath) {
   const logFd = fs.openSync(serverLogPath, "w");
   const cmd = fs.existsSync(VENV_OWHEN) ? VENV_OWHEN : VENV_PYTHON;
   const args = fs.existsSync(VENV_OWHEN)
-    ? ["--home", QA_HOME_DIR, "action-server", "--host", "127.0.0.1", "--port", String(opts.port)]
-    : ["-m", "onlywhen.cli", "--home", QA_HOME_DIR, "action-server", "--host", "127.0.0.1", "--port", String(opts.port)];
+    ? ["--home", QA_HOME_DIR, "start", "--foreground", "--host", "127.0.0.1", "--port", String(opts.port)]
+    : ["-m", "onlywhen.cli", "--home", QA_HOME_DIR, "start", "--foreground", "--host", "127.0.0.1", "--port", String(opts.port)];
 
   console.log(`[explorer] Starting isolated physical-machine owhen server on http://127.0.0.1:${opts.port} ...`);
   const child = spawn(cmd, args, {

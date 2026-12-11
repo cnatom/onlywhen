@@ -1,23 +1,36 @@
-"""CLI engine metadata, 1-click installation, and async background upgrades."""
+"""CLI engine metadata and unified zero-prerequisite async installer/upgrader.
+
+Installs Python-based harnesses (Hermes) via managed ``uv tool`` and Node-based
+harnesses (OpenCode, Codex, Claude Code, Gemini) via managed portable Node.js
+strictly contained under ``~/.onlywhen/tools/`` so remote installation works on
+any bare Windows/macOS/Linux machine with no pre-installed pip or npm.
+"""
 
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 from onlywhen.harness.base import subprocess_hidden_kwargs
 from onlywhen.harness.discovery import invalidate_model_cache
+from onlywhen.harness.managed_tools import (
+    ProgressFn,
+    build_managed_env,
+    ensure_node,
+    ensure_uv,
+    resolve_npm_registry,
+    resolve_pypi_index,
+    tools_root,
+)
 from onlywhen.harness.versions import (
     decode_cli_output,
     find_best_cli_binary,
     format_semver,
     invalidate_npm_cache,
+    invalidate_version_cache,
     parse_semver,
 )
 
@@ -26,8 +39,9 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
         "kind": "cli",
         "label": "Hermes",
         "tagline": "本地运行的 AI 助手",
-        "install_cmd": [sys.executable, "-m", "pip", "install", "hermes-agent"],
-        "install_hint": "pip install hermes-agent",
+        "installer_type": "uv_tool",
+        "package": "hermes-agent",
+        "install_hint": "uv tool install hermes-agent",
         "supports_reasoning": True,
         "reasoning_levels": ["low", "medium", "high"],
     },
@@ -35,7 +49,8 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
         "kind": "cli",
         "label": "Codex",
         "tagline": "OpenAI 官方 AI 助手",
-        "install_cmd": ["npm", "install", "-g", "@openai/codex"],
+        "installer_type": "npm",
+        "package": "@openai/codex",
         "install_hint": "npm install -g @openai/codex",
         "supports_reasoning": True,
         "reasoning_levels": ["low", "medium", "high"],
@@ -43,8 +58,9 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
     "opencode": {
         "kind": "cli",
         "label": "OpenCode",
-        "tagline": "开源 AI 助手，支持多家模型",
-        "install_cmd": ["npm", "install", "-g", "opencode-ai"],
+        "tagline": "开源 AI 助手，内置免费模型即开即用",
+        "installer_type": "npm",
+        "package": "opencode-ai",
         "install_hint": "npm install -g opencode-ai",
         "supports_reasoning": False,
         "reasoning_levels": [],
@@ -53,7 +69,8 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
         "kind": "cli",
         "label": "Claude Code",
         "tagline": "Anthropic 官方 AI 助手",
-        "install_cmd": ["npm", "install", "-g", "@anthropic-ai/claude-code"],
+        "installer_type": "npm",
+        "package": "@anthropic-ai/claude-code",
         "install_hint": "npm install -g @anthropic-ai/claude-code",
         "supports_reasoning": False,
         "reasoning_levels": [],
@@ -62,7 +79,8 @@ CLI_ENGINE_META: dict[str, dict[str, Any]] = {
         "kind": "cli",
         "label": "Gemini",
         "tagline": "Google 官方 AI 助手",
-        "install_cmd": ["npm", "install", "-g", "@google/gemini-cli"],
+        "installer_type": "npm",
+        "package": "@google/gemini-cli",
         "install_hint": "npm install -g @google/gemini-cli",
         "supports_reasoning": False,
         "reasoning_levels": [],
@@ -77,69 +95,66 @@ _UPGRADE_JOBS: dict[str, dict[str, Any]] = {}
 _UPGRADE_LOCK = threading.Lock()
 
 
-def _run_npm_global_install(
-    cmd: list[str],
-    *,
-    engine_name: str,
-    timeout: int = 240,
-) -> tuple[int, str]:
-    """Run an npm/CLI global install, auto-recovering from EEXIST shim conflicts."""
+def _install_via_uv_tool(package: str, *, progress: ProgressFn | None = None) -> tuple[int, str]:
     from onlywhen.harness.shell_env import sync_system_proxy_env
 
     sync_system_proxy_env()
-    proc = subprocess.run(
-        cmd,
-        capture_output=True,
-        timeout=timeout,
-        **subprocess_hidden_kwargs(),
-    )
+    uv_exe = ensure_uv(progress=progress)
+    pypi_idx = resolve_pypi_index()
+    if progress:
+        progress(f"正在通过独立环境安装 {package}…")
+    env = build_managed_env()
+    cmd = [uv_exe, "tool", "install", "--force", "--default-index", pypi_idx, package]
+    proc = subprocess.run(cmd, env=env, capture_output=True, timeout=300, **subprocess_hidden_kwargs())
+    stdout_txt = decode_cli_output(proc.stdout).strip()
+    stderr_txt = decode_cli_output(proc.stderr).strip()
+    out = (stderr_txt or stdout_txt) if proc.returncode != 0 else (stdout_txt or stderr_txt)
+    return proc.returncode, out[-400:]
+
+
+def _install_via_managed_npm(
+    package: str,
+    *,
+    engine_name: str,
+    upgrade: bool = False,
+    progress: ProgressFn | None = None,
+) -> tuple[int, str]:
+    from onlywhen.harness.shell_env import sync_system_proxy_env
+
+    sync_system_proxy_env()
+    npm_exe, node_bin = ensure_node(progress=progress)
+    registry = resolve_npm_registry()
+    prefix_dir = tools_root() / "npm-global"
+    prefix_dir.mkdir(parents=True, exist_ok=True)
+    pkg_spec = f"{package}@latest" if upgrade and not package.endswith("@latest") else package
+
+    if progress:
+        progress(f"正在安装 {package}…")
+
+    env = build_managed_env(extra_bins=[node_bin])
+    cmd = [npm_exe, "install", "-g", "--prefix", str(prefix_dir), "--registry", registry, pkg_spec]
+    proc = subprocess.run(cmd, env=env, capture_output=True, timeout=300, **subprocess_hidden_kwargs())
     stdout_txt = decode_cli_output(proc.stdout).strip()
     stderr_txt = decode_cli_output(proc.stderr).strip()
     combined = "\n".join(x for x in (stderr_txt, stdout_txt) if x)
-    is_npm = bool(cmd) and Path(cmd[0]).name.lower().startswith("npm")
-    if proc.returncode != 0 and is_npm and "EEXIST" in combined:
+    if proc.returncode != 0 and "EEXIST" in combined:
         for legacy_pkg in _LEGACY_CONFLICT_NPM_PACKAGES.get(engine_name, []):
             try:
                 subprocess.run(
-                    [cmd[0], "uninstall", "-g", legacy_pkg],
+                    [npm_exe, "uninstall", "-g", "--prefix", str(prefix_dir), legacy_pkg],
+                    env=env,
                     capture_output=True,
                     timeout=60,
                     **subprocess_hidden_kwargs(),
                 )
             except Exception:
                 pass
-        retry_cmd = list(cmd)
-        if "--force" not in retry_cmd:
-            retry_cmd.insert(len(retry_cmd) - 1, "--force")
-        proc = subprocess.run(
-            retry_cmd,
-            capture_output=True,
-            timeout=timeout,
-            **subprocess_hidden_kwargs(),
-        )
+        retry_cmd = [*cmd[:-1], "--force", pkg_spec]
+        proc = subprocess.run(retry_cmd, env=env, capture_output=True, timeout=300, **subprocess_hidden_kwargs())
         stdout_txt = decode_cli_output(proc.stdout).strip()
         stderr_txt = decode_cli_output(proc.stderr).strip()
     out = (stderr_txt or stdout_txt) if proc.returncode != 0 else (stdout_txt or stderr_txt)
     return proc.returncode, out[-400:]
-
-
-def install_cli_engine(engine_name: str) -> tuple[int, dict[str, Any]]:
-    meta = CLI_ENGINE_META.get(engine_name)
-    if not meta or not meta.get("install_cmd"):
-        return 400, {"ok": False, "error": f"引擎 {engine_name} 不支持命令行一键安装"}
-    cmd = list(meta["install_cmd"])
-    exe = shutil.which(cmd[0])
-    if not exe:
-        return 400, {"ok": False, "error": f"本机未检测到 {cmd[0]}，请先安装后再一键安装"}
-    cmd[0] = exe
-    try:
-        rc, out = _run_npm_global_install(cmd, engine_name=engine_name, timeout=180)
-    except Exception as exc:
-        return 500, {"ok": False, "error": str(exc)}
-    if rc != 0:
-        return 400, {"ok": False, "error": out or f"退出码 {rc}"}
-    invalidate_model_cache(engine_name)
-    return 200, {"ok": True, "output": out, "message": f"{meta.get('label', engine_name)} 安装成功"}
 
 
 def get_engine_upgrade_status(engine_name: str) -> dict[str, Any]:
@@ -150,32 +165,29 @@ def get_engine_upgrade_status(engine_name: str) -> dict[str, Any]:
         return {"ok": True, **job}
 
 
-def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[int, dict[str, Any]]:
-    """Start an async background upgrade/repair job so long npm installs never time out HTTP/RPC."""
+def _start_engine_job(
+    engine_name: str,
+    *,
+    upgrade: bool,
+    on_complete: Any = None,
+) -> tuple[int, dict[str, Any]]:
     meta = CLI_ENGINE_META.get(engine_name)
-    if not meta or not meta.get("install_cmd"):
-        return 400, {"ok": False, "error": f"引擎 {engine_name} 暂不支持一键升级"}
+    if not meta or not meta.get("package"):
+        return 400, {"ok": False, "error": f"引擎 {engine_name} 暂不支持一键安装"}
 
+    verb = "升级" if upgrade else "安装"
     if os.environ.get("ONLYWHEN_SANDBOX_MODE") == "1":
         invalidate_model_cache(engine_name)
         job = {
             "engine": engine_name,
             "status": "done",
             "version": "0.174.0",
-            "message": f"{meta.get('label', engine_name)} 已升级至 0.174.0",
+            "message": f"{meta['label']} 已{verb}至 0.174.0",
             "started_at": time.time(),
         }
         with _UPGRADE_LOCK:
             _UPGRADE_JOBS[engine_name] = job
             return 200, {"ok": True, **job}
-
-    cmd = list(meta["install_cmd"])
-    exe = shutil.which(cmd[0])
-    if not exe:
-        return 400, {"ok": False, "error": f"目标设备未检测到 {cmd[0]}，无法自动升级"}
-    cmd[0] = exe
-    if meta["install_cmd"][0] == "npm" and len(cmd) >= 4 and not cmd[-1].endswith("@latest"):
-        cmd[-1] = f"{cmd[-1]}@latest"
 
     with _UPGRADE_LOCK:
         existing = _UPGRADE_JOBS.get(engine_name)
@@ -185,7 +197,7 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
             "engine": engine_name,
             "status": "running",
             "version": "",
-            "message": f"正在升级 {meta.get('label', engine_name)}…",
+            "message": f"正在准备{verb} {meta['label']}…",
             "started_at": time.time(),
         }
         _UPGRADE_JOBS[engine_name] = job
@@ -197,15 +209,27 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
         job["version"] = format_semver(before_ver)
         initial_pub["version"] = job["version"]
 
+    def _set_msg(msg: str) -> None:
+        with _UPGRADE_LOCK:
+            job["message"] = msg
+
     def _worker() -> None:
         try:
-            rc, out = _run_npm_global_install(cmd, engine_name=engine_name, timeout=240)
+            inst_type = str(meta.get("installer_type") or "npm")
+            pkg = str(meta["package"])
+            if inst_type == "uv_tool":
+                rc, out = _install_via_uv_tool(pkg, progress=_set_msg)
+            else:
+                rc, out = _install_via_managed_npm(pkg, engine_name=engine_name, upgrade=upgrade, progress=_set_msg)
+
             if rc != 0:
                 with _UPGRADE_LOCK:
-                    job.update(status="error", message=out or f"升级失败（退出码 {rc}）")
+                    job.update(status="error", message=out or f"{verb}失败（退出码 {rc}）")
                 return
+
             invalidate_model_cache(engine_name)
             invalidate_npm_cache(engine_name)
+            invalidate_version_cache()
             after_path, after_ver = find_best_cli_binary(engine_name)
             if not after_path or not after_ver:
                 with _UPGRADE_LOCK:
@@ -228,7 +252,7 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
                     status="done",
                     version=after_norm,
                     binary_path=after_path,
-                    message=f"{meta['label']} 已升级至 {after_norm}" if after_norm else f"{meta['label']} 已升级完成",
+                    message=f"{meta['label']} 已{verb}至 {after_norm}" if after_norm else f"{meta['label']} 已{verb}完成",
                 )
             if callable(on_complete):
                 try:
@@ -241,3 +265,13 @@ def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[in
 
     threading.Thread(target=_worker, daemon=True).start()
     return 200, initial_pub
+
+
+def install_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[int, dict[str, Any]]:
+    """Start a zero-prerequisite async installation job for ``engine_name``."""
+    return _start_engine_job(engine_name, upgrade=False, on_complete=on_complete)
+
+
+def upgrade_cli_engine(engine_name: str, *, on_complete: Any = None) -> tuple[int, dict[str, Any]]:
+    """Start a zero-prerequisite async upgrade job for ``engine_name``."""
+    return _start_engine_job(engine_name, upgrade=True, on_complete=on_complete)

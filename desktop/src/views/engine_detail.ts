@@ -442,9 +442,29 @@ export function renderEngineDetailView(harData: HarnessesResponse, cbs: EngineDe
     btn.disabled = true;
     btn.textContent = "安装中…";
     probe.className = "probe-out";
-    probe.textContent = `正在安装 ${eng.label}…`;
+    probe.textContent = `正在准备安装 ${eng.label}…`;
     try {
       const res = await api("/api/harnesses/install", { name: eng.name });
+      if (res.status === "running") {
+        probe.textContent = res.message || `正在安装 ${eng.label}…`;
+        for (let i = 0; i < 150; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const st = await api(`/api/harnesses/upgrade/status?name=${encodeURIComponent(eng.name)}`);
+          if (st.message) probe.textContent = st.message;
+          if (st.status === "done") {
+            probe.className = "probe-out ok";
+            probe.textContent = `✓ ${st.message || "安装成功"}`;
+            toast(`${eng.label} 安装成功`);
+            await api("/api/harnesses/refresh", { name: eng.name }).catch(() => {});
+            await reloadAll(true);
+            return;
+          }
+          if (st.status === "error") {
+            throw new Error(st.message || "安装失败");
+          }
+        }
+        throw new Error("安装超时，请稍后刷新查看状态");
+      }
       probe.className = "probe-out ok";
       probe.textContent = `✓ ${res.message || "安装成功"}`;
       toast(`${eng.label} 安装成功`);

@@ -26,7 +26,6 @@ from onlywhen.harness.discovery import (
 from onlywhen.harness.installer import (
     _UPGRADE_JOBS,
     CLI_ENGINE_META,
-    _run_npm_global_install,
     get_engine_upgrade_status,
     install_cli_engine,
     upgrade_cli_engine,
@@ -51,7 +50,6 @@ __all__ = [
     "_MODEL_CACHE",
     "_NPM_LATEST_CACHE",
     "_UPGRADE_JOBS",
-    "_run_npm_global_install",
     "cancel_engine_device_auth",
     "check_engine_update",
     "configure_engine_credentials",

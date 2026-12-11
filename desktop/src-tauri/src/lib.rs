@@ -112,7 +112,8 @@ fn spawn_embedded_engine(app: &tauri::App) -> Option<Child> {
     cmd.args([
         "--home",
         &home_dir.to_string_lossy(),
-        "action-server",
+        "start",
+        "--foreground",
         "--desktop-owned",
     ]);
     cmd.stdin(Stdio::piped())

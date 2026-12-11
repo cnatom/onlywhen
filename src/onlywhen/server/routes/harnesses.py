@@ -140,15 +140,19 @@ def register(router: Router, ctx: ServerContext) -> None:
         from onlywhen.harness.catalog import install_cli_engine
 
         body = req.read_json()
-        if _proxy_and_sync_snapshot(req, body, timeout=180.0):
+        if _proxy_and_sync_snapshot(req, body, timeout=25.0):
             return
         cfg_obj = ctx.config or ctx.load_effective_config()
         name = str(body.get("name") or "").strip()
-        code, resp = install_cli_engine(name)
-        if code == 200:
+
+        def _on_installed() -> None:
             vm = dict(ctx.store.get("harness_sidebar_visibility") or {})
             vm[name] = True
             ctx.store.put("harness_sidebar_visibility", vm)
+
+        code, resp = install_cli_engine(name, on_complete=_on_installed)
+        if code == 200 and resp.get("status") == "done":
+            _on_installed()
             resp["harnesses_snapshot"] = ctx.build_harnesses_payload(
                 cfg_obj, refresh_models=True, target_engine=name
             )

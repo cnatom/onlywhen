@@ -180,8 +180,7 @@ min_urgency = "urgent"
 def test_opencode_repair_reports_failure_until_cli_can_start(monkeypatch) -> None:
     monkeypatch.delenv("ONLYWHEN_SANDBOX_MODE", raising=False)
     monkeypatch.setattr(installer, "_UPGRADE_JOBS", {})
-    monkeypatch.setattr(installer.shutil, "which", lambda _name: "npm.cmd")
-    monkeypatch.setattr(installer, "_run_npm_global_install", lambda *args, **kwargs: (0, "up to date"))
+    monkeypatch.setattr(installer, "_install_via_managed_npm", lambda *args, **kwargs: (0, "up to date"))
     binary = r"C:\nodejs\opencode.cmd"
     probes = iter([(binary, ""), (binary, ""), (binary, ""), (binary, "1.2.3")])
     monkeypatch.setattr(installer, "find_best_cli_binary", lambda _name: next(probes))
