@@ -108,25 +108,44 @@ function Trim-ToCols([string]$Text, [int]$MaxCols) {
     return $sb.ToString()
 }
 
-function Write-SpinnerFrame([int]$Tick, [string]$Label, [double]$Seconds, [string]$SubStatus = '') {
+function Write-SpinnerFrame {
+    param(
+        [int]$Tick,
+        [string]$Label,
+        [double]$Seconds,
+        [string]$SubStatus = '',
+        [int]$Percent = -1
+    )
     if (-not $UseColor) { return }
     $winW = 80
     try { if ([Console]::WindowWidth -gt 24) { $winW = [Console]::WindowWidth } } catch {}
     $ch = $FRAMES[$Tick % $FRAMES.Count]
     $t  = "{0:F1}s" -f $Seconds
-    $usedCols = 5 + (Get-DisplayCols $Label) + $t.Length + 6
+
+    $barPart = ''
+    $barCols = 0
+    if ($Percent -ge 0) {
+        $pct = [math]::Min(100, [math]::Max(0, $Percent))
+        $filled = [math]::Floor(($pct * 12) / 100)
+        $bar = ('█' * $filled) + ('░' * (12 - $filled))
+        $pctTxt = "{0,3}%" -f $pct
+        $barPart = "  ${C_CYN}${bar}${C_RST} ${pctTxt}"
+        $barCols = 19
+    }
+
+    $usedCols = 5 + (Get-DisplayCols $Label) + $barCols + $t.Length + 5
     $maxSub = $winW - $usedCols - 2
-    $sub = ''
-    if ($SubStatus -and $maxSub -ge 10) {
+    $tail = ''
+    if ($SubStatus -and $maxSub -ge 6) {
         $clean = ($SubStatus -replace '[\r\n\t]+', ' ').Trim()
         if ((Get-DisplayCols $clean) -gt $maxSub) {
             $clean = Trim-ToCols $clean $maxSub
         }
-        $sub = " ${C_DIM}($clean · $t)${C_RST}"
+        $tail = " ${C_DIM}· $clean ($t)${C_RST}"
     } else {
-        $sub = " ${C_DIM}($t)${C_RST}"
+        $tail = " ${C_DIM}($t)${C_RST}"
     }
-    Out-Raw "`r${CLR}  ${C_CYN}${ch}${C_RST} ${Label}${sub}"
+    Out-Raw "`r${CLR}  ${C_CYN}${ch}${C_RST} ${Label}${barPart}${tail}"
 }
 
 function Read-MenuChoice {
@@ -236,7 +255,10 @@ function Invoke-Logged {
         [string]$Exe,
         [string[]]$Arguments,
         [string]$SpinnerLabel = '',
-        [System.Diagnostics.Stopwatch]$Stopwatch = $null
+        [System.Diagnostics.Stopwatch]$Stopwatch = $null,
+        [int]$InitialPct = -1,
+        [string]$InitialMsg = '',
+        [scriptblock]$StageMapper = $null
     )
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = $Exe
@@ -254,17 +276,35 @@ function Invoke-Logged {
 
     $outTask = $proc.StandardOutput.ReadLineAsync()
     $errTask = $proc.StandardError.ReadLineAsync()
-    $lastLine = ''
+    $curPct  = $InitialPct
+    $curMsg  = $InitialMsg
     $tick = 0
     $localSw = if ($Stopwatch) { $Stopwatch } else { [System.Diagnostics.Stopwatch]::StartNew() }
+
+    $onLine = {
+        param([string]$ln)
+        [System.IO.File]::AppendAllText($LogFile, $ln + "`r`n", [System.Text.UTF8Encoding]::new($false))
+        $trimmed = $ln.Trim()
+        if (-not $trimmed) { return }
+        if ($StageMapper) {
+            $mapped = & $StageMapper $trimmed
+            if ($mapped) {
+                if ($null -ne $mapped.Pct -and $mapped.Pct -gt $curPct) { $script:_mPct = $mapped.Pct }
+                if ($mapped.Msg) { $script:_mMsg = $mapped.Msg }
+            }
+        } else {
+            $script:_mMsg = $trimmed
+        }
+    }
+    $script:_mPct = $curPct
+    $script:_mMsg = $curMsg
 
     while (-not $proc.HasExited -or $outTask -ne $null -or $errTask -ne $null) {
         if ($outTask -ne $null -and $outTask.IsCompleted) {
             $ln = $outTask.Result
             if ($null -eq $ln) { $outTask = $null }
             else {
-                [System.IO.File]::AppendAllText($LogFile, $ln + "`r`n", [System.Text.UTF8Encoding]::new($false))
-                if ($ln.Trim().Length -gt 0) { $lastLine = $ln.Trim() }
+                & $onLine $ln
                 $outTask = $proc.StandardOutput.ReadLineAsync()
             }
         }
@@ -272,13 +312,12 @@ function Invoke-Logged {
             $ln = $errTask.Result
             if ($null -eq $ln) { $errTask = $null }
             else {
-                [System.IO.File]::AppendAllText($LogFile, $ln + "`r`n", [System.Text.UTF8Encoding]::new($false))
-                if ($ln.Trim().Length -gt 0) { $lastLine = $ln.Trim() }
+                & $onLine $ln
                 $errTask = $proc.StandardError.ReadLineAsync()
             }
         }
         if ($SpinnerLabel) {
-            Write-SpinnerFrame -Tick $tick -Label $SpinnerLabel -Seconds $localSw.Elapsed.TotalSeconds -SubStatus $lastLine
+            Write-SpinnerFrame -Tick $tick -Label $SpinnerLabel -Seconds $localSw.Elapsed.TotalSeconds -SubStatus $script:_mMsg -Percent $script:_mPct
             $tick++
         }
         Start-Sleep -Milliseconds 100
@@ -333,9 +372,10 @@ function Download-WithProgress([string]$Url, [string]$DestPath, [string]$Label) 
                 $mb = "{0:F1} MB" -f ($done / 1MB)
                 if ($total -gt 0) {
                     $pct = [math]::Min(100, [math]::Floor(($done * 100.0) / $total))
-                    $filled = [math]::Floor($pct / 5)
-                    $bar = ('█' * $filled) + ('░' * (20 - $filled))
-                    Out-Raw "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_CYN}${bar}${C_RST} ${pct}% ${C_DIM}(${mb})${C_RST}"
+                    $filled = [math]::Floor(($pct * 12) / 100)
+                    $bar = ('█' * $filled) + ('░' * (12 - $filled))
+                    $pctTxt = "{0,3}%" -f $pct
+                    Out-Raw "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_CYN}${bar}${C_RST} ${pctTxt} ${C_DIM}(${mb})${C_RST}"
                 } else {
                     Out-Raw "`r${CLR}  ${C_CYN}↓${C_RST} ${Label}  ${C_DIM}${mb}${C_RST}"
                 }
@@ -513,11 +553,17 @@ if (-not $OwhenExe) {
         if ($found) { return $found.Source }
         $uvLocal = Join-Path $HOME '.local\bin\uv.exe'
         if (-not (Test-Path $uvLocal)) {
+            Write-SpinnerFrame -Tick 1 -Label '准备运行环境 (uv)' -Seconds $sw.Elapsed.TotalSeconds -SubStatus '拉取 uv 安装脚本' -Percent 20
             $uvScript = (Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 20).TrimStart([char]0xFEFF)
             $uvTmpPs1 = Join-Path $env:TEMP 'onlywhen-install-uv.ps1'
             [System.IO.File]::WriteAllText($uvTmpPs1, $uvScript, [System.Text.UTF8Encoding]::new($false))
             try {
-                $uvExit = Invoke-Logged -Exe 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uvTmpPs1) -SpinnerLabel '准备运行环境 (uv)' -Stopwatch $sw
+                $uvExit = Invoke-Logged -Exe 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $uvTmpPs1) -SpinnerLabel '准备运行环境 (uv)' -Stopwatch $sw -InitialPct 45 -InitialMsg '下载并安装 uv' -StageMapper {
+                    param($ln)
+                    if ($ln -match 'downloading') { return @{ Pct = 60; Msg = '下载 uv 二进制' } }
+                    if ($ln -match 'installing')  { return @{ Pct = 85; Msg = '解压并安装 uv' } }
+                    return $null
+                }
             } finally {
                 Remove-Item -Force $uvTmpPs1 -ErrorAction SilentlyContinue
             }
@@ -531,27 +577,40 @@ if (-not $OwhenExe) {
         throw '未能自动安装 uv，请检查网络连接'
     }
 
-    Invoke-Step -Label '安装 Python 3.12 与 OnlyWhen 核心服务' -Action {
+    # Step 2a: Python 3.12 virtual environment (dedicated step & progress bar)
+    Invoke-Step -Label '配置 Python 3.12 环境' -Action {
         param($sw)
         if (-not (Test-Path (Join-Path $VenvDir 'Scripts\python.exe'))) {
-            $rc = Invoke-Logged -Exe $UvExe -Arguments @('venv', '--python', '3.12', $VenvDir) -SpinnerLabel '安装 Python 3.12 与 OnlyWhen 核心服务' -Stopwatch $sw
+            $rc = Invoke-Logged -Exe $UvExe -Arguments @('venv', '--python', '3.12', $VenvDir) -SpinnerLabel '配置 Python 3.12 环境' -Stopwatch $sw -InitialPct 15 -InitialMsg '检查 Python 3.12' -StageMapper {
+                param($ln)
+                if ($ln -match 'Downloading cpython') { return @{ Pct = 35; Msg = '下载 Python 3.12' } }
+                if ($ln -match 'Downloaded cpython')  { return @{ Pct = 65; Msg = '解压 Python 3.12' } }
+                if ($ln -match 'Creating virtual')    { return @{ Pct = 85; Msg = '创建隔离虚拟环境' } }
+                return $null
+            }
             if ($rc -ne 0) { throw '创建 Python 3.12 虚拟环境失败，详见日志' }
         }
-        $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
-        $pypiIdx = Resolve-PypiIndex
-        [System.IO.File]::AppendAllText($LogFile, "[INFO] Using PyPI index: $pypiIdx`r`n", [System.Text.UTF8Encoding]::new($false))
-        $zipPath = Join-Path $env:TEMP 'onlywhen-main.zip'
-        $downloaded = $false
-        foreach ($zUrl in $RepoZipUrls) {
-            try {
-                Invoke-WebRequest -Uri $zUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
-                $downloaded = $true
-                break
-            } catch {
-                [System.IO.File]::AppendAllText($LogFile, "[WARN] Failed to fetch ${zUrl}: $($_.Exception.Message)`r`n", [System.Text.UTF8Encoding]::new($false))
-            }
+        'Python 3.12'
+    } | Out-Null
+
+    # Step 2b: Download OnlyWhen source bundle (real byte-level progress bar!)
+    $zipPath = Join-Path $env:TEMP 'onlywhen-main.zip'
+    $downloaded = $false
+    foreach ($zUrl in $RepoZipUrls) {
+        try {
+            Download-WithProgress -Url $zUrl -DestPath $zipPath -Label '下载 OnlyWhen 源码'
+            $downloaded = $true
+            break
+        } catch {
+            [System.IO.File]::AppendAllText($LogFile, "[WARN] Failed to fetch ${zUrl}: $($_.Exception.Message)`r`n", [System.Text.UTF8Encoding]::new($false))
         }
-        if (-not $downloaded) { throw '下载 OnlyWhen 源码包失败，请检查网络连接' }
+    }
+    if (-not $downloaded) { throw '下载 OnlyWhen 源码包失败，请检查网络连接' }
+
+    # Step 2c: Install OnlyWhen dependencies (dedicated step & progress bar)
+    Invoke-Step -Label '安装 OnlyWhen 依赖包' -Action {
+        param($sw)
+        Write-SpinnerFrame -Tick 1 -Label '安装 OnlyWhen 依赖包' -Seconds $sw.Elapsed.TotalSeconds -SubStatus '解压源码包' -Percent 10
         Remove-Item -Recurse -Force $SrcDir -ErrorAction SilentlyContinue
         $extractTmp = Join-Path $env:TEMP 'onlywhen-extract'
         Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
@@ -560,12 +619,24 @@ if (-not $OwhenExe) {
         Move-Item -Path $inner.FullName -Destination $SrcDir
         Remove-Item -Force $zipPath -ErrorAction SilentlyContinue
         Remove-Item -Recurse -Force $extractTmp -ErrorAction SilentlyContinue
+
+        $venvPy = Join-Path $VenvDir 'Scripts\python.exe'
+        $pypiIdx = Resolve-PypiIndex
+        [System.IO.File]::AppendAllText($LogFile, "[INFO] Using PyPI index: $pypiIdx`r`n", [System.Text.UTF8Encoding]::new($false))
         Get-Process -Name 'owhen' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 300
-        $rc = Invoke-Logged -Exe $UvExe -Arguments @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir) -SpinnerLabel '安装 Python 3.12 与 OnlyWhen 核心服务' -Stopwatch $sw
+
+        $rc = Invoke-Logged -Exe $UvExe -Arguments @('pip', 'install', '--python', $venvPy, '--default-index', $pypiIdx, '--upgrade', $SrcDir) -SpinnerLabel '安装 OnlyWhen 依赖包' -Stopwatch $sw -InitialPct 25 -InitialMsg '解析依赖' -StageMapper {
+            param($ln)
+            if ($ln -match 'Resolved (\d+)')  { return @{ Pct = 45; Msg = "已解析 $($Matches[1]) 个依赖" } }
+            if ($ln -match 'Building onlywhen') { return @{ Pct = 60; Msg = '构建 OnlyWhen 包' } }
+            if ($ln -match 'Prepared (\d+)')  { return @{ Pct = 80; Msg = "准备安装 $($Matches[1]) 个依赖" } }
+            if ($ln -match 'Installed (\d+)') { return @{ Pct = 95; Msg = "已安装 $($Matches[1]) 个依赖" } }
+            return $null
+        }
         if ($rc -ne 0) { throw '安装 OnlyWhen 依赖失败，请查看日志' }
         Add-ToUserPath (Join-Path $VenvDir 'Scripts')
-        'Python 3.12'
+        '核心服务就绪'
     } | Out-Null
 
     $OwhenExe = Join-Path $VenvDir 'Scripts\owhen.exe'
@@ -607,23 +678,32 @@ if ($SelectedEngine -and $SelectedEngine -ne 'skip') {
         if ($ie.Name -eq $SelectedEngine) { $needsInstall = $false; break }
     }
     if ($needsInstall) {
-        Invoke-Step -Label "安装并启用默认引擎 ($SelectedEngine)" -Action {
+        Invoke-Step -Label "安装默认引擎 ($SelectedEngine)" -Action {
             param($sw)
             $body = @{ name = $SelectedEngine } | ConvertTo-Json -Compress
             $st = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/harnesses/install" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 20
             if ($st.status -eq 'running') {
-                $curMsg = if ($st.message) { [string]$st.message } else { '准备运行环境...' }
+                $curPct = 15
+                $curMsg = '检测运行环境'
                 $tick = 0
                 $lastPoll = 0
                 while ($sw.Elapsed.TotalSeconds -lt 300) {
-                    Write-SpinnerFrame -Tick $tick -Label "安装并启用默认引擎 ($SelectedEngine)" -Seconds $sw.Elapsed.TotalSeconds -SubStatus $curMsg
+                    Write-SpinnerFrame -Tick $tick -Label "安装默认引擎 ($SelectedEngine)" -Seconds $sw.Elapsed.TotalSeconds -SubStatus $curMsg -Percent $curPct
                     $tick++
                     if (($sw.ElapsedMilliseconds - $lastPoll) -ge 1500) {
                         $lastPoll = $sw.ElapsedMilliseconds
                         try {
                             $cur = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/harnesses/upgrade/status?name=$SelectedEngine" -TimeoutSec 8
-                            if ($cur.message) { $curMsg = [string]$cur.message }
-                            if ($cur.status -eq 'done') { break }
+                            if ($cur.message) {
+                                $m = [string]$cur.message
+                                if ($m -match 'Node|uv|运行环境') { $curPct = 35; $curMsg = '下载便携版运行时' }
+                                elseif ($m -match '正在安装')      { $curPct = 70; $curMsg = "安装 $SelectedEngine" }
+                                else                               { $curMsg = $m }
+                            }
+                            if ($cur.status -eq 'done') {
+                                Write-SpinnerFrame -Tick $tick -Label "安装默认引擎 ($SelectedEngine)" -Seconds $sw.Elapsed.TotalSeconds -SubStatus '校验并设为默认' -Percent 95
+                                break
+                            }
                             if ($cur.status -eq 'error') { throw ($cur.message) }
                         } catch {
                             if ($_.Exception.Message -and $_.Exception.Message -notmatch 'timed out') { throw }
