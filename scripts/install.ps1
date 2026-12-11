@@ -1,8 +1,13 @@
-﻿# OnlyWhen — Windows One-Line Installer & Remote Link Setup
-# Usage: irm https://onlywhen.atengmu.top/install.ps1 | iex
+# OnlyWhen - Windows One-Line Installer & Remote Link Setup
+# Usage (CMD / PowerShell / Git Bash / Win+R):
+#   powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch {}
 
 try {
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -27,7 +32,7 @@ Set-Content -Path $LogFile -Value ("=== OnlyWhen Install Log $(Get-Date -Format 
 # ---------------------------------------------------------------------------
 $UseColor = $false
 try {
-    if ($Host.UI -and $Host.UI.SupportsVirtualTerminal -and -not $env:NO_COLOR) {
+    if (-not $env:NO_COLOR -and (($Host.UI -and $Host.UI.SupportsVirtualTerminal) -or $env:WT_SESSION -or $env:TERM_PROGRAM)) {
         $UseColor = $true
     }
 } catch {}
@@ -196,7 +201,7 @@ if (-not $InstalledDesktop) {
         if ($found) { return $found.Source }
         $uvLocal = Join-Path $HOME '.local\bin\uv.exe'
         if (-not (Test-Path $uvLocal)) {
-            $uvScript = Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 20
+            $uvScript = (Invoke-RestMethod -Uri 'https://astral.sh/uv/install.ps1' -TimeoutSec 20).TrimStart([char]0xFEFF)
             & ([scriptblock]::Create($uvScript)) *>> $LogFile
         }
         Add-ToUserPath (Join-Path $HOME '.local\bin')
@@ -312,3 +317,13 @@ Write-Host "  ${C_BLD}${C_CYN}${LinkUri}${C_RST}"
 Write-Host ""
 Write-Host "  ${C_DIM}本机控制台：${WebUrl}   ·   已配置登录自动启动${C_RST}"
 Write-Host ""
+
+# If launched standalone from Win+R (parent is explorer.exe), pause before closing
+try {
+    $selfProc = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop
+    $parentProc = Get-CimInstance Win32_Process -Filter "ProcessId=$($selfProc.ParentProcessId)" -ErrorAction Stop
+    if ($parentProc.Name -ieq 'explorer.exe') {
+        Write-Host "  ${C_DIM}按回车键关闭此窗口...${C_RST}"
+        [void](Read-Host)
+    }
+} catch {}

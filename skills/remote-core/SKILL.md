@@ -7,9 +7,9 @@ description: Install OnlyWhen on a remote Windows, macOS, or Linux machine and g
 
 ## 一键安装并生成连接码（推荐）
 
-- **Windows（PowerShell）**：
+- **Windows（任意终端：CMD / PowerShell / Git Bash / Win+R）**：
   ```powershell
-  irm https://onlywhen.atengmu.top/install.ps1 | iex
+  powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"
   ```
 - **macOS / Linux（终端）**：
   ```bash

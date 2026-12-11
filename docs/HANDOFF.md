@@ -19,7 +19,7 @@
 
 | 项 | 状态 | 说明 |
 | --- | --- | --- |
-| 在 `Win11-OnlyWhen` 全新虚拟机实测 `install.ps1` | `open` | 直接在虚拟机 PowerShell 跑 `irm https://onlywhen.atengmu.top/install.ps1 | iex`，实测全链路连接 Mac。 |
+| 在 `Win11-OnlyWhen` 全新虚拟机实测 `install.ps1` | `open` | 在虚拟机任意终端（CMD / PowerShell）跑 `powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"`，实测全链路连接 Mac。 |
 | GitHub Actions 桌面端自动发版 | `open` | 补充 `.github/workflows/release.yml` 自动打包 Windows `.exe` / macOS `.dmg` 到 GitHub Releases。 |
 | 纯净 macOS 虚拟机（`tart`） | `open` | 待 Windows 远端机验收后，用 `tart` 搭纯净 macOS 测双端全新体验。 |
 | 仅支持网页登录授权的邮箱 | `deferred` | 本次收件箱走密码或授权码的加密 IMAP。OAuth2、POP 和 Exchange 需要各自的账户接入流程。 |
@@ -31,4 +31,4 @@
 
 ## 5. 下一步
 
-1. 在 `Win11-OnlyWhen` 虚拟机 PowerShell 里直接运行 `irm https://onlywhen.atengmu.top/install.ps1 | iex`，验收一键安装、开机自启与 Mac 端跨机 WSS 连接体验。
+1. 在 `Win11-OnlyWhen` 虚拟机任意终端（CMD / PowerShell）运行 `powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"`，验收一键安装、开机自启与 Mac 端跨机 WSS 连接体验。

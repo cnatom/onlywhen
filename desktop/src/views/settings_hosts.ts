@@ -87,7 +87,7 @@ export function renderLinkSettingsSection(
   const activeHostId = appState.cachedHosts?.active_host_id || "local";
   const lanUrl = linkInfo.lan_url || "http://127.0.0.1:18790";
   const savedRelay = linkInfo.relay_url || linkInfo.default_relay_url || "https://onlywhen-relay.atengmu.top";
-  const installCmdWin = "irm https://onlywhen.atengmu.top/install.ps1 | iex";
+  const installCmdWin = 'powershell -c "irm https://onlywhen.atengmu.top/install.ps1 | iex"';
   const installCmdUnix = "curl -fsSL https://onlywhen.atengmu.top/install.sh | bash";
   const activeInstallCmd = appState.addDeviceCmdPlatform === "unix" ? installCmdUnix : installCmdWin;
 
