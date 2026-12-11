@@ -442,12 +442,16 @@ if ($WantDesktopChoice -eq 'desktop') {
                 $rc = Invoke-Logged -Exe $installerTmp -Arguments @('/S') -SpinnerLabel '安装 OnlyWhen 桌面端' -Stopwatch $sw
                 if ($rc -ne 0) { throw "安装程序返回退出码 $rc" }
                 Remove-Item -Force $installerTmp -ErrorAction SilentlyContinue
-                foreach ($cand in @(
-                    (Join-Path $env:LOCALAPPDATA 'Programs\OnlyWhen\OnlyWhen.exe'),
-                    (Join-Path $env:LOCALAPPDATA 'OnlyWhen\OnlyWhen.exe'),
-                    (Join-Path $env:ProgramFiles 'OnlyWhen\OnlyWhen.exe')
+                foreach ($dirCand in @(
+                    (Join-Path $env:LOCALAPPDATA 'OnlyWhen'),
+                    (Join-Path $env:LOCALAPPDATA 'Programs\OnlyWhen'),
+                    (Join-Path $env:ProgramFiles 'OnlyWhen')
                 )) {
-                    if (Test-Path $cand) { $script:DesktopExePath = $cand; break }
+                    foreach ($exeName in @('onlywhen-desktop.exe', 'OnlyWhen.exe')) {
+                        $cand = Join-Path $dirCand $exeName
+                        if (Test-Path $cand) { $script:DesktopExePath = $cand; break }
+                    }
+                    if ($script:DesktopExePath) { break }
                 }
                 if ($script:DesktopExePath) {
                     $script:InstalledDesktop = $true

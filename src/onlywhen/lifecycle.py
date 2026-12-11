@@ -78,9 +78,10 @@ def _find_desktop_executable(target_os: str) -> Path | None:
         return app if app.exists() else None
     if target_os == "windows":
         for d in _desktop_app_candidates("windows"):
-            exe = d / "OnlyWhen.exe"
-            if exe.is_file():
-                return exe
+            for exe_name in ("onlywhen-desktop.exe", "OnlyWhen.exe"):
+                exe = d / exe_name
+                if exe.is_file():
+                    return exe
     return None
 
 
@@ -415,8 +416,8 @@ def _stop_desktop_app(target_os: str) -> None:
         subprocess.run(["osascript", "-e", 'tell application "OnlyWhen" to quit'], capture_output=True, timeout=10)
         subprocess.run(["pkill", "-f", "owhen-engine"], capture_output=True, timeout=5)
     elif target_os == "windows":
-        subprocess.run(["taskkill", "/IM", "OnlyWhen.exe", "/F"], capture_output=True, timeout=10)
-        subprocess.run(["taskkill", "/IM", "owhen-engine.exe", "/F"], capture_output=True, timeout=10)
+        for proc_name in ("onlywhen-desktop.exe", "OnlyWhen.exe", "owhen-engine.exe"):
+            subprocess.run(["taskkill", "/IM", proc_name, "/F"], capture_output=True, timeout=10)
 
 
 def uninstall_onlywhen(

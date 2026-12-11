@@ -49,7 +49,11 @@ def _dump(data: Any) -> None:
 def _out(text: str) -> None:
     if sys.stdout is None:
         return
-    print(text)
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        enc = getattr(sys.stdout, "encoding", None) or "utf-8"
+        print(text.encode(enc, errors="replace").decode(enc, errors="replace"))
 
 
 def _run_foreground_server(args: argparse.Namespace, cfg: Config, orch: Orchestrator) -> int:
@@ -273,6 +277,12 @@ def _cmd_uninstall(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     dyn_rc = _try_dispatch_dynamic_plugin_cli(raw_argv)
     if dyn_rc is not None:
