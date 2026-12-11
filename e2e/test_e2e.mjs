@@ -862,11 +862,10 @@ async function runVeteranPersona(browser) {
   );
   await page.screenshot({ path: path.join(SHOT_DIR, "veteran-04-settings-share.png") });
 
-  // 6. Topbar host selector & refresh button
+  // 6. Topbar host selector
   await clickWithAudit(page, page.locator("#conn-chip"), "Veteran: 打开顶栏设备切换菜单");
   await page.waitForSelector("#host-menu.open");
   await page.screenshot({ path: path.join(SHOT_DIR, "veteran-05-host-selector.png") });
-  await page.click("#btn-refresh");
   console.log("  ✓ Settings (General/Dark/Pet/Link) & Topbar verified");
 
   await context.close();

@@ -225,12 +225,6 @@ document.querySelectorAll<HTMLButtonElement>("[data-feed-nav]").forEach((btn) =>
 modeSilent.addEventListener("click", () => setPetMode("silent"));
 modeComp.addEventListener("click", () => setPetMode("companion"));
 
-document.getElementById("btn-refresh")!.addEventListener("click", () => {
-  appState.mountedPluginKey = "";
-  loadAll();
-  toast("已刷新");
-});
-
 // Memory editor bindings
 document.getElementById("mem-text")?.addEventListener("input", () => {
   const memEl = document.getElementById("mem-text") as HTMLTextAreaElement;
