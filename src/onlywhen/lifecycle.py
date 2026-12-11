@@ -18,6 +18,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -455,8 +456,15 @@ def uninstall_onlywhen(
 
     if purge:
         if os_kind == "windows" and running_inside_home:
+            safe_path = str(home).replace("'", "''")
             subprocess.Popen(
-                ["cmd.exe", "/c", f'ping -n 4 127.0.0.1 >nul & rmdir /s /q "{home}"'],
+                [
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-Command",
+                    f"Start-Sleep -Seconds 2; Remove-Item -LiteralPath '{safe_path}' -Recurse -Force -ErrorAction SilentlyContinue",
+                ],
+                cwd=tempfile.gettempdir(),
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -472,8 +480,15 @@ def uninstall_onlywhen(
             if not target.exists():
                 continue
             if os_kind == "windows" and sub_name == "venv" and running_inside_home:
+                safe_target = str(target).replace("'", "''")
                 subprocess.Popen(
-                    ["cmd.exe", "/c", f'ping -n 2 127.0.0.1 >nul & rmdir /s /q "{target}"'],
+                    [
+                        "powershell.exe",
+                        "-NoProfile",
+                        "-Command",
+                        f"Start-Sleep -Seconds 2; Remove-Item -LiteralPath '{safe_target}' -Recurse -Force -ErrorAction SilentlyContinue",
+                    ],
+                    cwd=tempfile.gettempdir(),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0),
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
