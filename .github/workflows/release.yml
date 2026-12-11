@@ -1,14 +1,61 @@
-name: Desktop Build (macOS & Windows)
+name: Release (R2 & GitHub Releases)
 
 on:
   push:
-    tags: ["v*"]
+    branches: [release]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: onlywhen-release
+  cancel-in-progress: false
+
 jobs:
+  deploy-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prepare installer scripts & lightweight source bundle
+        run: |
+          python3 -c '
+          from pathlib import Path
+          p = Path("scripts/install.ps1")
+          raw = p.read_bytes()
+          if raw.startswith(b"\xef\xbb\xbf"):
+              p.write_bytes(raw[3:])
+          '
+          bash -n scripts/install.sh
+          git archive --format=zip --prefix=onlywhen-main/ HEAD \
+            pyproject.toml README.md LICENSE src skills \
+            -o /tmp/onlywhen-main.zip
+
+      - name: Upload installer scripts & source bundle to Cloudflare R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler r2 object put onlywhen-dist/install.ps1 \
+            --remote --file scripts/install.ps1 \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "no-cache"
+          npx --yes wrangler r2 object put onlywhen-dist/install.sh \
+            --remote --file scripts/install.sh \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "no-cache"
+          npx --yes wrangler r2 object put onlywhen-dist/onlywhen-main.zip \
+            --remote --file /tmp/onlywhen-main.zip \
+            --content-type "application/zip" \
+            --cache-control "no-cache"
+
   build-desktop:
     strategy:
       fail-fast: false
@@ -53,7 +100,7 @@ jobs:
           args: ${{ matrix.args }}
 
       - name: Upload macOS DMG artifact
-        if: matrix.platform == 'macos-latest' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.platform == 'macos-latest'
         uses: actions/upload-artifact@v4
         with:
           name: macos-arm64-bundle
@@ -61,7 +108,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Windows Setup EXE artifact
-        if: matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.platform == 'windows-latest'
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64-bundle
@@ -69,10 +116,13 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    needs: build-desktop
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [deploy-installer, build-desktop]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -81,15 +131,16 @@ jobs:
         with:
           path: /tmp/release-artifacts
 
-      - name: Publish to GitHub Releases & Cloudflare R2
+      - name: Sync GitHub Release (Latest) & Cloudflare R2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          VERSION="${TAG#v}"
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+          TAG="v${VERSION}"
+
           DMG_SRC="$(find /tmp/release-artifacts/macos-arm64-bundle -name '*.dmg' | head -n 1)"
           EXE_SRC="$(find /tmp/release-artifacts/windows-x64-bundle -name '*-setup.exe' | head -n 1)"
           DMG_NAME="OnlyWhen-${VERSION}-macos-arm64.dmg"
@@ -99,10 +150,16 @@ jobs:
           DMG_SHA="$(sha256sum "/tmp/${DMG_NAME}" | awk '{print $1}')"
           EXE_SHA="$(sha256sum "/tmp/${EXE_NAME}" | awk '{print $1}')"
 
-          gh release create "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" \
-            --title "OnlyWhen ${TAG}" \
-            --generate-notes \
-            --clobber || gh release upload "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" --clobber
+            gh release edit "$TAG" --latest
+          else
+            gh release create "$TAG" "/tmp/${DMG_NAME}" "/tmp/${EXE_NAME}" \
+              --target "${GITHUB_SHA}" \
+              --title "OnlyWhen ${TAG}" \
+              --generate-notes \
+              --latest
+          fi
 
           npx --yes wrangler r2 object put "onlywhen-dist/releases/${TAG}/${DMG_NAME}" \
             --remote --file "/tmp/${DMG_NAME}" \
