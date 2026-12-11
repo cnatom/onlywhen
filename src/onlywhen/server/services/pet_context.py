@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from onlywhen.agent.prompts import PET_CHAT, render_pet_context
+
 if TYPE_CHECKING:
     from onlywhen.server.context import ServerContext
 
@@ -74,21 +76,24 @@ def build_pet_live_context(
     runtime_model: str = "",
 ) -> str:
     """Build unified ground-truth context shared by Pet Chat and Companion whispers."""
-    sections: list[str] = []
-    if runtime_engine or runtime_model:
-        rt_parts = [p for p in (f"引擎：{runtime_engine}" if runtime_engine else "", f"模型：{runtime_model}" if runtime_model else "") if p]
-        sections.append(
-            f"【本轮真实运行环境（若历史对话提及其他引擎/模型，均以本轮为准）】\n{'，'.join(rt_parts)}"
+    rt_parts = [
+        p
+        for p in (
+            f"引擎：{runtime_engine}" if runtime_engine else "",
+            f"模型：{runtime_model}" if runtime_model else "",
         )
+        if p
+    ]
+    runtime_info = "，".join(rt_parts)
+
     mem = ""
     if ctx.memory_path and ctx.memory_path.is_file():
-        mem = ctx.memory_path.read_text(encoding="utf-8", errors="replace")[:2200]
-    sections.append(f"【长期记忆】\n{mem or '（暂无）'}")
+        mem = ctx.memory_path.read_text(encoding="utf-8", errors="replace")[: PET_CHAT.memory_max_chars]
 
     # Inject real OnlyWhen channel configuration so the pet never hallucinates host CLI tools (e.g. himalaya).
+    ch_lines: list[str] = []
     try:
         local_ch = ctx.build_local_channels()
-        ch_lines: list[str] = []
         em = local_ch.get("email") if isinstance(local_ch, dict) else None
         if isinstance(em, dict):
             inboxes = em.get("inboxes") or []
@@ -126,20 +131,11 @@ def build_pet_live_context(
                     ch_lines.append(f"- {ch_label}账号：{desc}")
                 else:
                     ch_lines.append(f"- {ch_label}通道：已安装，暂未接入账号")
-        if ch_lines:
-            sections.append(
-                "【OnlyWhen 当前真实通道配置（回答通道状态时必须严格以此为准，严禁引用或编造宿主电脑其他工具的配置）】\n"
-                + "\n".join(ch_lines)
-            )
     except Exception as exc:
         log.warning("build_pet_live_context_channels_failed: %s", exc)
 
-    open_loops = ctx.store.list_open_loops(limit=20)
-    if open_loops:
-        ol_lines = [f"- [{lp['id']}] {lp['what']}" for lp in open_loops]
-        sections.append("【当前待处理事项（仅这些仍未完成）】\n" + "\n".join(ol_lines))
-    else:
-        sections.append("【当前待处理事项】\n（无）")
+    open_loops = ctx.store.list_open_loops(limit=PET_CHAT.open_loops_limit)
+    open_loops_text = "\n".join(f"- [{lp['id']}] {lp['what']}" for lp in open_loops)
 
     resolved_lines: list[str] = []
     seen_res: set[str] = set()
@@ -166,15 +162,9 @@ def build_pet_live_context(
                 seen_res.add(ns)
                 resolved_lines.append(f"- {ns}")
 
-    if resolved_lines:
-        sections.append(
-            "【用户已取消 / 已完成 / 已忽略的事项（严禁再次提醒或假设仍在进行！）】\n"
-            + "\n".join(resolved_lines[:24])
-        )
-
+    hist_lines: list[str] = []
     if include_pet_chat:
-        hist_lines: list[str] = []
-        for m in ctx.store.list_pet_messages(limit=12):
+        for m in ctx.store.list_pet_messages(limit=PET_CHAT.history_limit):
             who = "用户" if m["role"] == "user" else "宠物"
             q = m.get("quote")
             if isinstance(q, dict) and q.get("snippet"):
@@ -183,10 +173,15 @@ def build_pet_live_context(
                 )
                 hist_lines.append(f"[引用 {q_src}: {q['snippet'][:140]}]")
             hist_lines.append(f"{who}：{m['text']}")
-        if hist_lines:
-            sections.append("【最近宠物对话（用户在此处的最新表态优先级高于旧记忆）】\n" + "\n".join(hist_lines))
 
-    return "\n\n".join(sections)
+    return render_pet_context(
+        runtime_info=runtime_info,
+        memory_text=mem,
+        channels_text="\n".join(ch_lines),
+        open_loops_text=open_loops_text,
+        resolved_text="\n".join(resolved_lines[: PET_CHAT.resolved_limit]),
+        chat_history_text="\n".join(hist_lines),
+    )
 
 
 def apply_pet_sync_actions(ctx: ServerContext, raw_reply: str) -> str:

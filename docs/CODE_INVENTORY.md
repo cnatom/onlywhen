@@ -20,6 +20,7 @@
 | HTTP 控制面路由与请求/CORS 校验 | `src/onlywhen/server/http.py`、`src/onlywhen/server/app.py` | Python | Desktop / Web / Companion | active |
 | 服务依赖容器与远程 E2EE WebSocket 桥接 | `src/onlywhen/server/context.py`、`src/onlywhen/relay_ws.py`、`src/onlywhen/relay.py`、`src/onlywhen/server/relay_bridge.py`、`relay/self-hosted/main.go` | Python + Go | 全路由 / 中继 | active |
 | HTTP 领域路由 | `src/onlywhen/server/routes/{system,feed,harnesses,channels,email_channels,plugins,pet,hosts}.py` | Python | Desktop / Web | active |
+| 集中式 LLM 提示词配置与 Jinja2 渲染引擎 | `src/onlywhen/agent/prompts.yaml`、`src/onlywhen/agent/prompts.py` | YAML + Python | Pet / Companion / Judge / Dream / Converse / Harness | active |
 | 后端领域服务（气泡上下文/引擎聚合/设备通道） | `src/onlywhen/server/services/{pet_context,harnesses,hosts_channels}.py` | Python | HTTP 路由 | active |
 | CLI 入口、参数解析、生命周期卸载与插件子命令 | `src/onlywhen/cli.py`、`src/onlywhen/cli_parser.py`、`src/onlywhen/lifecycle.py`、`src/onlywhen/cli_plugins.py`（8 个核心命令） | Python | 用户 / AI 助手 / 安装脚本 | active |
 | 版本检查、CLI/远端自更新与 Tauri 更新联动 | `src/onlywhen/updater.py`、`desktop/src-tauri/src/lib.rs`、`desktop/src/core/updater.ts` | Python + Rust + TS | CLI / Server / Desktop | active |

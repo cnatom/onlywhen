@@ -9,16 +9,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+from onlywhen.agent.prompts import PET_COMPANION, render_companion_user_prompt
 from onlywhen.server.context import ServerContext
 from onlywhen.server.http import Request, Router
 
 log = logging.getLogger("onlywhen")
-
-_COMPANION_SYSTEM_PROMPT = (
-    "你是贴在用户屏幕角落的贴身秘书伴聊桌宠，正在实时旁观用户当前打开的聊天窗口。\n"
-    "根据最近几句对话和用户的上下文，给出一条简短、自然、带一点幽默感或实用提醒的伴聊吐槽/建议（不超过38字，不要官腔，不要复述原话，直接开口）。\n"
-    "严格禁令：凡是【用户已取消/已完成/已忽略的事项】或用户在【最近宠物对话】中明确说取消/不做了的事情，绝对不要再提醒或提及！"
-)
 
 
 def register(router: Router, ctx: ServerContext) -> None:
@@ -199,11 +194,24 @@ def register(router: Router, ctx: ServerContext) -> None:
 
                         runner, m_ov, _vis, _lbl = ctx.resolve_fast_runner(ctx.config)
                         ctx_block = ctx.build_pet_live_context(include_pet_chat=True)
-                        dialog = "\n".join(f"{m['sender']}：{m['text']}" for m in recent_ctx[-6:])
+                        dialog = "\n".join(
+                            f"{m['sender']}：{m['text']}"
+                            for m in recent_ctx[-PET_COMPANION.recent_window_limit :]
+                        )
                         bubble_title = f"{title_s} · {acct_tag}" if acct_tag else title_s
-                        usr_p = f"{ctx_block}\n\n【当前聊天窗口（{bubble_title}）最近对话】\n{dialog}"
+                        usr_p = render_companion_user_prompt(
+                            context=ctx_block,
+                            bubble_title=bubble_title,
+                            dialog=dialog,
+                        )
                         try:
-                            raw_out = run_harness_realtime(runner, _COMPANION_SYSTEM_PROMPT, usr_p, budget=20, model=m_ov)
+                            raw_out = run_harness_realtime(
+                                runner,
+                                PET_COMPANION.system_prompt,
+                                usr_p,
+                                budget=PET_COMPANION.budget_sec,
+                                model=m_ov,
+                            )
                         except Exception as first_exc:
                             if m_ov:
                                 log.warning(
@@ -211,12 +219,18 @@ def register(router: Router, ctx: ServerContext) -> None:
                                     m_ov,
                                     first_exc,
                                 )
-                                raw_out = run_harness_realtime(runner, _COMPANION_SYSTEM_PROMPT, usr_p, budget=20, model=None)
+                                raw_out = run_harness_realtime(
+                                    runner,
+                                    PET_COMPANION.system_prompt,
+                                    usr_p,
+                                    budget=PET_COMPANION.budget_sec,
+                                    model=None,
+                                )
                             else:
                                 raise
                         if not ctx.stale_tracker.is_latest(f"chat:{chat_key}", gen):
                             return
-                        reply = raw_out.splitlines()[0][:120] if raw_out else ""
+                        reply = raw_out.splitlines()[0][: PET_COMPANION.max_reply_chars] if raw_out else ""
                         _emit_pet(
                             bubble_title,
                             reply or str(last_ev.get("text") or "")[:120],

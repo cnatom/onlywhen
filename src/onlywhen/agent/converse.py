@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from onlywhen.agent.prompts import HTML_MAIL_RULES
+from onlywhen.agent.prompts import build_email_converse_system, build_email_converse_user
 from onlywhen.agent.runner import ModelRunner
 from onlywhen.config import Config
 from onlywhen.core.store import Store
@@ -38,14 +38,8 @@ class ConversationEngine:
         original = str(data.get("original_body") or "")[:1500]
         p = self.config.persona
 
-        system = (
-            f"你是{p.user_name}的私人助手{p.bot_name}，正在通过邮件回复与他继续对话。\n"
-            "如果用户要求设定提醒，你可以使用命令行工具 `owhen remind add`；"
-            "如果要管理后台计时器，使用 `owhen timer add/list/update/cancel`。\n"
-            "保持简短、事实化，直接回答他的问题或确认已安排的下一步。\n\n"
-            + HTML_MAIL_RULES
-        )
-        user_text = f"主题：{subject}\n\n上一条消息摘要：\n{original}\n\n用户最新回复：\n{user_msg}"
+        system = build_email_converse_system(p)
+        user_text = build_email_converse_user(subject=subject, original=original, user_msg=user_msg)
 
         if self.config.model.converse_cmd:
             kw: dict[str, Any] = {"creationflags": 0x08000000} if os.name == "nt" else {}

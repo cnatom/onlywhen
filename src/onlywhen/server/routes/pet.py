@@ -12,22 +12,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from onlywhen.agent.prompts import PET_CHAT
 from onlywhen.server.context import ServerContext
 from onlywhen.server.http import Request, Router
 
 log = logging.getLogger("onlywhen")
-
-_PET_REPLY_SYSTEM_PROMPT = (
-    "你是 OnlyWhen 桌面贴身秘书宠物，正在和用户直接对话。\n"
-    "请结合长期记忆、当前待处理事项、已取消/已完成事项以及最近对话（含引用消息和图片）给出简洁、自然、有用的中文回复（通常 1~3 句，不要官腔）。\n"
-    "重要规则：\n"
-    "1. 【用户已取消/已完成/已忽略的事项】和用户在对话中已取消的事，严禁再提醒或当成仍在进行。\n"
-    "2. 如果用户明确告知你取消、完成或变更了某件事/某个约定（如“不约饭了”“已经回复了”“改到明天”），请在回复正文末尾另起一行附上：\n"
-    "   [MEMO: 一句话记录该最新状态或取消事实]\n"
-    "   若该事对应【当前待处理事项】中的某一项 [loop_id]，再另起一行附上：\n"
-    "   [CLOSE_LOOP: loop_id]\n"
-    "   这些方括号指令会被系统自动执行并隐藏，不要在正文里提及它们。"
-)
 
 
 def _humanize_pet_error(exc: Exception) -> str:
@@ -308,7 +297,7 @@ def register(router: Router, ctx: ServerContext) -> None:
                         streamed_buf.append(chunk)
                         preview = "".join(streamed_buf).split("[MEMO:")[0].split("[CLOSE_LOOP:")[0].strip()
                         if preview:
-                            clipped = preview[:500]
+                            clipped = preview[: PET_CHAT.max_reply_chars]
                             broker.publish({"type": "chat_delta", "text": clipped, "reply_to": user_msg["id"]})
                             if relay_client is not None:
                                 now_m = time.monotonic()
@@ -325,9 +314,9 @@ def register(router: Router, ctx: ServerContext) -> None:
                     try:
                         raw_out = run_harness_realtime(
                             runner,
-                            _PET_REPLY_SYSTEM_PROMPT,
+                            PET_CHAT.system_prompt,
                             ctx_block,
-                            budget=60,
+                            budget=PET_CHAT.budget_sec,
                             model=m_ov,
                             images=clean_data_uris or None,
                             on_delta=_on_delta,
@@ -344,9 +333,9 @@ def register(router: Router, ctx: ServerContext) -> None:
                             )
                             raw_out = run_harness_realtime(
                                 runner,
-                                _PET_REPLY_SYSTEM_PROMPT,
+                                PET_CHAT.system_prompt,
                                 ctx_block,
-                                budget=60,
+                                budget=PET_CHAT.budget_sec,
                                 model=None,
                                 images=clean_data_uris or None,
                                 on_delta=_on_delta,
@@ -369,7 +358,7 @@ def register(router: Router, ctx: ServerContext) -> None:
 
             saved_pet = ctx.store.add_pet_message(
                 "pet",
-                reply_text[:500],
+                reply_text[: PET_CHAT.max_reply_chars],
                 title="OnlyWhen",
                 engine_label=used_engine,
                 model=used_model,

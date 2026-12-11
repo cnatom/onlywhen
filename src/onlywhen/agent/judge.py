@@ -18,6 +18,7 @@ from typing import Any
 
 from onlywhen.agent.prompts import (
     HTML_MAIL_RULES,
+    JUDGE_FALLBACK_INSTRUCTION,
     JUDGE_RULES,
     build_digest_prompt,
     build_nap_prompt,
@@ -436,7 +437,7 @@ class Judge:
         subject = derive_subject(events, "", self.config.persona.bot_name)
         prompt = (
             self._base_prompt({e["kind"] for e in events})
-            + "\n\n第一行输出「主题：……」，空一行后输出正文 HTML。\n\n"
+            + f"\n\n{JUDGE_FALLBACK_INSTRUCTION}\n\n"
             + HTML_MAIL_RULES
         )
         try:

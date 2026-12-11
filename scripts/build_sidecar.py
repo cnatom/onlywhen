@@ -48,6 +48,7 @@ def main() -> int:
     BIN_DIR.mkdir(parents=True, exist_ok=True)
 
     sep = ";" if is_win else ":"
+    prompts_yaml = ROOT / "src" / "onlywhen" / "agent" / "prompts.yaml"
     wechat_ui = ROOT / "src" / "onlywhen" / "plugins" / "wechat" / "ui"
     wechat_skill = ROOT / "src" / "onlywhen" / "plugins" / "wechat" / "SKILL.md"
     work_dir = ROOT / "build" / "sidecar"
@@ -78,6 +79,8 @@ def main() -> int:
         "certifi",
         "--collect-data",
         "tldextract",
+        "--add-data",
+        f"{prompts_yaml}{sep}onlywhen/agent",
         "--add-data",
         f"{wechat_ui}{sep}onlywhen/plugins/wechat/ui",
         "--add-data",

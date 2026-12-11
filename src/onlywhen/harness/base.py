@@ -104,15 +104,9 @@ def probe_version(binary: str, args: list[str] | None = None, timeout: int = 5) 
 
 def combine_prompt(system_prompt: str, user_text: str) -> str:
     """Format a clear system + input payload for headless CLI harnesses."""
-    return (
-        "<system_instructions>\n"
-        f"{system_prompt.strip()}\n"
-        "</system_instructions>\n\n"
-        "<input>\n"
-        f"{user_text.strip()}\n"
-        "</input>\n\n"
-        "Respond strictly following the system instructions. Do not run shell commands or modify files."
-    )
+    from onlywhen.agent.prompts import render_cli_wrapper
+
+    return render_cli_wrapper(system_prompt, user_text)
 
 
 def run_streaming_cli(
