@@ -172,11 +172,11 @@ jobs:
           {
             "version": "${VERSION}",
             "macos_arm64": {
-              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${DMG_NAME}",
+              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${DMG_NAME}?sha=${DMG_SHA:0:8}",
               "sha256": "${DMG_SHA}"
             },
             "windows_x64": {
-              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${EXE_NAME}",
+              "url": "https://onlywhen.atengmu.top/releases/${TAG}/${EXE_NAME}?sha=${EXE_SHA:0:8}",
               "sha256": "${EXE_SHA}"
             }
           }
