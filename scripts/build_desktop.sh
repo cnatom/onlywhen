@@ -22,9 +22,13 @@ echo "==> [1/2] Rebuilding owhen-engine sidecar (${MODE})..."
 echo "==> [2/2] Building OnlyWhen Desktop (${MODE})..."
 cd "${ROOT}/desktop"
 if [[ "${MODE}" == "release" ]]; then
-  npm run tauri build
+  if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" && -z "${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]]; then
+    npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+  else
+    npm run tauri build
+  fi
 else
-  npm run tauri build -- --debug --bundles app
+  npm run tauri build -- --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 fi
 
 echo "==> Done! App bundle ready."

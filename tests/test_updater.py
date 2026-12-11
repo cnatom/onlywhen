@@ -141,3 +141,32 @@ def test_cli_update_check_json(monkeypatch, tmp_path: Path, capsys) -> None:
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] is True
     assert out["update_available"] is False
+
+
+def test_http_system_update_route(monkeypatch, tmp_path: Path) -> None:
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from onlywhen.config import Config
+    from onlywhen.core.store import Store
+    from onlywhen.mail.actions import ActionTokenService
+    from onlywhen.server.app import make_handler
+
+    monkeypatch.setenv("ONLYWHEN_SANDBOX_MODE", "1")
+    cfg = Config.for_testing(tmp_path)
+    store = Store(cfg.paths.db_path)
+    handler = make_handler(store, ActionTokenService("test-secret"), home=tmp_path, config=cfg)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/system/update?force=1", timeout=5) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["ok"] is True
+            assert data["current_version"] == updater.__version__
+    finally:
+        srv.shutdown()
+        srv.server_close()

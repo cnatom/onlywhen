@@ -71,7 +71,7 @@ def register(router: Router, ctx: ServerContext) -> None:
         from onlywhen.updater import check_for_update
 
         home = ctx.home or Path.home() / ".onlywhen"
-        force = req.query("force") == "1"
+        force = str(req.query.get("force") or "") == "1"
         res = check_for_update(home, force=force)
         req.send_json(200, res)
 
